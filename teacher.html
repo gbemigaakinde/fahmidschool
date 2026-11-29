@@ -2,17 +2,19 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="browser-check.js?v=20261129"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Teacher Portal - Fahmid Nursery & Primary School</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
 
-    <link rel="stylesheet" href="css/portal-base.css">
-    <link rel="stylesheet" href="css/attendance-styles.css">
-    <link rel="stylesheet" href="css/teacher-ui.css">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.2/src/regular/style.css">
+    <link rel="stylesheet" href="css/portal-base.css?v=20261129">
+    <link rel="stylesheet" href="css/attendance-styles.css?v=20261129">
+    <link rel="stylesheet" href="css/teacher-ui.css?v=20261129">
+    <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
     <!-- PWA Manifest -->
@@ -28,12 +30,12 @@
     <meta name="msapplication-TileImage" content="/IMG_4628.jpeg">
 
 <!-- Firebase SDK (must load before firebase-init.js) -->
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-    <link rel="stylesheet" href="css/cbt-portal.css">
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script src="js/remark-templates.js"></script>
+<script src="vendor/firebase-9.23.0/firebase-app-compat.js"></script>
+<script src="vendor/firebase-9.23.0/firebase-auth-compat.js"></script>
+<script src="vendor/firebase-9.23.0/firebase-firestore-compat.js"></script>
+    <link rel="stylesheet" href="css/cbt-portal.css?v=20261129">
+    <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
+    <script src="js/remark-templates.js?v=20261129"></script>
 </head>
 <body class="portal-body">
 
@@ -614,21 +616,21 @@
     <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
     <!-- Firebase & Core Scripts -->
-    <script src="firebase-init.js"></script>
-    <script src="js/class-hierarchy.js"></script>
-    <script src="js/result-locking.js"></script>
-    <script src="js/lesson-notes-teacher.js"></script>
-    <script src="js/school-calendar-admin.js"></script>
-    <script src="js/attendance-daily.js"></script>
-    <script src="js/attendance-teacher-ui.js"></script>
-    <script src="js/announcements.js"></script>
-    <script src="js/teacher.js"></script>
-    <script src="session-cache.js"></script>
-    <script src="js/button-loader.js"></script>
+    <script src="firebase-init.js?v=20261129"></script>
+    <script src="js/class-hierarchy.js?v=20261129"></script>
+    <script src="js/result-locking.js?v=20261129"></script>
+    <script src="js/lesson-notes-teacher.js?v=20261129"></script>
+    <script src="js/school-calendar-admin.js?v=20261129"></script>
+    <script src="js/attendance-daily.js?v=20261129"></script>
+    <script src="js/attendance-teacher-ui.js?v=20261129"></script>
+    <script src="js/announcements.js?v=20261129"></script>
+    <script src="js/teacher.js?v=20261129"></script>
+    <script src="session-cache.js?v=20261129"></script>
+    <script src="js/button-loader.js?v=20261129"></script>
     
 
     <!-- CBT script and Lucide icon init -->
-    <script src="js/cbt-teacher.js"></script>
+    <script src="js/cbt-teacher.js?v=20261129"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();

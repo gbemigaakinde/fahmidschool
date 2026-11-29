@@ -7,7 +7,6 @@
 /* ----------------------------------------------------------------
    GOOGLE FONTS IMPORT
    ---------------------------------------------------------------- */
-@import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap');
 
 /* ----------------------------------------------------------------
    DESIGN TOKENS
@@ -229,27 +228,27 @@ p:not(:last-child) { margin-bottom: 1em; }
 .container {
   width: 100%;
   max-width: var(--max-width);
-  margin-inline: auto;
-  padding-inline: var(--s-5);
+  margin-left: auto; margin-right: auto; margin-inline: auto;
+  padding-left: var(--s-5); padding-right: var(--s-5); padding-inline: var(--s-5);
 }
 
 @media (min-width: 640px) {
-  .container { padding-inline: var(--s-8); }
+  .container { padding-left: var(--s-8); padding-right: var(--s-8); padding-inline: var(--s-8); }
 }
 @media (min-width: 1024px) {
-  .container { padding-inline: var(--s-12); }
+  .container { padding-left: var(--s-12); padding-right: var(--s-12); padding-inline: var(--s-12); }
 }
 
 .section {
-  padding-block: var(--s-20);
+  padding-top: var(--s-20); padding-bottom: var(--s-20); padding-block: var(--s-20);
 }
 
 .section--compact {
-  padding-block: var(--s-12);
+  padding-top: var(--s-12); padding-bottom: var(--s-12); padding-block: var(--s-12);
 }
 
 .section--large {
-  padding-block: var(--s-32);
+  padding-top: var(--s-32); padding-bottom: var(--s-32); padding-block: var(--s-32);
 }
 
 .section--alt {
@@ -304,7 +303,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 }
 
 .section-header--centered .section-lead {
-  margin-inline: auto;
+  margin-left: auto; margin-right: auto; margin-inline: auto;
 }
 
 /* ----------------------------------------------------------------
@@ -546,7 +545,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 .nav-mobile-overlay {
   display: none;
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   top: var(--nav-height);
   background: rgba(13, 15, 20, 0.5);
   z-index: calc(var(--z-nav) - 1);
@@ -800,7 +799,7 @@ p:not(:last-child) { margin-bottom: 1em; }
   display: flex;
   align-items: flex-start;
   gap: var(--s-5);
-  padding-block: var(--s-6);
+  padding-top: var(--s-6); padding-bottom: var(--s-6); padding-block: var(--s-6);
   border-bottom: 1px solid var(--surface-border);
   transition: none;
 }
@@ -936,6 +935,7 @@ p:not(:last-child) { margin-bottom: 1em; }
    ---------------------------------------------------------------- */
 .hero {
   position: relative;
+  min-height: 100vh;
   min-height: 100svh;
   display: flex;
   align-items: center;
@@ -947,7 +947,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 
 .hero-bg {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   z-index: 0;
 }
 
@@ -963,7 +963,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 .hero-bg::after {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   background: linear-gradient(
     160deg,
     rgba(13, 15, 20, 0.82) 0%,
@@ -975,7 +975,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 .hero-content {
   position: relative;
   z-index: 1;
-  padding-block: var(--s-24);
+  padding-top: var(--s-24); padding-bottom: var(--s-24); padding-block: var(--s-24);
   max-width: 780px;
 }
 
@@ -1131,7 +1131,7 @@ p:not(:last-child) { margin-bottom: 1em; }
    ---------------------------------------------------------------- */
 .hero-orbs {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   z-index: 1;
   pointer-events: none;
   overflow: hidden;
@@ -1165,14 +1165,14 @@ p:not(:last-child) { margin-bottom: 1em; }
 }
 
 .page-hero-inner {
-  padding-block: var(--s-20) var(--s-16);
+  padding-top: var(--s-20); padding-bottom: var(--s-16); padding-block: var(--s-20) var(--s-16);
   position: relative;
   z-index: 1;
 }
 
 .page-hero-bg {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   z-index: 0;
 }
 
@@ -1229,7 +1229,7 @@ p:not(:last-child) { margin-bottom: 1em; }
    ---------------------------------------------------------------- */
 .trust-bar {
   background: var(--accent);
-  padding-block: var(--s-8);
+  padding-top: var(--s-8); padding-bottom: var(--s-8); padding-block: var(--s-8);
 }
 
 .trust-bar-grid {
@@ -1348,7 +1348,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 
 .program-card-bg {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   z-index: 0;
 }
 
@@ -1366,7 +1366,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 .program-card-bg::after {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   background: linear-gradient(
     to top,
     rgba(13,15,20,0.88) 0%,
@@ -1583,7 +1583,7 @@ p:not(:last-child) { margin-bottom: 1em; }
   display: grid;
   grid-template-columns: 1fr;
   gap: 0;
-  padding-block: var(--s-6);
+  padding-top: var(--s-6); padding-bottom: var(--s-6); padding-block: var(--s-6);
   border-bottom: 1px solid var(--surface-border);
   background: none;
   border-radius: 0;
@@ -1601,7 +1601,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 @media (min-width: 1024px) {
   .news-card {
     border-bottom: none;
-    padding-block: 0;
+    padding-top: 0; padding-bottom: 0; padding-block: 0;
   }
 
   /* Lead item: first child spans full height, image on top */
@@ -1776,7 +1776,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 
 .gallery-item img {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1789,7 +1789,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 
 .gallery-item-overlay {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   background: rgba(13,15,20,0.4);
   display: flex;
   align-items: center;
@@ -1827,7 +1827,7 @@ p:not(:last-child) { margin-bottom: 1em; }
 .lightbox {
   display: none;
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   background: rgba(13,15,20,0.96);
   z-index: var(--z-modal);
   align-items: center;
@@ -2132,7 +2132,7 @@ select { cursor: pointer; }
   align-items: center;
   text-align: center;
   gap: var(--s-6);
-  padding-block: var(--s-20);
+  padding-top: var(--s-20); padding-bottom: var(--s-20); padding-block: var(--s-20);
 }
 
 @media (min-width: 768px) {
@@ -2335,7 +2335,7 @@ select { cursor: pointer; }
   flex-direction: column;
   align-items: center;
   gap: var(--s-3);
-  padding-block: var(--s-6);
+  padding-top: var(--s-6); padding-bottom: var(--s-6); padding-block: var(--s-6);
   text-align: center;
 }
 
@@ -2429,6 +2429,11 @@ select { cursor: pointer; }
   background: var(--surface-alt);
 }
 
+/* Browsers without aspect-ratio (Chrome before 88) would collapse the map to zero height */
+@supports not (aspect-ratio: 16 / 9) {
+  .map-container { height: 360px; }
+}
+
 .map-container iframe {
   width: 100%;
   height: 100%;
@@ -2446,7 +2451,7 @@ select { cursor: pointer; }
   margin-bottom: var(--s-5);
 }
 
-.divider--center { margin-inline: auto; }
+.divider--center { margin-left: auto; margin-right: auto; margin-inline: auto; }
 
 .section-header .divider {
   width: 0;
@@ -2520,7 +2525,7 @@ select { cursor: pointer; }
 @media (max-width: 640px) {
   .hero-lead { font-size: var(--text-base); }
   .trust-number { font-size: var(--text-3xl); }
-  .section { padding-block: var(--s-16); }
+  .section { padding-top: var(--s-16); padding-bottom: var(--s-16); padding-block: var(--s-16); }
 }
 
 /* ----------------------------------------------------------------

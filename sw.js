@@ -1,14 +1,18 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Service Worker - Production PWA
- * 
- * @version 2.0.4
- * @date 2026-02-15
+ *
+ * @version 2.2.0
+ * @date 2026-11-29
+ *
+ * 2.2.0: code files (HTML, JS, CSS, JSON) are now fetched network-first, so a
+ * computer can never run new pages against old cached scripts or styles.
+ * Only images, fonts and the versioned vendor/ libraries are served cache-first.
  */
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.1.2';
+const CACHE_VERSION = 'fahmid-pwa-v2.2.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -60,7 +64,11 @@ self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => {
-        return cache.addAll(PRECACHE_ASSETS.map(url => new Request(url, {cache: 'reload'})));
+        return Promise.all(PRECACHE_ASSETS.map(url =>
+          cache.add(new Request(url, {cache: 'reload'})).catch(error => {
+            console.warn('[SW] Could not precache', url, error);
+          })
+        ));
       })
       .then(() => {
         return self.skipWaiting();
@@ -97,99 +105,115 @@ self.addEventListener('activate', event => {
 });
 
 /**
- * Fetch Event - Network-first with cache fallback
+ * Helpers
+ */
+const NETWORK_FIRST_TIMEOUT_MS = 8000;
+
+function isCacheable(response) {
+  return response && response.ok && response.status === 200 && response.type === 'basic';
+}
+
+function cacheCopy(request, response) {
+  if (!isCacheable(response)) return;
+  const copy = response.clone();
+  caches.open(CACHE_NAME).then(cache => cache.put(request, copy)).catch(() => {});
+}
+
+/**
+ * Network-first. If the network is slow (timeout) or fails, fall back to the
+ * cached copy. Used for everything that is code, so updates always win.
+ */
+function networkFirst(request, fallbackUrl) {
+  return new Promise(resolve => {
+    let settled = false;
+
+    const finish = response => {
+      if (settled) return;
+      settled = true;
+      resolve(response);
+    };
+
+    const fromCache = () =>
+      caches.match(request, { ignoreSearch: true }).then(cached => {
+        if (cached) return cached;
+        return fallbackUrl ? caches.match(fallbackUrl) : undefined;
+      });
+
+    const timer = setTimeout(() => {
+      fromCache().then(cached => { if (cached) finish(cached); });
+    }, NETWORK_FIRST_TIMEOUT_MS);
+
+    fetch(request)
+      .then(response => {
+        clearTimeout(timer);
+        cacheCopy(request, response);
+        finish(response);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        fromCache().then(cached => finish(cached || Response.error()));
+      });
+  });
+}
+
+/**
+ * Cache-first with background refresh. Used for images, fonts and the
+ * version-pinned vendor/ libraries, which do not change under the same URL.
+ */
+function cacheFirst(request) {
+  return caches.match(request).then(cached => {
+    if (cached) {
+      return cached;
+    }
+    return fetch(request).then(response => {
+      cacheCopy(request, response);
+      return response;
+    });
+  });
+}
+
+const CODE_EXTENSIONS = /\.(?:html|js|css|json)$/i;
+const STATIC_EXTENSIONS = /\.(?:jpeg|jpg|png|svg|webp|gif|ico|woff|woff2|ttf)$/i;
+
+/**
+ * Fetch Event
  */
 self.addEventListener('fetch', event => {
   const { request } = event;
-  const url = new URL(request.url);
-  
+
   // Skip non-GET requests
   if (request.method !== 'GET') return;
-  
-  // Skip external domains
-  if (EXTERNAL_DOMAINS.some(domain => url.hostname.includes(domain))) {
+
+  const url = new URL(request.url);
+
+  // Only handle http(s) requests to this site. Everything else (Firebase,
+  // CDNs, extensions) goes straight to the browser untouched.
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (url.origin !== self.location.origin) return;
+  if (EXTERNAL_DOMAINS.some(domain => url.hostname.includes(domain))) return;
+
+  // Page navigations: network-first, offline page as the last resort
+  const isPage = request.mode === 'navigate' ||
+    (request.headers.get('accept') || '').includes('text/html');
+
+  if (isPage) {
+    event.respondWith(networkFirst(request, '/offline.html'));
     return;
   }
-  
-  // Skip Chrome extension requests
-  if (url.protocol === 'chrome-extension:') return;
-  
-  // Handle HTML pages - Network-first strategy
-  if (request.headers.get('accept')?.includes('text/html')) {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          // Cache successful HTML responses
-          if (response.ok && response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then(cache => {
-              cache.put(request, responseClone);
-            });
-          }
-          return response;
-        })
-        .catch(() => {
-          // Fallback to cache
-          return caches.match(request)
-            .then(cachedResponse => {
-              if (cachedResponse) {
-                return cachedResponse;
-              }
-              // Last resort: offline page
-              return caches.match('/offline.html');
-            });
-        })
-    );
+
+  // Code: always prefer the live version
+  if (CODE_EXTENSIONS.test(url.pathname)) {
+    event.respondWith(networkFirst(request));
     return;
   }
-  
-  // Handle static assets - Cache-first with network update
-  if (
-    request.url.endsWith('.css') ||
-    request.url.endsWith('.js') ||
-    request.url.endsWith('.jpeg') ||
-    request.url.endsWith('.jpg') ||
-    request.url.endsWith('.png') ||
-    request.url.endsWith('.svg') ||
-    request.url.endsWith('.webp') ||
-    request.url.endsWith('.ico') ||
-    request.url.endsWith('.woff') ||
-    request.url.endsWith('.woff2')
-  ) {
-    event.respondWith(
-      caches.match(request)
-        .then(cachedResponse => {
-          // Return cached version immediately
-          if (cachedResponse) {
-            // Update cache in background
-            fetch(request).then(response => {
-              if (response.ok && response.status === 200) {
-                caches.open(CACHE_NAME).then(cache => {
-                  cache.put(request, response);
-                });
-              }
-            }).catch(() => {});
-            
-            return cachedResponse;
-          }
-          
-          // Not in cache, fetch from network
-          return fetch(request).then(response => {
-            if (response.ok && response.status === 200) {
-              const responseClone = response.clone();
-              caches.open(CACHE_NAME).then(cache => {
-                cache.put(request, responseClone);
-              });
-            }
-            return response;
-          });
-        })
-    );
+
+  // Images, fonts: cache-first
+  if (STATIC_EXTENSIONS.test(url.pathname)) {
+    event.respondWith(cacheFirst(request));
     return;
   }
-  
-  // For everything else, network-only (API calls, Firebase, etc.)
-  event.respondWith(fetch(request));
+
+  // Anything else: let the browser handle it normally
 });
 
 /**
@@ -277,7 +301,8 @@ async function cleanupOldCache() {
   }
 }
 
-// Run cleanup periodically
-setInterval(() => {
-  cleanupOldCache().catch(err => console.error('[SW] Cleanup error:', err));
-}, 24 * 60 * 60 * 1000); // Once per day
+// Run cleanup each time the worker activates (timers do not survive in a
+// service worker that the browser stops between events).
+self.addEventListener('activate', event => {
+  event.waitUntil(cleanupOldCache().catch(err => console.error('[SW] Cleanup error:', err)));
+});

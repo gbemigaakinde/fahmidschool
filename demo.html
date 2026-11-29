@@ -6,8 +6,9 @@
 <title>CBT Demo — Fahmid Nursery & Primary School</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/lucide@latest"></script>
+<script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap" rel="stylesheet"></noscript>
+<script src="vendor/lucide-1.84.0/lucide.min.js"></script>
 <style>
 /* ============================================================
    BASE / TOKENS
@@ -240,7 +241,7 @@ i[data-lucide]{width:1.4em;height:1.4em;stroke:currentColor;stroke-width:2;verti
 }
 .cbt-drawer-handle{width:38px;height:4px;border-radius:2px;background:#cbd5e1;margin:0 auto 14px;}
 .cbt-drawer-close{position:absolute;top:12px;right:16px;width:30px;height:30px;border-radius:50%;border:none;background:#eef2f7;color:#475569;display:flex;align-items:center;justify-content:center;cursor:pointer;}
-.cbt-nav-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:999;opacity:0;pointer-events:none;transition:opacity .25s ease;}
+.cbt-nav-backdrop{position:fixed;top: 0; right: 0; bottom: 0; left: 0; inset: 0;background:rgba(15,23,42,.55);z-index:999;opacity:0;pointer-events:none;transition:opacity .25s ease;}
 .cbt-nav-backdrop.active{opacity:1;pointer-events:auto;}
 @media (min-width:901px){.cbt-nav-backdrop{display:none;}}
 
@@ -279,7 +280,7 @@ i[data-lucide]{width:1.4em;height:1.4em;stroke:currentColor;stroke-width:2;verti
 .review-item__q-num{font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:.07em;margin-bottom:4px;}
 
 /* Overlay */
-.cbt-overlay{position:fixed;inset:0;background:rgba(15,23,42,.85);z-index:9999;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);}
+.cbt-overlay{position:fixed;top: 0; right: 0; bottom: 0; left: 0; inset: 0;background:rgba(15,23,42,.85);z-index:9999;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);}
 .cbt-overlay-card{background:#fff;border-radius:20px;padding:40px;max-width:460px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);}
 .cbt-overlay-icon{display:flex;align-items:center;justify-content:center;margin-bottom:16px;}
 .cbt-overlay-title{font-family:var(--pp-font-head);font-size:1.3rem;font-weight:800;color:#0f172a;margin-bottom:8px;}

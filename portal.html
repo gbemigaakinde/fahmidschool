@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <script src="browser-check.js?v=20261129"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Fahmid School Portal — Loading your dashboard.">
   <meta name="theme-color" content="#1B3A7A">
@@ -10,9 +11,10 @@
   <!-- Same fonts as login.html -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
+  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet"></noscript>
 
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261129">
   <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
   <link rel="apple-touch-icon" href="IMG_4628.jpeg">
   <link rel="manifest" href="/manifest.json">
@@ -23,9 +25,9 @@
   <meta name="apple-mobile-web-app-title" content="Fahmid School">
 
   <!-- Firebase -->
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 
   <style>
     /* ── PORTAL LOADING PAGE ── */
@@ -44,7 +46,7 @@
     /* ── ANIMATED BACKGROUND ── */
     .portal-bg {
       position: fixed;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0; inset: 0;
       z-index: 0;
       background: var(--ink-900);
       overflow: hidden;
@@ -152,7 +154,7 @@
     .portal-spinner::before {
       content: '';
       position: absolute;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0; inset: 0;
       border-radius: 50%;
       border: 3px solid var(--surface-border);
     }
@@ -161,7 +163,7 @@
     .portal-spinner::after {
       content: '';
       position: absolute;
-      inset: 0;
+      top: 0; right: 0; bottom: 0; left: 0; inset: 0;
       border-radius: 50%;
       border: 3px solid transparent;
       border-top-color: var(--accent);
@@ -333,8 +335,8 @@
   <!-- Toast container -->
   <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="firebase-init.js"></script>
-  <script src="script.js"></script>
+  <script src="firebase-init.js?v=20261129"></script>
+  <script src="script.js?v=20261129"></script>
 
 <script>
     'use strict';

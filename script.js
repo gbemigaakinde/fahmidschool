@@ -5,6 +5,15 @@
 
 'use strict';
 
+/* ICON LIBRARY SAFETY NET
+   Many scripts call lucide.createIcons() without checking that the library loaded.
+   If it ever fails to load, a ReferenceError there would stop the rest of that
+   function (for example the CBT timer and question palette). This stub keeps
+   those calls harmless; icons simply stay blank. */
+if (typeof window.lucide === 'undefined') {
+  window.lucide = { createIcons: function () {}, __stub: true };
+}
+
 /* NAVIGATION */
 
 function initNavigation() {
@@ -69,7 +78,7 @@ function initScrollReveal() {
   const elements = document.querySelectorAll('.reveal');
   if (!elements.length) return;
 
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof IntersectionObserver === 'undefined') {
     elements.forEach(el => el.classList.add('revealed'));
     return;
   }

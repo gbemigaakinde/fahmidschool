@@ -2,23 +2,25 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <script src="browser-check.js?v=20261129"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Login to the Fahmid School portal — for pupils, parents, and staff.">
   <meta name="theme-color" content="#1B3A7A">
   <title>Portal Login — Fahmid Nursery &amp; Primary School</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
-  <script src="https://unpkg.com/lucide@latest" defer></script>
-  <link rel="stylesheet" href="styles.css">
+  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet"></noscript>
+  <script src="vendor/lucide-1.84.0/lucide.min.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261129">
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
   <link rel="apple-touch-icon" href="IMG_4628.jpeg">
 
   <!-- Firebase -->
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 
   <style>
     /* ── LOGIN PAGE LAYOUT ── */
@@ -376,7 +378,7 @@
       line-height: 1.7;
       margin-bottom: var(--s-6);
       max-width: 36ch;
-      margin-inline: auto;
+      margin-left: auto; margin-right: auto; margin-inline: auto;
     }
 
     .reg-locked-contact {
@@ -675,7 +677,7 @@
 
       <!-- LOGIN PANEL -->
       <div id="panel-login" role="tabpanel" aria-labelledby="tab-login">
-        <form class="login-form" id="login-form" novalidate>
+        <form class="login-form" id="login-form" novalidate onsubmit="return false;">
           <div class="form-group">
             <label for="login-identifier">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -741,7 +743,7 @@
           </div>
           <h3 class="forgot-heading">Reset your password</h3>
           <p class="forgot-subtext">Enter the email address linked to your portal account and we'll send a reset link to your inbox.</p>
-          <form class="forgot-form" id="forgot-form" novalidate>
+          <form class="forgot-form" id="forgot-form" novalidate onsubmit="return false;">
             <div class="form-group">
               <label for="forgot-email">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
@@ -779,8 +781,8 @@
 
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-<script src="firebase-init.js"></script>
-<script src="script.js" defer></script>
+<script src="firebase-init.js?v=20261129"></script>
+<script src="script.js?v=20261129" defer></script>
 <script>
   'use strict';
 
@@ -801,6 +803,22 @@
       window.auth.signOut().catch(function() {});
     }
   })();
+
+  // script.js is loaded with defer, so showToast may not exist yet if someone
+  // clicks very early. Never let a missing helper silently kill a click.
+  function notify(message, type) {
+    if (typeof window.showToast === 'function') {
+      window.showToast(message, type);
+    } else {
+      alert(message);
+    }
+  }
+
+  // The sign-in service is loaded from vendor/ (Firebase). If it did not load,
+  // say so plainly instead of failing silently.
+  function authServiceReady() {
+    return !!(window.auth && window.db);
+  }
 
   let currentMode = 'login';
 
@@ -868,14 +886,20 @@
     return !pupilsSnap.empty || !teachersSnap.empty || !usersSnap.empty;
   }
 
-    async function handleLogin(identifier, password) {
+  async function handleLogin(identifier, password) {
+    if (!authServiceReady()) {
+      const unavailable = new Error('Sign-in service unavailable');
+      unavailable.code = 'app/service-unavailable';
+      throw unavailable;
+    }
+
     let email = identifier.trim();
     const isAdmissionNo = !email.includes('@');
 
     if (isAdmissionNo) {
       const found = await getEmailByAdmissionNumber(email);
       if (!found) {
-        window.showToast('No account found with this admission number.', 'danger');
+        notify('No account found with this admission number.', 'danger');
         throw new Error('Invalid admission number');
       }
       email = found;
@@ -904,15 +928,17 @@
       setTimeout(resolve, 2000);
     });
 
-    window.showToast('Login successful! Redirecting…', 'success');
+    notify('Login successful! Redirecting…', 'success');
     setTimeout(() => {
       window.location.href = 'portal.html';
     }, 400);
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-
+  // Handlers are attached as soon as this script runs (it sits at the end of
+  // <body>, so every element above already exists). Waiting for DOMContentLoaded
+  // would also wait for every deferred script, so one slow or blocked file
+  // would leave the Sign In button dead.
+  function initLoginPage() {
     const form = document.getElementById('login-form');
     const btn = document.getElementById('login-btn');
     const identifierInput = document.getElementById('login-identifier');
@@ -920,10 +946,10 @@
 
     // Password visibility toggle
     const passwordToggle = document.getElementById('password-toggle');
-    const eyeIcon = passwordToggle.querySelector('.icon-eye');
-    const eyeOffIcon = passwordToggle.querySelector('.icon-eye-off');
 
     passwordToggle.addEventListener('click', () => {
+      const eyeIcon = passwordToggle.querySelector('.icon-eye');
+      const eyeOffIcon = passwordToggle.querySelector('.icon-eye-off');
       const isHidden = passwordInput.type === 'password';
       passwordInput.type = isHidden ? 'text' : 'password';
       eyeIcon.style.display = isHidden ? 'none' : '';
@@ -946,13 +972,18 @@
 
       if (!email) {
         emailInput.classList.add('input-error');
-        window.showToast('Please enter your email address.', 'warning');
+        notify('Please enter your email address.', 'warning');
         return;
       }
 
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         emailInput.classList.add('input-error');
-        window.showToast('Please enter a valid email address.', 'warning');
+        notify('Please enter a valid email address.', 'warning');
+        return;
+      }
+
+      if (!authServiceReady()) {
+        notify('The sign-in service could not load. Please refresh the page (press Ctrl + F5).', 'danger');
         return;
       }
 
@@ -966,7 +997,7 @@
 
         if (!found) {
           emailInput.classList.add('input-error');
-          window.showToast('No account found with this email address.', 'danger');
+          notify('No account found with this email address.', 'danger');
           return;
         }
 
@@ -977,7 +1008,7 @@
         document.getElementById('forgot-success').style.display = 'block';
 
       } catch (err) {
-        window.showToast('Something went wrong. Please try again or contact the school.', 'danger');
+        notify('Something went wrong. Please try again or contact the school.', 'danger');
         console.error('Forgot password error:', err);
       } finally {
         submitBtn.disabled = false;
@@ -996,7 +1027,7 @@
 
       if (!identifier) {
         identifierInput.classList.add('input-error');
-        window.showToast('Please enter your email or admission number.', 'warning');
+        notify('Please enter your email or admission number.', 'warning');
         valid = false;
       } else {
         identifierInput.classList.remove('input-error');
@@ -1004,7 +1035,7 @@
 
       if (!password || password.length < 6) {
         passwordInput.classList.add('input-error');
-        window.showToast('Please enter your password (at least 6 characters).', 'warning');
+        notify('Please enter your password (at least 6 characters).', 'warning');
         valid = false;
       } else {
         passwordInput.classList.remove('input-error');
@@ -1022,9 +1053,11 @@
         if (err.code === 'auth/user-not-found') msg = 'No account found with this email.';
         if (err.code === 'auth/wrong-password') msg = 'Incorrect password. Please try again.';
         if (err.code === 'auth/too-many-requests') msg = 'Too many attempts. Please wait a moment and try again.';
+        if (err.code === 'auth/network-request-failed' || err.code === 'unavailable') msg = 'Network error. Please check your internet connection and try again.';
+        if (err.code === 'app/service-unavailable') msg = 'The sign-in service could not load. Please refresh the page (press Ctrl + F5). If it keeps happening, tell your teacher.';
 
         if (err.message !== 'Invalid admission number') {
-          window.showToast(msg, 'danger');
+          notify(msg, 'danger');
         }
       } finally {
         btn.disabled = false;
@@ -1038,6 +1071,12 @@
         input.classList.remove('input-error');
       });
     });
+  }
+
+  initLoginPage();
+
+  document.addEventListener('DOMContentLoaded', () => {
+    if (typeof lucide !== 'undefined') lucide.createIcons();
   });
 </script>
 <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }</script>
