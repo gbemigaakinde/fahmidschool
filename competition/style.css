@@ -64,7 +64,7 @@ html, body {
 /* ── SCREENS ─────────────────────────────────────────────── */
 .screen {
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -84,7 +84,7 @@ html, body {
 #screen-idle { background: var(--ink); }
 
 .idle-bg {
-  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; pointer-events: none; overflow: hidden;
 }
 .geo-ring {
   position: absolute;
@@ -104,7 +104,7 @@ html, body {
 }
 
 .dots-grid {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   background-image: radial-gradient(rgba(0,196,187,0.18) 1.2px, transparent 1.2px);
   background-size: 30px 30px;
   opacity: 0.6;
@@ -578,7 +578,7 @@ html, body {
 
 /* Answer overlay */
 .answer-overlay {
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0;
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
   background: rgba(9,15,15,0.92);
@@ -788,7 +788,7 @@ html, body {
   display: flex; flex-direction: column; align-items: center; gap: 16px;
   text-align: center; padding: 28px; position: relative;
 }
-.result-confetti { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.result-confetti { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; pointer-events: none; z-index: 0; }
 .result-medal {
   width: 88px; height: 88px; background: var(--gold);
   border-radius: 50%;
@@ -826,7 +826,7 @@ html, body {
 
 /* ── CHAMPION SCREEN ─────────────────────────────────────── */
 #screen-champion { background: var(--black); overflow: hidden; }
-.champion-bg { position: absolute; inset: 0; pointer-events: none; }
+.champion-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; pointer-events: none; }
 .champ-ring {
   position: absolute; border-radius: 50%;
   top: 50%; left: 50%; transform: translate(-50%,-50%);
@@ -861,7 +861,7 @@ html, body {
   animation: fade-in-up 0.5s 0.32s ease both;
 }
 .champ-trophy-glow {
-  position: absolute; inset: -24px;
+  position: absolute; top: -24px; right: -24px; bottom: -24px; left: -24px; inset: -24px;
   background: radial-gradient(circle, rgba(212,160,23,0.3) 0%, transparent 70%);
   border-radius: 50%; animation: glow-pulse 3s ease-in-out infinite;
 }
@@ -889,7 +889,7 @@ html, body {
   color: var(--gold); font-weight: 700; letter-spacing: 2px;
   animation: fade-in-up 0.5s 0.55s ease both;
 }
-.champ-confetti { position: absolute; inset: 0; pointer-events: none; z-index: -1; }
+.champ-confetti { position: absolute; top: 0; right: 0; bottom: 0; left: 0; inset: 0; pointer-events: none; z-index: -1; }
 .champ-restart { margin-top: 14px; animation: fade-in-up 0.5s 0.75s ease both; }
 @keyframes fade-in-up {
   from { opacity: 0; transform: translateY(22px); }
