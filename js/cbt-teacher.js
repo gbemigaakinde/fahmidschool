@@ -300,7 +300,7 @@ function cbtShowConfirmDialog({ icon = 'help-circle', title, message, confirmLab
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.style.cssText = `
-            position: fixed; inset: 0; z-index: 99999;
+            position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
             background: rgba(15,23,42,0.7);
             display: flex; align-items: center; justify-content: center;
             padding: 20px; backdrop-filter: blur(3px);
@@ -1234,7 +1234,7 @@ async function deleteCbtTest(testId, title) {
     // which is blocked silently in many mobile and cross-origin contexts
     const overlay = document.createElement('div');
     overlay.style.cssText = `
-        position: fixed; inset: 0; z-index: 99999;
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
         background: rgba(15,23,42,0.7);
         display: flex; align-items: center; justify-content: center;
         padding: 20px; backdrop-filter: blur(3px);
@@ -1624,7 +1624,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
 
     const overlay = document.createElement('div');
     overlay.style.cssText = `
-        position: fixed; inset: 0; z-index: 99999;
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
         background: rgba(15,23,42,0.7);
         display: flex; align-items: center; justify-content: center;
         padding: 20px; backdrop-filter: blur(3px);
