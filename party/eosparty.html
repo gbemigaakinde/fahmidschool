@@ -43,13 +43,13 @@
 
   /* ---------- ambient background ---------- */
   #ambient{
-    position:fixed;inset:0;z-index:0;
+    position:fixed;top: 0; right: 0; bottom: 0; left: 0; inset: 0;z-index:0;
     background:
       radial-gradient(ellipse at 20% 15%, rgba(44,77,140,0.35), transparent 55%),
       radial-gradient(ellipse at 85% 80%, rgba(13,36,86,0.55), transparent 60%),
       linear-gradient(160deg, var(--ink) 0%, var(--navy) 55%, var(--deep-blue) 100%);
   }
-  #particles{position:fixed;inset:0;z-index:1;pointer-events:none;}
+  #particles{position:fixed;top: 0; right: 0; bottom: 0; left: 0; inset: 0;z-index:1;pointer-events:none;}
   .particle{
     position:absolute;border-radius:50%;
     background:rgba(255,255,255,0.5);
@@ -65,7 +65,7 @@
 
   /* ---------- start overlay ---------- */
   #startScreen{
-    position:fixed;inset:0;z-index:200;
+    position:fixed;top: 0; right: 0; bottom: 0; left: 0; inset: 0;z-index:200;
     display:flex;flex-direction:column;align-items:center;justify-content:center;
     background:var(--ink);
     cursor:pointer;
@@ -131,7 +131,7 @@
   }
 
   .slide{
-    position:absolute;inset:0;
+    position:absolute;top: 0; right: 0; bottom: 0; left: 0; inset: 0;
     display:flex;flex-direction:column;
     opacity:0;transform:translateX(0);
     transition:opacity .48s var(--ease), transform .48s var(--ease);
@@ -249,7 +249,7 @@
   }
   .photo-frame img{width:100%;height:100%;object-fit:cover;display:block;}
   .photo-frame .img-placeholder{
-    display:none;position:absolute;inset:0;align-items:center;justify-content:center;
+    display:none;position:absolute;top: 0; right: 0; bottom: 0; left: 0; inset: 0;align-items:center;justify-content:center;
     font-family:'Playfair Display',serif;font-size:calc(var(--slide-scale)*56px);color:var(--blue-soft);
   }
   .photo-frame.img-missing img{display:none;}
