@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="browser-check.js?v=20261129"></script>
+<script src="browser-check.js?v=20261130"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pupil Portal — Fahmid Nursery &amp; Primary School</title>
 
@@ -12,9 +12,9 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
-<link rel="stylesheet" href="css/pupil-portal.css?v=20261129">
+<link rel="stylesheet" href="css/pupil-portal.css?v=20261130">
 <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
-<link rel="stylesheet" href="css/cbt-portal.css?v=20261129">
+<link rel="stylesheet" href="css/cbt-portal.css?v=20261130">
 
 <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
 <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
@@ -536,6 +536,10 @@
    ============================================================ */
 .cbt-test-card {
   display: flex !important;
+  /* css/cbt-portal.css sets this card to a column. Without this line the
+     card content is stacked, centred and pushed to the right on desktop.
+     The phone layout below switches it back to a column on purpose. */
+  flex-direction: row !important;
   align-items: center !important;
   justify-content: space-between !important;
   gap: 16px !important;

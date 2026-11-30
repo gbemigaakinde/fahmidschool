@@ -28,7 +28,13 @@
     new Function('var a = null; return (a && a.b) ?? 1;')();
     new Function('var o = {}; return o?.x;')();
   } catch (e) {
-    reasons.push('this browser is too old for the portal');
+    // Only a SyntaxError means the browser cannot read modern JavaScript.
+    // Anything else (for example an EvalError, when a school security policy,
+    // antivirus or browser setting blocks new Function) says nothing about the
+    // browser's age, so a perfectly good browser must not get the red banner.
+    if (e && e.name === 'SyntaxError') {
+      reasons.push('this browser is too old for the portal');
+    }
   }
 
   if (typeof Promise === 'undefined' || typeof fetch === 'undefined') {
