@@ -324,6 +324,16 @@
 }
 .cbt-drawer-close:hover { background: #e2e8f0; }
 
+/* The handle bar and close button belong to the mobile drawer only.
+   This rule must stay BELOW the base styles above, otherwise those base
+   styles win and the X and handle show up on desktop screens. */
+@media (min-width: 901px) {
+  .cbt-drawer-handle,
+  .cbt-drawer-close {
+    display: none;
+  }
+}
+
 /* ── Backdrop for mobile navigator drawer ────────────────── */
 .cbt-nav-backdrop {
   position: fixed;
