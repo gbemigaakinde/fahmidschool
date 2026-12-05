@@ -781,6 +781,7 @@
 
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
+<script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129" defer></script>
 <script>
@@ -863,27 +864,17 @@
     switchMode('login');
   }
 
+  // The school server looks the admission number up, so the pupil list never has to be
+  // readable by people who are not signed in.
   async function getEmailByAdmissionNumber(admissionNo) {
-    try {
-      const snapshot = await window.db.collection('pupils')
-        .where('admissionNo', '==', admissionNo)
-        .limit(1)
-        .get();
-      if (snapshot.empty) return null;
-      return snapshot.docs[0].data().email;
-    } catch (err) {
-      throw err;
-    }
+    const res = await window.FahmidAPI.post('/auth/resolve-login', { identifier: admissionNo }, { anonymous: true });
+    return res.found ? res.email : null;
   }
 
   // ── CHECK IF EMAIL EXISTS ACROSS ALL USER COLLECTIONS ──
   async function emailExistsInAnyCollection(email) {
-    const [pupilsSnap, teachersSnap, usersSnap] = await Promise.all([
-      window.db.collection('pupils').where('email', '==', email).limit(1).get(),
-      window.db.collection('teachers').where('email', '==', email).limit(1).get(),
-      window.db.collection('users').where('email', '==', email).limit(1).get()
-    ]);
-    return !pupilsSnap.empty || !teachersSnap.empty || !usersSnap.empty;
+    const res = await window.FahmidAPI.post('/auth/email-exists', { email: email }, { anonymous: true });
+    return !!res.exists;
   }
 
   async function handleLogin(identifier, password) {

@@ -1,0 +1,27 @@
+// Cloudflare Worker settings for the school server.
+// Cloudflare reads this file every time GitHub updates, then deploys worker/index.js.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // Must match the name of your Worker in the Cloudflare dashboard.
+  "name": "fahmidschool",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+
+  // Keeps the address https://fahmidschool.fahmidschool.workers.dev working.
+  "workers_dev": true,
+
+  "observability": { "enabled": true },
+
+  // Plain (non-secret) settings. Because they live here, do NOT also type them in the
+  // dashboard (the dashboard copy would be replaced on the next deploy).
+  // Add the Vercel address to ALLOWED_ORIGINS if you also open the site from it.
+  "vars": {
+    "FIREBASE_PROJECT_ID": "fahmid-school",
+    "ALLOWED_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng"
+  }
+
+  // LATER, when you are ready to use api.fahmidschool.com.ng (the domain must be on Cloudflare):
+  // remove the "//" from the next lines, and add a comma after the "vars" block above.
+  // "routes": [{ "pattern": "api.fahmidschool.com.ng", "custom_domain": true }]
+}
