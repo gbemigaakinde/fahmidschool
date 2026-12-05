@@ -10,514 +10,26 @@
 'use strict';
 
 /**
- * Calculate adjusted fee (same logic as pupil portal)
- * Must be available before any admin financial functions run
- */
-window.calculateAdjustedFee = function(pupilData, baseFee, currentTerm) {
-  if (!pupilData || typeof baseFee !== 'number') {
-    console.warn('Invalid pupilData or baseFee passed to calculateAdjustedFee');
-    return baseFee || 0;
-  }
-
-  const termOrder = {
-    'First Term':  1,
-    'Second Term': 2,
-    'Third Term':  3
-  };
-
-  const currentTermNum   = termOrder[currentTerm] || 1;
-  const admissionTermNum = termOrder[pupilData.admissionTerm || 'First Term'] || 1;
-  const exitTermNum      = termOrder[pupilData.exitTerm      || 'Third Term'] || 3;
-
-  if (currentTermNum < admissionTermNum || currentTermNum > exitTermNum) {
-    console.log(`Pupil ${pupilData.name} not enrolled for ${currentTerm}`);
-    return 0;
-  }
-
-  const base = Math.round(Number(baseFee) || 0);
-
-  const percentAdjustment = Number(pupilData.feeAdjustmentPercent) || 0;
-  const amountAdjustment  = Number(pupilData.feeAdjustmentAmount)  || 0;
-
-  const percentDiscount = Math.round(base * (percentAdjustment / 100));
-  const adjustedFee     = Math.round(base + percentDiscount + amountAdjustment);
-
-  if (percentAdjustment !== 0) {
-    console.log(`Applied ${percentAdjustment}% adjustment: ₦${base.toLocaleString()} → discount ₦${percentDiscount.toLocaleString()}`);
-  }
-  if (amountAdjustment !== 0) {
-    console.log(`Applied ₦${amountAdjustment.toLocaleString()} fixed adjustment`);
-  }
-  console.log(`Final adjusted fee: ₦${Math.max(0, adjustedFee).toLocaleString()}`);
-
-  return Math.max(0, adjustedFee);
-};
-
-console.log('✅ calculateAdjustedFee() FIX 1 loaded');
-
-/**
- * Calculate complete arrears WITHOUT double-counting
- * 
- */
-window.calculateCompleteArrears = async function (pupilId, currentSession, currentTerm) {
-  try {
-    let totalArrears = 0;
-    const encodedSession = currentSession.replace(/\//g, '-');
-
-    const termOrder = {
-      'First Term':  1,
-      'Second Term': 2,
-      'Third Term':  3
-    };
-
-    const currentTermNum = termOrder[currentTerm] || 1;
-
-    console.log(`📊 Calculating arrears for pupil ${pupilId} — ${currentTerm}, ${currentSession}`);
-
-    // ─── Helper: was this pupil enrolled in a given session + term?
-    async function wasEnrolledIn(pupilData, checkSession, checkTerm) {
-      const admissionSession = pupilData.admissionSession || null;
-      const admissionTerm    = pupilData.admissionTerm    || 'First Term';
-      const exitTerm         = pupilData.exitTerm         || 'Third Term';
-
-      // Check exit term — pupil may have left before this term
-      if ((termOrder[checkTerm] || 1) > (termOrder[exitTerm] || 3)) return false;
-
-      if (!admissionSession) {
-        // Legacy data: no session recorded. Use admissionTerm as a minimum guard.
-        // We cannot compare sessions, so we trust termOrder within any session.
-        return (termOrder[checkTerm] || 1) >= (termOrder[admissionTerm] || 1);
-      }
-
-      // Compare sessions by start year
-      const sessionStartYear = (s) => {
-        const m = (s || '').match(/(\d{4})\//);
-        return m ? parseInt(m[1]) : 0;
-      };
-
-      const admissionYear = sessionStartYear(admissionSession);
-      const checkYear     = sessionStartYear(checkSession);
-
-      if (checkYear < admissionYear) return false;
-      if (checkYear > admissionYear) return true;
-
-      // Same session: compare terms
-      if ((termOrder[admissionTerm] || 1) > (termOrder[checkTerm] || 1)) return false;
-
-      return true;
-    }
-
-    // Fetch pupil data once
-    let pupilDataCache = null;
-    async function getPupilData() {
-      if (pupilDataCache) return pupilDataCache;
-      const doc = await db.collection('pupils').doc(pupilId).get();
-      pupilDataCache = doc.exists ? doc.data() : null;
-      return pupilDataCache;
-    }
-
-    if (currentTermNum === 1) {
-      // First Term: carry previous session's consolidated balance.
-      const previousSession = getPreviousSessionName(currentSession);
-
-      if (previousSession) {
-        console.log(`  Checking previous session Third Term: ${previousSession}`);
-
-        const pupilData = await getPupilData();
-        if (pupilData) {
-          const enrolled = await wasEnrolledIn(pupilData, previousSession, 'Third Term');
-          if (!enrolled) {
-            console.log(`  ⏭️ Pupil was not enrolled in ${previousSession}. No arrears to carry forward.`);
-            return 0;
-          }
-        }
-
-        try {
-          const sessionArrears = await calculateSessionBalanceSafe(pupilId, previousSession);
-          totalArrears = sessionArrears;
-        } catch (error) {
-          console.error(`  ⚠️ Could not fetch previous session balance:`, error.message);
-          totalArrears = 0;
-        }
-
-      } else {
-        console.log(`  ℹ️ No previous session — first session on record`);
-      }
-
-    } else {
-      // Second or Third Term: carry only the immediately preceding term's balance.
-      const previousTermName = Object.keys(termOrder).find(
-        key => termOrder[key] === currentTermNum - 1
-      );
-
-      if (previousTermName) {
-        const pupilData = await getPupilData();
-        if (pupilData) {
-          const enrolled = await wasEnrolledIn(pupilData, currentSession, previousTermName);
-          if (!enrolled) {
-            console.log(`  ⏭️ Pupil was not enrolled in ${previousTermName} of ${currentSession}. No arrears.`);
-            return 0;
-          }
-        }
-
-        const prevTermDocId = `${pupilId}_${encodedSession}_${previousTermName}`;
-        console.log(`  Checking previous term: ${previousTermName} (doc: ${prevTermDocId})`);
-
-        try {
-          const prevTermDoc = await db.collection('payments').doc(prevTermDocId).get();
-
-          if (prevTermDoc.exists) {
-            const rawBalance = prevTermDoc.data().balance;
-            const parsed = Number(rawBalance);
-
-            if (isNaN(parsed)) {
-              console.warn(
-                `  ⚠️ Previous term balance field is not a valid number (value: "${rawBalance}"). ` +
-                `Recalculating from full outstanding...`
-              );
-              try {
-                const outstanding = await window.calculateCurrentOutstanding(
-                  pupilId, currentSession, previousTermName
-                );
-                totalArrears = outstanding.balance || 0;
-              } catch (e) {
-                totalArrears = 0;
-              }
-            } else {
-              totalArrears = Math.max(0, Math.round(parsed));
-              if (totalArrears > 0) {
-                console.log(`  ✓ ${previousTermName} outstanding: ₦${totalArrears.toLocaleString()}`);
-              } else {
-                console.log(`  ✓ ${previousTermName} fully paid`);
-              }
-            }
-
-          } else {
-            console.warn(
-              `  ⚠️ No payment record for ${previousTermName} in ${currentSession} for pupil ${pupilId}. ` +
-              `Calculating full outstanding balance...`
-            );
-
-            try {
-              const outstanding = await window.calculateCurrentOutstanding(
-                pupilId, currentSession, previousTermName
-              );
-              totalArrears = outstanding.balance || 0;
-            } catch (e) {
-              console.error(`  ❌ calculateCurrentOutstanding fallback failed:`, e.message);
-              totalArrears = await _recalculateTermBalance(
-                pupilId, currentSession, previousTermName
-              );
-            }
-
-            if (totalArrears > 0) {
-              console.log(`  📊 Calculated ${previousTermName} balance: ₦${totalArrears.toLocaleString()}`);
-            } else {
-              console.log(`  ✓ ${previousTermName}: no fee configured or not enrolled`);
-            }
-          }
-
-        } catch (readError) {
-          console.error(`  ❌ Failed to read ${previousTermName}:`, readError.message);
-          totalArrears = 0;
-        }
-      }
-    }
-
-    console.log(`✅ Arrears resolved: ₦${totalArrears.toLocaleString()}`);
-    return totalArrears;
-
-  } catch (error) {
-    console.error('❌ calculateCompleteArrears error:', error);
-    return 0;
-  }
-};
-
-console.log('✅ calculateCompleteArrears() FIX 2+4 loaded');
-
-/**
- * Helper: Safe session balance calculation
- */
-async function calculateSessionBalanceSafe(pupilId, session) {
-  try {
-    const encodedSession = session.replace(/\//g, '-');
-    const docId = `${pupilId}_${encodedSession}_Third Term`;
-
-    let sessionBalance = 0;
-
-    try {
-      const doc = await db.collection('payments').doc(docId).get();
-
-      if (doc.exists) {
-        const data = doc.data();
-        const balance = Number(data.balance);
-
-        if (isNaN(balance)) {
-          console.warn(
-            `  ⚠️ Third Term balance field is not a valid number for ${session}. ` +
-            `Recalculating from fee structure.`
-          );
-          // Recalculate from fee structure
-          sessionBalance = await _recalculateTermBalance(pupilId, session, 'Third Term');
-        } else {
-          sessionBalance = Math.max(0, Math.round(balance));
-          if (sessionBalance > 0) {
-            console.log(`  ✓ ${session} Third Term arrears: ₦${sessionBalance.toLocaleString()}`);
-          } else {
-            console.log(`  ✓ ${session} Third Term: fully settled`);
-          }
-        }
-      } else {
-        // No Third Term doc — check if pupil was created after this session
-        const pupilDocForCheck = await db.collection('pupils').doc(pupilId).get();
-        const pupilCreatedAt =
-          pupilDocForCheck.exists && pupilDocForCheck.data().createdAt
-            ? pupilDocForCheck.data().createdAt.toDate()
-            : null;
-
-        const sessionMatch = session.match(/(\d{4})\/(\d{4})/);
-        const sessionEndYear = sessionMatch ? parseInt(sessionMatch[2]) : null;
-        // Sep 1 of session end year = start of next session
-        const sessionEndCutoff = sessionEndYear ? new Date(sessionEndYear, 8, 1) : null;
-
-        const isNewAfterSession =
-          pupilCreatedAt && sessionEndCutoff && pupilCreatedAt >= sessionEndCutoff;
-
-        if (isNewAfterSession) {
-          console.log(
-            `  ⏭️ Pupil created after session ${session} ended. No arrears from this session.`
-          );
-          sessionBalance = 0;
-        } else {
-          console.warn(
-            `  ⚠️ No Third Term payment record found for pupil ${pupilId} in ${session}. ` +
-            `Calculating from fee structure...`
-          );
-          sessionBalance = await _recalculateTermBalance(pupilId, session, 'Third Term');
-        }
-      }
-
-    } catch (readError) {
-      console.error(`  ❌ Failed to read Third Term for ${session}:`, readError.message);
-      sessionBalance = 0;
-    }
-
-    return sessionBalance;
-
-  } catch (error) {
-    console.error('calculateSessionBalanceSafe error:', error);
-    return 0;
-  }
-}
-
-/**
- * NEW Helper: Calculate a pupil's actual outstanding balance for a specific term
- * by reading fee structure and total payments made, rather than relying on stored balance field.
- */
-async function _recalculateTermBalance(pupilId, session, term) {
-  try {
-    const pupilDoc = await db.collection('pupils').doc(pupilId).get();
-    if (!pupilDoc.exists) {
-      console.warn(`  ⚠️ Pupil ${pupilId} not found for balance recalculation`);
-      return 0;
-    }
-
-    const pupilData = pupilDoc.data();
-
-    // Alumni / inactive pupils have no outstanding balance
-    if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-      return 0;
-    }
-
-    const classId = pupilData.class?.id;
-    if (!classId) {
-      console.warn(`  ⚠️ Pupil ${pupilId} has no class assigned`);
-      return 0;
-    }
-
-    // Get base fee from fee structure
-    const feeDocId = `fee_${classId}`;
-    const feeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-    if (!feeDoc.exists) {
-      console.warn(`  ⚠️ No fee structure for class ${classId}`);
-      return 0;
-    }
-
-    const baseFee = Math.round(Number(feeDoc.data().total) || 0);
-
-    // Apply per-pupil adjustments
-    const amountDue = window.calculateAdjustedFee
-      ? window.calculateAdjustedFee(pupilData, baseFee, term)
-      : baseFee;
-
-    // Pupil not enrolled this term
-    if (amountDue === 0) {
-      return 0;
-    }
-
-    // How much have they actually paid for this term?
-    const encodedSession = session.replace(/\//g, '-');
-    const paymentDocId = `${pupilId}_${encodedSession}_${term}`;
-    let totalPaid = 0;
-
-    try {
-      const paymentDoc = await db.collection('payments').doc(paymentDocId).get();
-      if (paymentDoc.exists) {
-        const raw = paymentDoc.data().totalPaid;
-        totalPaid = Math.max(0, Math.round(Number(raw) || 0));
-      }
-      // If doc doesn't exist, totalPaid stays 0 — they owe the full amount
-    } catch (e) {
-      console.warn(`  ⚠️ Could not read payment doc for recalculation:`, e.message);
-    }
-
-    const balance = Math.max(0, amountDue - totalPaid);
-
-    console.log(
-      `  📊 Recalculated ${term} ${session} for ${pupilData.name}: ` +
-      `due=₦${amountDue.toLocaleString()}, paid=₦${totalPaid.toLocaleString()}, balance=₦${balance.toLocaleString()}`
-    );
-
-    return balance;
-
-  } catch (error) {
-    console.error('_recalculateTermBalance error:', error);
-    return 0;
-  }
-}
-
-// Expose for use in other modules if needed
-window._recalculateTermBalance = _recalculateTermBalance;
-
-/**
- * Helper: Get previous session name
+ * FINANCE: all fee, arrears and balance maths now lives in js/finance.js
+ * (one copy, shared with the pupil portal and the receipt page).
+ * The small functions below only hand over to it, because other parts of
+ * this file still call them by these names.
  */
 function getPreviousSessionName(currentSession) {
-  const match = currentSession.match(/(\d{4})\/(\d{4})/);
-  if (!match) return null;
-  
-  const startYear = parseInt(match[1]);
-  const endYear = parseInt(match[2]);
-  
-  return `${startYear - 1}/${endYear - 1}`;
+  return window.finance.getPreviousSessionName(currentSession);
 }
 
-console.log('✅ calculateCompleteArrears() loaded for admin portal');
+async function calculateSessionBalanceSafe(pupilId, session) {
+  return window.finance.calculateSessionBalanceSafe(pupilId, session);
+}
 
-/**
- *  Calculate current outstanding balance
- * This is the SINGLE SOURCE OF TRUTH for outstanding calculations
- */
-window.calculateCurrentOutstanding = async function(pupilId, session, term) {
-  try {
-    const pupilDoc = await db.collection('pupils').doc(pupilId).get();
+async function _recalculateTermBalance(pupilId, session, term) {
+  return window.finance.calculateCurrentOutstanding(pupilId, session, term, 1)
+    .then(r => Math.max(0, r.balance || 0))
+    .catch(() => 0);
+}
 
-    if (!pupilDoc.exists) {
-      throw new Error(`Pupil ${pupilId} not found`);
-    }
-
-    const pupilData = pupilDoc.data();
-
-    if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-      return {
-        amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0,
-        balance: 0, credit: 0,
-        reason: 'Alumni — not an active pupil'
-      };
-    }
-
-    const classId = pupilData.class?.id;
-    if (!classId) {
-      return {
-        amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0,
-        balance: 0, credit: 0,
-        reason: 'No class assigned'
-      };
-    }
-
-    const feeDocId = `fee_${classId}`;
-    const feeDoc   = await db.collection('fee_structures').doc(feeDocId).get();
-
-    if (!feeDoc.exists) {
-      return {
-        amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0,
-        balance: 0, credit: 0,
-        reason: 'No fee structure configured for this class'
-      };
-    }
-
-    const baseFee   = Math.round(Number(feeDoc.data().total) || 0);
-    const amountDue = window.calculateAdjustedFee
-      ? window.calculateAdjustedFee(pupilData, baseFee, term)
-      : baseFee;
-
-    if (amountDue === 0 && baseFee > 0) {
-      return {
-        amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0,
-        balance: 0, credit: 0,
-        reason: 'Not enrolled for this term'
-      };
-    }
-
-    const arrears = await window.calculateCompleteArrears(pupilId, session, term);
-
-    const encodedSession = session.replace(/\//g, '-');
-    const paymentDocId   = `${pupilId}_${encodedSession}_${term}`;
-
-    let totalPaid = 0;
-    try {
-      const paymentDoc = await db.collection('payments').doc(paymentDocId).get();
-      if (paymentDoc.exists) {
-        const raw = paymentDoc.data().totalPaid;
-        totalPaid = Math.round(Math.max(0, Number(raw) || 0));
-      }
-    } catch (readError) {
-      console.warn(`Could not read payment doc for ${pupilId}:`, readError.message);
-    }
-
-    const totalDue  = amountDue + arrears;
-
-    // Preserve the raw signed balance so overpayments surface.
-    const rawBalance = totalDue - totalPaid;
-    const balance    = Math.max(0, rawBalance);
-    const credit     = rawBalance < 0 ? Math.abs(rawBalance) : 0;
-
-    // Status now includes 'overpaid'.
-    let status;
-    if (rawBalance < 0) {
-      status = 'overpaid';
-    } else if (balance === 0) {
-      status = 'paid';
-    } else if (totalPaid > 0) {
-      status = 'partial';
-    } else {
-      status = 'owing';
-    }
-
-    return {
-      pupilId,
-      pupilName: pupilData.name,
-      classId,
-      className: pupilData.class?.name || 'Unknown',
-      session,
-      term,
-      baseFee,
-      amountDue,
-      arrears,
-      totalDue,
-      totalPaid,
-      balance,
-      credit,  
-      status
-    };
-
-  } catch (error) {
-    console.error('❌ calculateCurrentOutstanding error:', error);
-    throw error;
-  }
-};
-
-console.log('✅ calculateCurrentOutstanding() FIX 3 loaded');
+window._recalculateTermBalance = _recalculateTermBalance;
 
 /**
  * FIXED: Delete Item with Payment Protection
@@ -4921,152 +4433,34 @@ async function loadPupilPaymentStatus() {
     const session = settings.session;
     const term = settings.term;
 
-    // Step 1: Get pupil data
+    // One live calculation, shared with the pupil portal (js/finance.js).
+    // Nothing is created or saved here, so what you see is always current.
+    const result = await window.finance.calculateCurrentOutstanding(pupilId, session, term);
+
     const pupilDoc = await db.collection('pupils').doc(pupilId).get();
-    
     if (!pupilDoc.exists) {
       throw new Error('Pupil record not found');
     }
-    
     const pupilData = pupilDoc.data();
-    
-    console.log('📊 Loading payment status for:', pupilName);
 
-    // Step 2: Get base fee
-    const feeDocId = `fee_${classId}`;
-    console.log(`Looking up fee structure: ${feeDocId}`);
-    
-    const feeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-
-    if (!feeDoc.exists) {
-      statusContainer.innerHTML = `
-        <div class="alert alert-warning">
-          <strong>⚠️ Fee Structure Not Configured</strong>
-          <p>No fee structure has been set for ${className}. Configure it in the Fee Management section first.</p>
-        </div>
-      `;
-      document.getElementById('payment-input-section').style.display = 'none';
-      return;
-    }
-
-    const feeStructure = feeDoc.data();
-    const baseFee = Number(feeStructure.total) || 0;
-    
-    console.log(`✓ Base fee for ${className}: ₦${baseFee.toLocaleString()}`);
-
-    // Step 3: Calculate adjusted fee
-    if (typeof window.calculateAdjustedFee !== 'function') {
-      throw new Error('CRITICAL ERROR: calculateAdjustedFee() not loaded');
-    }
-    
-    const amountDue = window.calculateAdjustedFee(pupilData, baseFee, term);
-    
-    console.log(`📊 Fee calculation:`);
-    console.log(`   Base fee: ₦${baseFee.toLocaleString()}`);
-    console.log(`   Adjusted fee: ₦${amountDue.toLocaleString()}`);
-
-    // Check if pupil is enrolled for this term
-    if (amountDue === 0 && baseFee > 0) {
+    if (result.reason) {
       statusContainer.innerHTML = `
         <div class="alert alert-info">
-          <strong>ℹ️ ${pupilName} is not enrolled for ${term}</strong>
+          <strong>ℹ️ ${result.reason}</strong>
+          <p>${pupilName} | ${term}, ${session}</p>
           <p>Admission term: ${pupilData.admissionTerm || 'First Term'} | Exit term: ${pupilData.exitTerm || 'Third Term'}</p>
-          <p>Cannot record payment for unenrolled term.</p>
+          <p>No payment can be recorded here.</p>
         </div>
       `;
       document.getElementById('payment-input-section').style.display = 'none';
       return;
     }
 
-    // Step 4: Calculate arrears
-    if (typeof window.calculateCompleteArrears !== 'function') {
-      throw new Error('CRITICAL ERROR: calculateCompleteArrears() not loaded');
-    }
-    
-    const arrears = await window.calculateCompleteArrears(pupilId, session, term);
-    
-    console.log(`💰 Arrears: ₦${arrears.toLocaleString()}`);
-
-    // Step 5: Get/create payment record
-    const encodedSession = session.replace(/\//g, '-');
-    const paymentDocId = `${pupilId}_${encodedSession}_${term}`;
-    
-    let paymentDoc;
-    let autoCreated = false;
-    
-    try {
-      paymentDoc = await db.collection('payments').doc(paymentDocId).get();
-    } catch (error) {
-      console.warn('Could not fetch payment record:', error.message);
-      paymentDoc = { exists: false };
-    }
-
-    let totalPaid = 0;
-    let balance = amountDue + arrears;
-    let status = arrears > 0 ? 'owing_with_arrears' : 'owing';
-
-    // Auto-create with transaction guard to prevent race condition
-    if (!paymentDoc.exists) {
-      console.log('⚠️ Payment record missing, creating with transaction guard...');
-
-      const paymentRef = db.collection('payments').doc(paymentDocId);
-
-      try {
-        await db.runTransaction(async (transaction) => {
-          const docInTx = await transaction.get(paymentRef);
-
-          if (!docInTx.exists) {
-            transaction.set(paymentRef, {
-              pupilId: pupilId,
-              pupilName: pupilName,
-              classId: classId,
-              className: className,
-              session: session,
-              term: term,
-              baseFee: baseFee,
-              adjustedFee: amountDue,
-              amountDue: amountDue,
-              arrears: arrears,
-              totalDue: amountDue + arrears,
-              totalPaid: 0,
-              balance: amountDue + arrears,
-              status: arrears > 0 ? 'owing_with_arrears' : 'owing',
-              lastPaymentDate: null,
-              createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-              updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-              autoCreatedByAdmin: true
-            });
-            console.log('✅ Payment record created inside transaction');
-          } else {
-            console.log('ℹ️ Payment record already exists (concurrent session), skipping');
-          }
-        });
-
-        autoCreated = true;
-
-        paymentDoc = await db.collection('payments').doc(paymentDocId).get();
-
-        if (!paymentDoc.exists) {
-          throw new Error('Payment record creation failed post-transaction verification');
-        }
-
-      } catch (createError) {
-        console.error('❌ Failed to create payment record:', createError);
-        throw new Error(`Could not create payment record: ${createError.message}`);
-      }
-    }
-
-    // Read existing data
-    if (paymentDoc.exists) {
-      const data = paymentDoc.data();
-      totalPaid = Number(data.totalPaid) || 0;
-      balance = Number(data.balance) || 0;
-      status = data.status || (arrears > 0 ? 'owing_with_arrears' : 'owing');
-      
-      console.log(`✓ Payment record found${autoCreated ? ' (auto-created)' : ''}:`);
-      console.log(`   Total paid: ₦${totalPaid.toLocaleString()}`);
-      console.log(`   Balance: ₦${balance.toLocaleString()}`);
-    }
+    const baseFee   = result.baseFee;
+    const amountDue = result.amountDue;
+    const arrears   = result.arrears;
+    const totalPaid = result.totalPaid;
+    const balance   = result.balance;
 
     // Render status (existing code continues...)
     const totalDue = amountDue + arrears;
@@ -6053,112 +5447,78 @@ async function deleteFeeStructure(docId, className) {
  */
 async function generatePaymentRecordsForClass(classId, className, session, term, totalFee) {
   try {
-    console.log(`Generating payment records for ${className}, ${term}...`);
-    
     const pupilsSnap = await db.collection('pupils')
       .where('class.id', '==', classId)
       .get();
-    
+
     if (pupilsSnap.empty) {
-      console.log('No pupils found in this class');
       return { success: true, count: 0, skipped: 0, total: 0 };
     }
-    
-    // Get persistent fee structure (class-based)
-    const feeDocId = `fee_${classId}`;
-    const feeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-    
+
+    const feeDoc = await db.collection('fee_structures').doc(`fee_${classId}`).get();
     if (!feeDoc.exists) {
       throw new Error(`No fee structure configured for class: ${className}`);
     }
-    
-    const feeStructure = feeDoc.data();
-    const actualFeePerTerm = feeStructure.total || 0;
-    
-    if (actualFeePerTerm === 0) {
+
+    const baseFee = Math.round(Number(feeDoc.data().total) || 0);
+    if (baseFee <= 0) {
       throw new Error(`Fee structure exists but amount is ₦0 for ${className}`);
     }
-    
-    const batch = db.batch();
+
     let created = 0;
     let skipped = 0;
-    
-    const previousSession = getPreviousSessionName(session);
-    const encodedSession = session.replace(/\//g, '-');
-    
+    let batch = db.batch();
+    let inBatch = 0;
+
     for (const pupilDoc of pupilsSnap.docs) {
       const pupilData = pupilDoc.data();
       const pupilId = pupilDoc.id;
-      const paymentDocId = `${pupilId}_${encodedSession}_${term}`;
-      
-      // Check if payment record already exists
-      const existingPayment = await db.collection('payments').doc(paymentDocId).get();
-      
-      if (existingPayment.exists) {
-        console.log(`⏭️ Skipping ${pupilData.name} - payment record already exists`);
-        skipped++;
-        continue;
-      }
-      
-      // Calculate actual fee for this pupil in this term
-      const actualFee = window.finance.calculatePupilTermFee(
-        pupilData,
-        actualFeePerTerm,
-        term
-      );
-      
-      // Skip if pupil is not enrolled for this term
-      if (actualFee === 0) {
-        console.log(`⏭️ Skipping ${pupilData.name} - not enrolled for ${term}`);
-        skipped++;
-        continue;
-      }
-      
-      // Check for arrears from previous session
-      let arrears = 0;
-      if (previousSession) {
-        const previousSessionBalance = await calculateSessionBalance(pupilId, previousSession);
-        arrears = previousSessionBalance;
-      }
-      
-      const paymentRef = db.collection('payments').doc(paymentDocId);
-      
-      // Create payment record with actual fee
+
+      if (pupilData.status === 'alumni' || pupilData.isActive === false) { skipped++; continue; }
+
+      const paymentRef = db.collection('payments').doc(window.finance.paymentDocId(pupilId, session, term));
+      const existing = await paymentRef.get();
+      if (existing.exists) { skipped++; continue; }
+
+      if (!window.finance.isEnrolled(pupilData, session, term)) { skipped++; continue; }
+
+      const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
+      const arrears = await window.finance.calculateCompleteArrears(pupilId, session, term);
+
       batch.set(paymentRef, {
-        pupilId: pupilId,
+        pupilId,
         pupilName: pupilData.name || 'Unknown',
-        classId: classId,
-        className: className,
-        session: session,
-        term: term,
-        amountDue: actualFee,
-        arrears: arrears,
-        totalDue: actualFee + arrears,
+        classId,
+        className,
+        session,
+        term,
+        baseFee,
+        adjustedFee: amountDue,
+        amountDue,
+        arrears,
+        totalDue: amountDue + arrears,
         totalPaid: 0,
-        balance: actualFee + arrears,
-        status: arrears > 0 ? 'owing_with_arrears' : 'owing',
+        balance: amountDue + arrears,
+        status: window.finance.computeStatus(amountDue + arrears, 0, arrears),
         lastPaymentDate: null,
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
-      
       created++;
+      inBatch++;
+
+      // Firestore allows at most 500 writes per batch
+      if (inBatch >= 400) {
+        await batch.commit();
+        batch = db.batch();
+        inBatch = 0;
+      }
     }
-    
-    if (created > 0) {
-      await batch.commit();
-      console.log(`✓ Created ${created} new payment records (${skipped} skipped)`);
-    } else {
-      console.log(`✓ All ${pupilsSnap.size} pupils already have payment records`);
-    }
-    
-    return { 
-      success: true, 
-      count: created,
-      skipped: skipped,
-      total: pupilsSnap.size
-    };
-    
+
+    if (inBatch > 0) await batch.commit();
+
+    return { success: true, count: created, skipped, total: pupilsSnap.size };
+
   } catch (error) {
     console.error('Error generating payment records:', error);
     throw error;
@@ -6242,11 +5602,9 @@ async function ensureAllPupilsHavePaymentRecords() {
           const baseFee = feeStructureMap[classId];
           if (!baseFee) return { outcome: 'skipped' };
 
-          const amountDue = window.calculateAdjustedFee
-            ? window.calculateAdjustedFee(pupilData, baseFee, term)
-            : baseFee;
+          if (!window.finance.isEnrolled(pupilData, session, term)) return { outcome: 'skipped' };
 
-          if (amountDue === 0 && baseFee > 0) return { outcome: 'skipped' };
+          const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
 
           const paymentDocId = `${pupilId}_${encodedSession}_${term}`;
           const paymentRef   = db.collection('payments').doc(paymentDocId);
@@ -6302,7 +5660,7 @@ async function ensureAllPupilsHavePaymentRecords() {
               totalDue:    amountDue + arrears,
               totalPaid:   0,
               balance:     amountDue + arrears,
-              status:      arrears > 0 ? 'owing_with_arrears' : 'owing',
+              status:      window.finance.computeStatus(amountDue + arrears, 0, arrears),
               lastPaymentDate: null,
               createdAt:   firebase.firestore.FieldValue.serverTimestamp(),
               updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
@@ -6391,26 +5749,28 @@ async function recordPayment() {
   const pupilId = pupilSelect?.value;
   const pupilName = pupilSelect?.selectedOptions[0]?.dataset.pupilName;
   const className = pupilSelect?.selectedOptions[0]?.dataset.className;
-  const classId = document.getElementById('payment-class-filter')?.value;
+  // The pupil's own class is read from the pupil record inside the payment itself,
+  // so a wrong class filter on screen can never charge the wrong fee.
+  const classId = document.getElementById('payment-class-filter')?.value || '';
 
   const amountInput = document.getElementById('payment-amount');
-  const amountPaid = amountInput ? parseFloat(amountInput.value) : NaN;
+  const amountPaid = amountInput ? window.finance.parseAmount(amountInput.value) : NaN;
 
   const paymentMethod = document.getElementById('payment-method')?.value;
   const notes = document.getElementById('payment-notes')?.value?.trim() || '';
 
-  if (!pupilId || !classId) {
-    window.showToast?.('Please select a pupil and class', 'warning');
+  if (!pupilId) {
+    window.showToast?.('Please select a pupil', 'warning');
     return;
   }
 
-  if (isNaN(amountPaid) || amountPaid <= 0) {
+  if (!isFinite(amountPaid) || amountPaid <= 0) {
     window.showToast?.('Please enter a valid payment amount', 'warning');
     return;
   }
 
-  if (amountPaid > 10000000) {
-    window.showToast?.('Payment amount exceeds maximum allowed. Please verify.', 'warning');
+  if (!Number.isInteger(amountPaid)) {
+    window.showToast?.('Please enter a whole naira amount (no kobo)', 'warning');
     return;
   }
 
@@ -8454,21 +7814,15 @@ document.addEventListener('DOMContentLoaded', () => {
             const baseFee = Number(feeData.total) || 0;
             
             // Calculate adjusted fee for this specific pupil
-            const amountDue = window.calculateAdjustedFee
-              ? window.calculateAdjustedFee(pupilData, baseFee, term)
-              : baseFee;
+            const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
             
-            if (amountDue === 0 && baseFee > 0) {
+            if (!window.finance.isEnrolled(pupilData, session, term)) {
               console.log(`ℹ️ Pupil not enrolled for ${term}, skipping payment record`);
             } else {
               console.log(`✓ Found fee structure for ${classData.name}: ₦${baseFee.toLocaleString()}`);
               
               // Calculate arrears from previous session
-              const previousSession = getPreviousSessionName(session);
-              let arrears = 0;
-              if (previousSession && typeof window.calculateCompleteArrears === 'function') {
-                arrears = await window.calculateCompleteArrears(uid, session, term);
-              }
+              const arrears = await window.finance.calculateCompleteArrears(uid, session, term);
               
               const encodedSession = session.replace(/\//g, '-');
               const paymentDocId = `${uid}_${encodedSession}_${term}`;
@@ -8487,7 +7841,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 totalDue: amountDue + arrears,
                 totalPaid: 0,
                 balance: amountDue + arrears,
-                status: arrears > 0 ? 'owing_with_arrears' : 'owing',
+                status: window.finance.computeStatus(amountDue + arrears, 0, arrears),
                 lastPaymentDate: null,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp(),
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp()
@@ -11798,12 +11152,10 @@ for (const pupilDoc of pupilsSnap.docs) {
   const baseFee = feeStructureMap[classId] || 0;
   if (baseFee === 0) continue;
 
-  const thirdTermAmountDue = window.calculateAdjustedFee
-    ? window.calculateAdjustedFee(pupilData, baseFee, 'Third Term')
-    : baseFee;
+  // Not enrolled for Third Term of the old session: nothing to carry forward
+  if (!window.finance.isEnrolled(pupilData, oldSessionName, 'Third Term')) continue;
 
-  // Not enrolled for Third Term — nothing to carry forward
-  if (thirdTermAmountDue === 0 && baseFee > 0) continue;
+  const thirdTermAmountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, 'Third Term', oldSessionName);
 
   const thirdTermDocId = `${pupilId}_${encodedOldSess}_Third Term`;
   const thirdTermRef   = db.collection('payments').doc(thirdTermDocId);
@@ -11920,14 +11272,12 @@ for (const pupilDoc of pupilsSnap.docs) {
     continue;
   }
 
-  const amountDue = window.calculateAdjustedFee
-    ? window.calculateAdjustedFee(pupilData, baseFee, 'First Term')
-    : baseFee;
-
-  if (amountDue === 0 && baseFee > 0) {
+  if (!window.finance.isEnrolled(pupilData, newSessionName, 'First Term')) {
     skippedCount++;
     continue;
   }
+
+  const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, 'First Term', newSessionName);
 
   try {
     const arrears = await window.calculateCompleteArrears(
@@ -12424,12 +11774,10 @@ async function migrateArrearsOnTermChange(oldTerm, newTerm, session) {
       const baseFee = feeStructureMap[classId] || 0;
       if (baseFee === 0) continue;
 
-      const oldTermAmountDue = window.calculateAdjustedFee
-        ? window.calculateAdjustedFee(pupilData, baseFee, oldTerm)
-        : baseFee;
+      // Not enrolled for old term: skip
+      if (!window.finance.isEnrolled(pupilData, session, oldTerm)) continue;
 
-      // Not enrolled for old term — skip
-      if (oldTermAmountDue === 0 && baseFee > 0) continue;
+      const oldTermAmountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, oldTerm, session);
 
       const oldTermDocId  = `${pupilId}_${encodedSession}_${oldTerm}`;
       const oldTermRef    = db.collection('payments').doc(oldTermDocId);
@@ -12495,23 +11843,26 @@ async function migrateArrearsOnTermChange(oldTerm, newTerm, session) {
         );
 
       } else {
-        // Doc exists — verify balance field is a valid number.
-        // If corrupted, recalculate and repair it.
-        const storedBalance = oldTermDoc.data().balance;
-        const storedPaid    = oldTermDoc.data().totalPaid;
+        // The old term is closing now. Fix its saved figures to the true ones
+        // (fee changes, bad numbers) so the next term inherits the right arrears.
+        const live = await window.finance.calculateCurrentOutstanding(pupilId, session, oldTerm);
+        const saved = oldTermDoc.data();
+        const savedBalance = Number(saved.balance);
 
-        if (isNaN(Number(storedBalance))) {
-          console.warn(`  ⚠️ Corrupted balance field for ${pupilData.name} ${oldTerm}, repairing...`);
-
-          const repairedBalance = await window._recalculateTermBalance(pupilId, session, oldTerm);
+        if (!live.reason && (isNaN(savedBalance) || Math.round(savedBalance) !== live.balance)) {
+          console.warn(`  🔧 Correcting ${oldTerm} balance for ${pupilData.name}: ${saved.balance} -> ${live.balance}`);
 
           await oldTermRef.update({
-            balance:   repairedBalance,
-            status:    repairedBalance <= 0  ? 'paid'
-                     : Number(storedPaid) > 0 ? 'partial'
-                     :                          'owing',
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-            repairedAt: firebase.firestore.FieldValue.serverTimestamp()
+            baseFee:     live.baseFee,
+            adjustedFee: live.amountDue,
+            amountDue:   live.amountDue,
+            arrears:     live.arrears,
+            totalDue:    live.totalDue,
+            totalPaid:   live.totalPaid,
+            balance:     live.balance,
+            status:      live.status,
+            updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
+            repairedAt:  firebase.firestore.FieldValue.serverTimestamp()
           });
 
           prevTermRepaired++;
@@ -12553,14 +11904,12 @@ async function migrateArrearsOnTermChange(oldTerm, newTerm, session) {
         continue;
       }
 
-      const amountDue = window.calculateAdjustedFee
-        ? window.calculateAdjustedFee(pupilData, baseFee, newTerm)
-        : baseFee;
-
-      if (amountDue === 0 && baseFee > 0) {
+      if (!window.finance.isEnrolled(pupilData, session, newTerm)) {
         skippedCount++;
         continue;
       }
+
+      const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, newTerm, session);
 
       try {
         // Now that previous term docs exist, this will cascade correctly
