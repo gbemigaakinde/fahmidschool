@@ -287,6 +287,9 @@ const finance = {
   },
 
   // ───────────────────────── recording a payment ─────────────────────────
+  // Payments are now recorded by the school server (Cloudflare Worker), which
+  // does the arrears maths, blocks overpayment and issues the receipt number
+  // in one safe step. The browser can no longer write payment receipts itself.
 
   async recordPayment(pupilId, pupilName, classId, className, session, term, paymentData) {
     const parsed = this.parseAmount(paymentData && paymentData.amountPaid);
@@ -296,162 +299,19 @@ const finance = {
     if (!Number.isInteger(parsed)) {
       throw new Error('Please enter a whole naira amount (no kobo).');
     }
-    if (parsed > FINANCE_MAX_PAYMENT) {
-      throw new Error('That amount is too large. Please check it and try again.');
-    }
-    const amountPaid = parsed;
-
     if (!session || !term) throw new Error('Session and term are required');
-    const user = (typeof auth !== 'undefined' && auth.currentUser) ? auth.currentUser : null;
-    if (!user) throw new Error('You are signed out. Please sign in again.');
-
-    const paymentRecordId = this.paymentDocId(pupilId, session, term);
-
-    // Arrears come from earlier terms, which a payment made now never changes
-    const arrears = await this.calculateCompleteArrears(pupilId, session, term);
-    // Receipt number is reserved first (its own safe counter)
-    const receiptNo = await this.generateReceiptNumber();
-
-    const paymentRef     = db.collection('payments').doc(paymentRecordId);
-    const transactionRef = db.collection('payment_transactions').doc(receiptNo);
-    const pupilRef       = db.collection('pupils').doc(pupilId);
-
-    // Everything that decides "how much is owed" is read INSIDE the transaction,
-    // so two people recording payments at the same moment cannot overpay a pupil.
-    return await db.runTransaction(async (transaction) => {
-      const pupilDoc = await transaction.get(pupilRef);
-      if (!pupilDoc.exists) throw new Error('Pupil profile not found');
-      const pupilData = pupilDoc.data();
-
-      const realClassId = this.getClassIdSafely(pupilData) || classId;
-      const realClassName = pupilData.class?.name || className || '';
-      if (!realClassId) throw new Error('This pupil has no class. Please fix the pupil record first.');
-
-      const feeDoc = await transaction.get(db.collection('fee_structures').doc(`fee_${realClassId}`));
-      if (!feeDoc.exists) {
-        throw new Error(`Fee structure not configured for class: ${realClassName}`);
-      }
-      const baseFee   = Math.max(0, Math.round(Number(feeDoc.data().total) || 0));
-      const amountDue = this.calculateAdjustedFee(pupilData, baseFee, term, session);
-
-      const existing = await transaction.get(paymentRef);
-      const currentTotalPaid = existing.exists
-        ? Math.max(0, Math.round(Number(existing.data().totalPaid) || 0)) : 0;
-
-      const totalDue = amountDue + arrears;
-      if (totalDue <= 0) {
-        throw new Error('Nothing is owed for this pupil in this term, so no payment can be recorded.');
-      }
-
-      const remainingBalance = totalDue - currentTotalPaid;
-      if (remainingBalance <= 0) {
-        throw new Error('This pupil has already paid in full for this term.');
-      }
-
-      const newTotalPaid = currentTotalPaid + amountPaid;
-      if (amountPaid > remainingBalance) {
-        throw new Error(
-          `PAYMENT REJECTED: Overpayment\n\n` +
-          `Current term fee: ₦${amountDue.toLocaleString()}\n` +
-          `Arrears: ₦${arrears.toLocaleString()}\n` +
-          `Total due: ₦${totalDue.toLocaleString()}\n` +
-          `Already paid: ₦${currentTotalPaid.toLocaleString()}\n` +
-          `Remaining balance: ₦${remainingBalance.toLocaleString()}\n\n` +
-          `Your payment of ₦${amountPaid.toLocaleString()} is ₦${(amountPaid - remainingBalance).toLocaleString()} too much.\n` +
-          `Maximum you can pay: ₦${remainingBalance.toLocaleString()}`
-        );
-      }
-
-      // Payments clear arrears first, then the current term
-      const arrearsStillOwed = Math.max(0, arrears - currentTotalPaid);
-      const arrearsPayment = Math.min(amountPaid, arrearsStillOwed);
-      const currentTermPayment = amountPaid - arrearsPayment;
-
-      const balanceBefore = remainingBalance;
-      const balanceAfter  = totalDue - newTotalPaid;
-      const paymentStatus = this.computeStatus(totalDue, newTotalPaid, arrears);
-      const now = firebase.firestore.FieldValue.serverTimestamp();
-      const name = pupilData.name || pupilName;
-
-      transaction.set(transactionRef, {
-        pupilId, pupilName: name,
-        classId: realClassId, className: realClassName,
-        session, term, baseFee,
-        adjustedFee: amountDue,
-        feeAdjustment: baseFee - amountDue,
-        amountDue, arrears, totalDue, amountPaid,
-        arrearsPayment, currentTermPayment,
-        totalPaidBefore: currentTotalPaid,
-        totalPaidAfter: newTotalPaid,
-        balanceBefore, balanceAfter,
-        status: paymentStatus,
-        paymentMethod: (paymentData && paymentData.paymentMethod) || 'Cash',
-        notes: (paymentData && paymentData.notes) || '',
-        paymentDate: now,
-        receiptNo,
-        recordedBy: user.uid,
-        recordedByEmail: user.email
-      });
-
-      transaction.set(paymentRef, {
-        pupilId, pupilName: name,
-        classId: realClassId, className: realClassName,
-        session, term, baseFee,
-        adjustedFee: amountDue,
-        amountDue, arrears, totalDue,
-        totalPaid: newTotalPaid,
-        balance: balanceAfter,
-        status: paymentStatus,
-        lastPaymentDate: now,
-        lastPaymentAmount: amountPaid,
-        lastReceiptNo: receiptNo,
-        updatedAt: now
-      }, { merge: true });
-
-      return {
-        success: true,
-        receiptNo, amountPaid, arrearsPayment, currentTermPayment,
-        newBalance: balanceAfter,
-        totalPaid: newTotalPaid,
-        status: paymentStatus,
-        baseFee, adjustedFee: amountDue
-      };
-    });
-  },
-
-  async generateReceiptNumber() {
-    const date = new Date();
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-
-    const counterRef = db.collection('counters').doc(`receipt_counter_${year}${month}${day}`);
-
-    let counter = 0;
-    try {
-      await db.runTransaction(async (transaction) => {
-        const doc = await transaction.get(counterRef);
-        if (doc.exists) {
-          counter = (Number(doc.data().count) || 0) + 1;
-          transaction.update(counterRef, {
-            count: counter,
-            lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
-          });
-        } else {
-          counter = 1;
-          transaction.set(counterRef, {
-            count: 1,
-            date: firebase.firestore.FieldValue.serverTimestamp()
-          });
-        }
-      });
-    } catch (error) {
-      // Counter unavailable: use the time of day in seconds so numbers stay unique and increasing
-      counter = (date.getHours() * 3600 + date.getMinutes() * 60 + date.getSeconds()) + 10000;
+    if (!window.FahmidAPI) {
+      throw new Error('The school server connection is not loaded. Please refresh the page.');
     }
 
-    const random = Math.random().toString(36).substring(2, 8).toUpperCase();
-    return `RCT${year}${month}${day}${String(counter).padStart(4, '0')}${random}`;
+    return await window.FahmidAPI.post('/finance/payment', {
+      pupilId,
+      session,
+      term,
+      amountPaid: parsed,
+      paymentMethod: (paymentData && paymentData.paymentMethod) || 'Cash',
+      notes: (paymentData && paymentData.notes) || ''
+    });
   },
 
   async getReceiptData(receiptNo) {

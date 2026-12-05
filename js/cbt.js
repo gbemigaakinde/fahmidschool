@@ -99,11 +99,12 @@ function shuffleQuestionOptions(q, seedStr) {
         newQ['option' + letter] = shuffledPairs[i] ? shuffledPairs[i].text : null;
     });
 
-    const originalCorrectPair = pairs.find(p => p.letter === q.correctAnswer);
-    if (originalCorrectPair) {
-        const newIndex = shuffledPairs.findIndex(p => p.text === originalCorrectPair.text);
-        if (newIndex !== -1) newQ.correctAnswer = letters[newIndex];
-    }
+    // Remember which original letter each shown letter came from. The server marks
+    // the exam using the original letters, so answers are translated back on submit.
+    newQ._map = {};
+    letters.forEach((letter, i) => {
+        if (shuffledPairs[i]) newQ._map[letter] = shuffledPairs[i].letter;
+    });
 
     return newQ;
 }
@@ -142,12 +143,16 @@ async function loadTestData() {
             if (now > close) { showError('This test has expired and is no longer available.'); return; }
         }
 
-        const qSnap = await db.collection('cbt_questions')
-            .where('testId', '==', testId)
-            .orderBy('order', 'asc')
-            .get();
+        // Questions now come from the school server WITHOUT the answers.
+        let qRes;
+        try {
+            qRes = await FahmidAPI.post('/cbt/questions', { testId });
+        } catch (e) {
+            showError(e.message || 'Failed to load the questions. Please try again.');
+            return;
+        }
 
-        questions = qSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        questions = qRes.questions || [];
 
         if (questions.length === 0) { showError('This test has no questions yet.'); return; }
 
@@ -164,7 +169,7 @@ async function loadTestData() {
             .limit(1)
             .get();
 
-        if (!completedSnap.empty) {
+        if (qRes.alreadySubmitted || !completedSnap.empty) {
             populateStartScreen(true);
             document.getElementById('loading-screen').style.display = 'none';
             document.getElementById('start-screen').style.display = 'flex';
@@ -828,137 +833,68 @@ async function submitTest() {
 
     showSubmittingOverlay();
 
-    let correct = 0;      // questions fully correct
-    let wrong   = 0;
-    let skipped = 0;
-    let earnedMarks = 0;
-    let totalMarks  = 0;
-    let pendingMarks = 0;
-    const reviewData = [];
-
+    // Answers go to the school server, which marks them. MCQ letters are translated back
+    // to the original letters first (the pupil saw a shuffled order).
+    const payloadAnswers = {};
     questions.forEach((q, i) => {
-        const answered = hasAnswer(i);
-        if (!answered) skipped++;
+        if (!hasAnswer(i)) return;
+        const a = answers[i];
+        payloadAnswers[q.id] = q.type === 'theory' ? a : ((q._map && q._map[a]) || a);
+    });
+    const flaggedIds = Array.from(flagged).map(i => questions[i] && questions[i].id).filter(Boolean);
 
-        if (q.type === 'theory') {
-            const g = gradeTheory(q, answers[i]);
-            totalMarks  += g.max;
-            earnedMarks += g.earned;
-            g.items.forEach(it => { if (it.pending) pendingMarks += it.max; });
-            const full = !g.pending && g.earned === g.max;
-            if (full) correct++; else if (answered && !g.pending) wrong++;
-            reviewData.push({
-                type: 'theory',
-                theoryType: q.theoryType || 'short',
-                questionText: q.questionText,
-                passageId: q.passageId || null,
-                marks: g.max,
-                earned: g.earned,
-                pending: g.pending,
-                items: g.items,
-                modelAnswer: q.modelAnswer || null,
-                gapTemplate: q.theoryType === 'gap' ? (q.gapTemplate || null) : null,
-                isCorrect: g.pending ? null : full,
-                pupilAnswer: answered ? 'answered' : null,
-                flagged: flagged.has(i)
+    let res = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4 && !res; attempt++) {
+        try {
+            res = await FahmidAPI.post('/cbt/submit', {
+                testId, answers: payloadAnswers, flaggedIds, tabSwitchCount
             });
+        } catch (e) {
+            lastErr = e;
+            // A clear "no" from the server (already submitted, not allowed) will not change on retry
+            if (e.status >= 400 && e.status < 500 && e.status !== 429) break;
+            await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+        }
+    }
+
+    hideSubmittingOverlay();
+
+    if (!res) {
+        if (lastErr && lastErr.status === 409) {
+            window.showToast?.('This test was already submitted. Taking you back to the portal.', 'warning', 6000);
+            setTimeout(() => { window.location.href = 'pupil.html'; }, 2500);
             return;
         }
+        submitted = false;
+        window.showToast?.((lastErr && lastErr.message ? lastErr.message + ' ' : '') +
+            'Your answers are safe. Press Submit again.', 'danger', 9000);
+        return;
+    }
 
-        const pupilAnswer   = answers[i] || null;
-        const correctAnswer = q.correctAnswer;
-        const isCorrect     = pupilAnswer === correctAnswer;
-        totalMarks += 1;
-        if (isCorrect) { correct++; earnedMarks += 1; }
-        else if (pupilAnswer) wrong++;
-        reviewData.push({
-            type: 'mcq',
-            marks: 1,
-            earned: isCorrect ? 1 : 0,
-            passageId: q.passageId || null,
-            questionText:  q.questionText,
+    // Build the review the way the pupil saw the questions (shuffled option order).
+    const byId = {};
+    (res.review || []).forEach(r => { byId[r.qid] = r; });
+    const reviewData = questions.map((q, i) => {
+        const r = byId[q.id] || {};
+        if (q.type === 'theory') return Object.assign({}, r, { flagged: flagged.has(i) });
+        let correctShown = null;
+        Object.keys(q._map || {}).forEach(letter => { if (q._map[letter] === r.correctAnswer) correctShown = letter; });
+        return {
+            type: 'mcq', marks: 1, earned: r.earned || 0, passageId: q.passageId || null,
+            questionText: q.questionText,
             optionA: q.optionA ?? null, optionB: q.optionB ?? null,
             optionC: q.optionC ?? null, optionD: q.optionD ?? null,
-            correctAnswer: correctAnswer ?? null,
-            pupilAnswer,
-            isCorrect,
-            flagged: flagged.has(i)
-        });
+            correctAnswer: correctShown, pupilAnswer: answers[i] || null,
+            isCorrect: !!r.isCorrect, flagged: flagged.has(i)
+        };
     });
 
-    const total     = totalMarks;
-    const pendingReview = pendingMarks > 0;
-    const pct       = total ? Math.round((earnedMarks / total) * 100) : 0;
-    const grade     = getGradeFromPct(pct);
-    const timeTaken = testData.timerMinutes
-        ? (testData.timerMinutes * 60) - secondsLeft
-        : null;
-
-    try {
-        const batch = db.batch();
-
-        const resultRef = db.collection('cbt_results').doc();
-        batch.set(resultRef, {
-            testId,
-            testTitle:   testData.title,
-            subject:     testData.subject,
-            term:        testData.term,
-            session:     testData.session,
-            className:   testData.className,
-            pupilId:     currentUser.uid,
-            score:       earnedMarks,
-            total,
-            percentage:  pct,
-            grade,
-            pendingReview,
-            pendingMarks,
-            hasTheory:   questions.some(q => q.type === 'theory'),
-            timeTakenSec: timeTaken,
-            tabSwitches: tabSwitchCount,
-            flaggedCount: flagged.size,
-            submittedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-
-        const reviewRef = db.collection('cbt_reviews').doc();
-        batch.set(reviewRef, {
-            testId,
-            resultId: resultRef.id,
-            pupilId:  currentUser.uid,
-            answers:  reviewData,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-
-        let attemptRefToUpdate = currentAttemptRef;
-        if (!attemptRefToUpdate) {
-            const attemptSnap = await db.collection('cbt_attempts')
-                .where('testId', '==', testId)
-                .where('pupilId', '==', currentUser.uid)
-                .where('status', '==', 'in_progress')
-                .limit(1)
-                .get();
-            if (!attemptSnap.empty) attemptRefToUpdate = attemptSnap.docs[0].ref;
-        }
-
-        if (attemptRefToUpdate) {
-            batch.update(attemptRefToUpdate, {
-                status: 'completed',
-                score:  earnedMarks,
-                total,
-                percentage: pct,
-                completedAt: firebase.firestore.FieldValue.serverTimestamp(),
-                tabSwitchCount
-            });
-        }
-
-        await batch.commit();
-        hideSubmittingOverlay();
-        showResultScreen({ correct, wrong, skipped, total, pct, grade, reviewData, earnedMarks, pendingMarks });
-
-    } catch (err) {
-        hideSubmittingOverlay();
-        showResultScreen({ correct, wrong, skipped, total, pct, grade, reviewData, earnedMarks, pendingMarks });
-        window.showToast?.('Your score was calculated but could not be saved. Please contact your teacher.', 'warning', 8000);
-    }
+    showResultScreen({
+        correct: res.correct, wrong: res.wrong, skipped: res.skipped,
+        total: res.total, pct: res.pct, grade: res.grade,
+        reviewData, earnedMarks: res.earnedMarks, pendingMarks: res.pendingMarks
+    });
 }
 
 function showResultScreen({ correct, wrong, skipped, total, pct, grade, reviewData, earnedMarks, pendingMarks }) {
