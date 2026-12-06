@@ -7,8 +7,7 @@
 (function () {
   'use strict';
 
-  var API_BASE = 'https://fahmidschool.fahmidschool.workers.dev';
-  // Later: var API_BASE = 'https://api.fahmidschool.com.ng';
+  var API_BASE = 'https://api.fahmidschool.com.ng';
 
   function makeError(message, status, data) {
     var e = new Error(message);
