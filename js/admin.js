@@ -59,8 +59,9 @@ window.deleteItem = async function(collection, docId) {
     const itemDoc = await db.collection(collection).doc(docId).get();
     const itemData = itemDoc.exists ? itemDoc.data() : {};
     
+    if (collection !== 'teachers' && collection !== 'pupils') {
     await db.collection('audit_log').add({
-      action: collection === 'teachers' || collection === 'pupils' ? 'delete_user' : 'delete_item',
+      action: 'delete_item',
       collection: collection,
       documentId: docId,
       deletedData: {
@@ -73,14 +74,14 @@ window.deleteItem = async function(collection, docId) {
       userAgent: navigator.userAgent
     });
 
+    }
+
     if (collection === 'pupils') {
-      await db.collection('pupils').doc(docId).delete();
-      await db.collection('users').doc(docId).delete();
+      await window.FahmidAPI.post('/admin/delete-user', { uid: docId, kind: 'pupil' });
       window.showToast?.('Pupil deleted successfully', 'success');
       loadPupils();
     } else if (collection === 'teachers') {
-      await db.collection('teachers').doc(docId).delete();
-      await db.collection('users').doc(docId).delete();
+      await window.FahmidAPI.post('/admin/delete-user', { uid: docId, kind: 'teacher' });
       window.showToast?.('Teacher deleted successfully', 'success');
       loadTeachers();
       loadTeacherAssignments();
@@ -116,132 +117,32 @@ const auth = window.auth;
 console.log('🔧 Admin.js v7.0.0 loading...');
 
 /* =====================================================
-   SECONDARY AUTH INITIALIZATION
-   This MUST run FIRST before anything else
+   ACCOUNT CREATION (done on the school server)
+   The server creates the sign-in account and the "users" record.
+   The browser then sends the password-reset email.
 ===================================================== */
 
-let secondaryAuth = null;
-let secondaryApp = null;
+window.createSecondaryUser = async function (email, password, role) {
+  if (!auth.currentUser) throw new Error('Not authenticated');
+  if (!window.FahmidAPI) throw new Error('School server connection not loaded. Please refresh the page.');
 
-(function initializeSecondaryAuth() {
-  console.log('🔐 Initializing secondary auth for user creation...');
-  
+  const result = await window.FahmidAPI.post('/admin/create-user', { email, password, role });
+  if (!result || !result.uid) throw new Error('User creation returned no UID');
+
+  // Non-fatal: if this fails, the admin can resend the reset email later.
   try {
-    // Check if secondary app already exists
-    try {
-      secondaryApp = firebase.app('Secondary');
-      secondaryAuth = secondaryApp.auth();
-      console.log('✓ Found existing secondary app');
-    } catch (e) {
-      // Create new secondary app
-      secondaryApp = firebase.initializeApp(firebaseConfig, 'Secondary');
-      secondaryAuth = secondaryApp.auth();
-      console.log('✓ Created new secondary app');
-    }
-    
-    // Expose function to window IMMEDIATELY
-    window.createSecondaryUser = async function(email, password) {
-  console.log(`📝 createSecondaryUser called for: ${email}`);
-
-  // Validate current user
-  if (!auth.currentUser) {
-    const error = new Error('Not authenticated');
-    console.error('❌ createSecondaryUser error:', error);
-    throw error;
+    await auth.sendPasswordResetEmail(email);
+  } catch (emailError) {
+    console.warn('Password reset email failed (non-fatal):', emailError.message);
   }
-
-  console.log(`✓ Current admin: ${auth.currentUser.email}`);
-
-  // Verify admin role
-  try {
-    const userDoc = await db.collection('users').doc(auth.currentUser.uid).get();
-    if (!userDoc.exists) {
-      throw new Error('Admin profile not found');
-    }
-    if (userDoc.data().role !== 'admin') {
-      throw new Error('Unauthorized: Admin access required');
-    }
-    console.log('✓ Admin role verified');
-  } catch (error) {
-    console.error('❌ Admin verification failed:', error);
-    throw error;
-  }
-
-  // Validate secondary auth
-  if (!secondaryAuth) {
-    const error = new Error('Secondary auth not initialized');
-    console.error('❌ Secondary auth error:', error);
-    throw error;
-  }
-
-  // Clear any stale session from a previous failed attempt
-  try {
-    if (secondaryAuth.currentUser) {
-      console.warn('⚠️ Secondary auth had stale session, clearing before proceeding');
-      await secondaryAuth.signOut();
-    }
-  } catch (cleanupError) {
-    console.warn('⚠️ Could not clear stale secondary session:', cleanupError.message);
-  }
-
-  console.log('📧 Creating user account...');
-
-  let newUid = null;
-
-  try {
-    const userCredential = await secondaryAuth.createUserWithEmailAndPassword(email, password);
-    
-    // Capture UID immediately — never rely on secondaryAuth.currentUser later
-    newUid = userCredential.user.uid;
-    console.log(`✓ User created: ${newUid}`);
-
-    // Send password reset email as non-fatal — a network blip should not
-    // orphan the Auth account or leave secondaryAuth signed in
-    try {
-      console.log('📨 Sending password reset email...');
-      await secondaryAuth.sendPasswordResetEmail(email);
-      console.log('✓ Password reset email sent');
-    } catch (emailError) {
-      // Non-fatal — user was created successfully, admin can resend manually
-      console.warn('⚠️ Password reset email failed (non-fatal):', emailError.message);
-    }
-
-    // Always sign out secondary auth regardless of email result
-    await secondaryAuth.signOut();
-    console.log('✓ Secondary auth signed out');
-
-    return newUid;
-
-  } catch (error) {
-    console.error('❌ User creation failed:', error);
-    console.error('Error code:', error.code);
-    console.error('Error message:', error.message);
-
-    // Always clean up secondary auth session on any failure
-    try {
-      await secondaryAuth.signOut();
-    } catch (cleanupError) {
-      console.warn('⚠️ Cleanup signOut failed:', cleanupError.message);
-    }
-
-    throw error;
-  }
+  return result.uid;
 };
 
-console.log('✅ createSecondaryUser exposed to window');
-
-} catch (error) {
-  console.error('❌ CRITICAL: Secondary auth initialization failed:', error);
-
-  // Fallback function that shows clear error
-  window.createSecondaryUser = async function() {
-    throw new Error(
-      'Secondary authentication system failed to initialize. ' +
-      'Please refresh the page. If problem persists, check Firebase configuration.'
-    );
-  };
-}
-})();
+// If saving the profile fails after the account was made, remove the account again.
+window.rollbackNewUser = async function (uid, kind) {
+  try { await window.FahmidAPI.post('/admin/delete-user', { uid, kind }); }
+  catch (e) { console.warn('Could not clean up the new account:', e.message); }
+};
 
 /* =====================================================
    WAIT FOR AUTHENTICATION
@@ -5442,87 +5343,55 @@ async function deleteFeeStructure(docId, className) {
   }
 }
 
+
+/**
+ * Runs a bulk payment job on the school server, a few pupils at a time.
+ * mode: 'ensure'   = create missing records for the current term
+ *       'rollover' = close the previous term and refresh the current one (term or session change)
+ */
+async function runFinanceSync(mode, onProgress) {
+  const pupilsSnap = await db.collection('pupils').get();
+  const ids = pupilsSnap.docs
+    .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
+    .map(d => d.id);
+  const size = mode === 'rollover' ? 4 : 6;
+  const total = { created: 0, updated: 0, skipped: 0, errors: 0, repaired: 0, withArrears: 0, totalArrears: 0, pupils: ids.length, failedIds: [] };
+
+  for (let i = 0; i < ids.length; i += size) {
+    const chunk = ids.slice(i, i + size);
+    let res = null;
+    for (let attempt = 0; attempt < 3 && !res; attempt++) {
+      try { res = await window.FahmidAPI.post('/finance/sync', { pupilIds: chunk, mode }); }
+      catch (e) {
+        if (e.status && e.status >= 400 && e.status < 500 && e.status !== 429) throw e;
+        await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+      }
+    }
+    if (!res) { total.errors += chunk.length; total.failedIds.push(...chunk); }
+    else {
+      ['created', 'updated', 'skipped', 'errors', 'repaired', 'withArrears', 'totalArrears'].forEach(k => { total[k] += res[k] || 0; });
+      res.results.filter(r => r.outcome === 'error').forEach(r => total.failedIds.push(r.pupilId));
+    }
+    if (onProgress) onProgress(Math.min(i + size, ids.length), ids.length);
+  }
+  return total;
+}
+window.runFinanceSync = runFinanceSync;
+
 /**
  * Generate Payment Records (Class-Based Fee Lookup)
  */
 async function generatePaymentRecordsForClass(classId, className, session, term, totalFee) {
-  try {
-    const pupilsSnap = await db.collection('pupils')
-      .where('class.id', '==', classId)
-      .get();
-
-    if (pupilsSnap.empty) {
-      return { success: true, count: 0, skipped: 0, total: 0 };
-    }
-
-    const feeDoc = await db.collection('fee_structures').doc(`fee_${classId}`).get();
-    if (!feeDoc.exists) {
-      throw new Error(`No fee structure configured for class: ${className}`);
-    }
-
-    const baseFee = Math.round(Number(feeDoc.data().total) || 0);
-    if (baseFee <= 0) {
-      throw new Error(`Fee structure exists but amount is ₦0 for ${className}`);
-    }
-
-    let created = 0;
-    let skipped = 0;
-    let batch = db.batch();
-    let inBatch = 0;
-
-    for (const pupilDoc of pupilsSnap.docs) {
-      const pupilData = pupilDoc.data();
-      const pupilId = pupilDoc.id;
-
-      if (pupilData.status === 'alumni' || pupilData.isActive === false) { skipped++; continue; }
-
-      const paymentRef = db.collection('payments').doc(window.finance.paymentDocId(pupilId, session, term));
-      const existing = await paymentRef.get();
-      if (existing.exists) { skipped++; continue; }
-
-      if (!window.finance.isEnrolled(pupilData, session, term)) { skipped++; continue; }
-
-      const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
-      const arrears = await window.finance.calculateCompleteArrears(pupilId, session, term);
-
-      batch.set(paymentRef, {
-        pupilId,
-        pupilName: pupilData.name || 'Unknown',
-        classId,
-        className,
-        session,
-        term,
-        baseFee,
-        adjustedFee: amountDue,
-        amountDue,
-        arrears,
-        totalDue: amountDue + arrears,
-        totalPaid: 0,
-        balance: amountDue + arrears,
-        status: window.finance.computeStatus(amountDue + arrears, 0, arrears),
-        lastPaymentDate: null,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
-      created++;
-      inBatch++;
-
-      // Firestore allows at most 500 writes per batch
-      if (inBatch >= 400) {
-        await batch.commit();
-        batch = db.batch();
-        inBatch = 0;
-      }
-    }
-
-    if (inBatch > 0) await batch.commit();
-
-    return { success: true, count: created, skipped, total: pupilsSnap.size };
-
-  } catch (error) {
-    console.error('Error generating payment records:', error);
-    throw error;
+  const pupilsSnap = await db.collection('pupils').where('class.id', '==', classId).get();
+  const ids = pupilsSnap.docs
+    .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
+    .map(d => d.id);
+  let created = 0, skipped = 0;
+  for (let i = 0; i < ids.length; i += 6) {
+    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 6), mode: 'ensure' });
+    created += res.created; skipped += res.skipped;
   }
+  return { success: true, count: created, skipped, total: pupilsSnap.size };
 }
 
 window.generatePaymentRecordsForClass = generatePaymentRecordsForClass;
@@ -5552,156 +5421,28 @@ async function ensureAllPupilsHavePaymentRecords() {
   }
 
   try {
-    const settings       = await window.getCurrentSettings();
-    const session        = settings.session;
-    const term           = settings.term;
-    const encodedSession = session.replace(/\//g, '-');
-
-    const pupilsSnap = await db.collection('pupils').get();
-
-    if (pupilsSnap.empty) {
-      window.showToast?.('No pupils found', 'info');
-      return;
-    }
-
-    const feeStructuresSnap = await db.collection('fee_structures').get();
-    const feeStructureMap   = {};
-    feeStructuresSnap.forEach(doc => {
-      const data = doc.data();
-      feeStructureMap[data.classId] = Math.round(Number(data.total) || 0);
-    });
-
-    if (Object.keys(feeStructureMap).length === 0) {
+    const feeCount = (await db.collection('fee_structures').get()).size;
+    if (feeCount === 0) {
       window.showToast?.('No fee structures configured. Please set up fees first.', 'warning');
       return;
     }
 
-    let totalCreated = 0;
-    let totalSkipped = 0;
-    let totalArrears = 0;
-    let totalErrors  = 0;
+    const r = await runFinanceSync('ensure', (done, total) => {
+      if (btn) btn.innerHTML = `<span class="btn-loading">Generating records... ${done}/${total}</span>`;
+    });
 
-    const CONCURRENCY = 5;
-    const allDocs = pupilsSnap.docs;
-
-    for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
-      const batch = allDocs.slice(i, i + CONCURRENCY);
-
-      const results = await Promise.all(batch.map(async (pupilDoc) => {
-        const pupilId   = pupilDoc.id;
-        const pupilData = pupilDoc.data();
-
-        if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-          return { outcome: 'skipped' };
-        }
-
-        try {
-          const classId = pupilData.class?.id;
-          if (!classId) return { outcome: 'skipped' };
-
-          const baseFee = feeStructureMap[classId];
-          if (!baseFee) return { outcome: 'skipped' };
-
-          if (!window.finance.isEnrolled(pupilData, session, term)) return { outcome: 'skipped' };
-
-          const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
-
-          const paymentDocId = `${pupilId}_${encodedSession}_${term}`;
-          const paymentRef   = db.collection('payments').doc(paymentDocId);
-
-          let shouldCreate = false;
-
-          await db.runTransaction(async (tx) => {
-            const docInTx = await tx.get(paymentRef);
-            if (docInTx.exists) {
-              // Already exists — respect existing data, do nothing.
-              return;
-            }
-            shouldCreate = true;
-          });
-
-          if (!shouldCreate) {
-            return { outcome: 'skipped' };
-          }
-
-          // Calculate arrears outside the transaction
-          let arrears = 0;
-          try {
-            arrears = await window.calculateCompleteArrears(pupilId, session, term);
-          } catch (arrearsError) {
-            console.warn(`⚠️ Arrears calc failed for ${pupilData.name}, defaulting to ₦0:`, arrearsError.message);
-            arrears = 0;
-          }
-
-          // Second transaction: create the doc only if it still doesn't exist.
-          // This handles the edge case where another session created it between
-          // our check above and now.
-          let wasCreated = false;
-
-          await db.runTransaction(async (tx) => {
-            const docInTx = await tx.get(paymentRef);
-
-            if (docInTx.exists) {
-              // Someone else created it between our two transactions — skip.
-              return;
-            }
-
-            tx.set(paymentRef, {
-              pupilId,
-              pupilName:   pupilData.name || 'Unknown',
-              classId,
-              className:   pupilData.class?.name || 'Unknown',
-              session,
-              term,
-              baseFee,
-              adjustedFee: amountDue,
-              amountDue,
-              arrears,
-              totalDue:    amountDue + arrears,
-              totalPaid:   0,
-              balance:     amountDue + arrears,
-              status:      window.finance.computeStatus(amountDue + arrears, 0, arrears),
-              lastPaymentDate: null,
-              createdAt:   firebase.firestore.FieldValue.serverTimestamp(),
-              updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-              autoCreated: true
-            });
-
-            wasCreated = true;
-          });
-
-          if (wasCreated) {
-            return { outcome: 'created', arrears };
-          } else {
-            return { outcome: 'skipped' };
-          }
-
-        } catch (pupilError) {
-          console.error(`⚠️ Skipping pupil ${pupilId}:`, pupilError.message);
-          return { outcome: 'error' };
-        }
-      }));
-
-      results.forEach(r => {
-        if (r.outcome === 'created') {
-          totalCreated++;
-          if (r.arrears > 0) totalArrears += r.arrears;
-        } else if (r.outcome === 'error') {
-          totalErrors++;
-          totalSkipped++;
-        } else {
-          totalSkipped++;
-        }
-      });
+    if (r.pupils === 0) {
+      window.showToast?.('No pupils found', 'info');
+      return;
     }
 
     window.showToast?.(
       `✅ Payment records verified!\n\n` +
-      `Created: ${totalCreated} new records\n` +
-      `Skipped: ${totalSkipped}\n` +
-      `Errors: ${totalErrors}\n` +
-      `Total arrears captured: ₦${totalArrears.toLocaleString()}`,
-      totalErrors > 0 ? 'warning' : 'success',
+      `Created: ${r.created} new records\n` +
+      `Skipped: ${r.skipped}\n` +
+      `Errors: ${r.errors}\n` +
+      `Total arrears captured: ₦${r.totalArrears.toLocaleString()}`,
+      r.errors > 0 ? 'warning' : 'success',
       10000
     );
 
@@ -5875,82 +5616,17 @@ async function migrateArrearsToNewSession() {
   }
 
   try {
-    const settings = await window.getCurrentSettings();
-    const currentSession = settings.session;
-    const previousSession = getPreviousSessionName(currentSession);
-
-    if (!previousSession) {
-      window.showToast?.('Cannot determine previous session', 'danger');
-      return;
-    }
-
-    const pupilsSnap = await db.collection('pupils').get();
-
-    let processedCount = 0;
-    let arrearsFoundCount = 0;
-    let totalArrearsAmount = 0;
-    let errorCount = 0;
-
-    // Use let — batch must be renewable after 400 operations
-    let batch = db.batch();
-    let batchCount = 0;
-
-    for (const pupilDoc of pupilsSnap.docs) {
-      const pupilId = pupilDoc.id;
-      const pupilData = pupilDoc.data();
-
-      if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-        continue;
-      }
-
-      try {
-        // calculateSessionBalanceSafe correctly reads only Third Term
-        const arrears = await calculateSessionBalanceSafe(pupilId, previousSession);
-
-        if (arrears > 0) {
-          arrearsFoundCount++;
-          totalArrearsAmount += arrears;
-
-          const arrearsLogRef = db.collection('arrears_log').doc();
-          batch.set(arrearsLogRef, {
-            pupilId,
-            pupilName: pupilData.name || 'Unknown',
-            oldSession: previousSession,
-            newSession: currentSession,
-            arrearsAmount: arrears,
-            migratedAt: firebase.firestore.FieldValue.serverTimestamp(),
-            migratedBy: auth.currentUser.uid
-          });
-
-          batchCount++;
-
-          if (batchCount >= 400) {
-            await batch.commit();
-            batch = db.batch();
-            batchCount = 0;
-            console.log(`Progress: ${processedCount} pupils processed...`);
-          }
-        }
-
-        processedCount++;
-
-      } catch (pupilError) {
-        console.error(`⚠️ Error processing pupil ${pupilId}:`, pupilError.message);
-        errorCount++;
-      }
-    }
-
-    if (batchCount > 0) {
-      await batch.commit();
-    }
+    const r = await runFinanceSync('rollover', (done, total) => {
+      if (btn) btn.innerHTML = `<span class="btn-loading">Migrating arrears... ${done}/${total}</span>`;
+    });
 
     window.showToast?.(
       `✓ Arrears Migration Complete!\n\n` +
-      `• Processed: ${processedCount} pupils\n` +
-      `• Found arrears: ${arrearsFoundCount} pupils\n` +
-      `• Total arrears: ₦${totalArrearsAmount.toLocaleString()}\n` +
-      `• Errors: ${errorCount}`,
-      'success',
+      `• Pupils checked: ${r.pupils}\n` +
+      `• Found arrears: ${r.withArrears} pupils\n` +
+      `• Total arrears: ₦${r.totalArrears.toLocaleString()}\n` +
+      `• Errors: ${r.errors}`,
+      r.errors > 0 ? 'warning' : 'success',
       10000
     );
 
@@ -7516,19 +7192,20 @@ document.addEventListener('DOMContentLoaded', () => {
           throw new Error('User creation system not ready. Please refresh the page and try again.');
         }
 
-        const uid = await window.createSecondaryUser(email, tempPassword);
+        const uid = await window.createSecondaryUser(email, tempPassword, 'teacher');
         if (!uid) throw new Error('User creation returned no UID');
 
         console.log(`✓ User account created: ${uid}`);
 
-        await db.collection('users').doc(uid).set({
-          email,
-          role: 'teacher',
-          createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-
-        teacherData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-        await db.collection('teachers').doc(uid).set(teacherData);
+        // The server already created the "users" record. Save the teacher profile;
+        // if that fails, remove the new account so nothing is left half-made.
+        try {
+          teacherData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+          await db.collection('teachers').doc(uid).set(teacherData);
+        } catch (profileError) {
+          await window.rollbackNewUser(uid, 'teacher');
+          throw profileError;
+        }
 
         console.log('✓ Teacher profile created');
 
@@ -7774,7 +7451,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         // Create user account
         console.log('📝 Calling createSecondaryUser...');
-        const uid = await window.createSecondaryUser(email, password);
+        const uid = await window.createSecondaryUser(email, password, 'pupil');
         
         if (!uid) {
           throw new Error('User creation returned no UID');
@@ -7782,81 +7459,28 @@ document.addEventListener('DOMContentLoaded', () => {
         
         console.log(`✓ User account created: ${uid}`);
         
-        // Create user document
-        await db.collection('users').doc(uid).set({
-          email,
-          role: 'pupil',
-          createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        
-        console.log('✓ User document created');
-        
-        // Create pupil profile
+        // The server already created the "users" record. Save the pupil profile;
+        // if that fails, remove the new account so nothing is left half-made.
         pupilData.email = email;
         pupilData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
 
-        await db.collection('pupils').doc(uid).set(pupilData);
+        try {
+          await db.collection('pupils').doc(uid).set(pupilData);
+        } catch (profileError) {
+          await window.rollbackNewUser(uid, 'pupil');
+          throw profileError;
+        }
 
         console.log('✓ Pupil profile created');
 
-        // Auto-create payment record using permanent fee structure ID
+        // Create this pupil's payment record for the current term (done on the school server)
         try {
-          const settings = await window.getCurrentSettings();
-          const session = settings.session;
-          const term = settings.term;
-          
-          // Use permanent class-based fee structure ID (not session-based)
-          const feeDocId = `fee_${classId}`;
-          const feeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-          
-          if (feeDoc.exists) {
-            const feeData = feeDoc.data();
-            const baseFee = Number(feeData.total) || 0;
-            
-            // Calculate adjusted fee for this specific pupil
-            const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, term, session);
-            
-            if (!window.finance.isEnrolled(pupilData, session, term)) {
-              console.log(`ℹ️ Pupil not enrolled for ${term}, skipping payment record`);
-            } else {
-              console.log(`✓ Found fee structure for ${classData.name}: ₦${baseFee.toLocaleString()}`);
-              
-              // Calculate arrears from previous session
-              const arrears = await window.finance.calculateCompleteArrears(uid, session, term);
-              
-              const encodedSession = session.replace(/\//g, '-');
-              const paymentDocId = `${uid}_${encodedSession}_${term}`;
-              
-              await db.collection('payments').doc(paymentDocId).set({
-                pupilId: uid,
-                pupilName: name,
-                classId: classId,
-                className: classData.name,
-                session: session,
-                term: term,
-                baseFee: baseFee,
-                adjustedFee: amountDue,
-                amountDue: amountDue,
-                arrears: arrears,
-                totalDue: amountDue + arrears,
-                totalPaid: 0,
-                balance: amountDue + arrears,
-                status: window.finance.computeStatus(amountDue + arrears, 0, arrears),
-                lastPaymentDate: null,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-              });
-              
-              console.log(`✓ Auto-created payment record: ₦${amountDue.toLocaleString()} (arrears: ₦${arrears.toLocaleString()})`);
-            }
-          } else {
-            console.log(`ℹ️ No fee structure configured for ${classData.name} yet`);
-          }
+          await window.FahmidAPI.post('/finance/sync', { pupilIds: [uid], mode: 'ensure' });
         } catch (paymentError) {
           console.error('⚠️ Failed to auto-create payment record:', paymentError);
-          // Do not throw — pupil was created successfully
+          // Do not throw: the pupil was created successfully. "Generate All Missing Payment Records" can fix it later.
         }
-        
+
         window.showToast?.(
           `✓ Pupil "${name}" added successfully!\n\nPassword reset email sent to ${email}`,
           'success',
@@ -11117,267 +10741,20 @@ async function startNewSession() {
 // New-session arrears migration
 // ════════════════════════════════════════════════════════════════
 
-console.log('🔄 Migrating arrears from old session to new session...');
+console.log('🔄 Migrating arrears from old session to new session (on the school server)...');
 
-const oldSessionName  = `${currentSession.startYear}/${currentSession.endYear}`;
-const encodedOldSess  = oldSessionName.replace(/\//g, '-');
-const encodedNewSess  = newSessionName.replace(/\//g, '-');
+const oldSessionName = `${currentSession.startYear}/${currentSession.endYear}`;
+const syncResult = await runFinanceSync('rollover');
+const pupilsWithArrears  = syncResult.withArrears;
+const totalArrearsAmount = syncResult.totalArrears;
+const newDocsCreated     = syncResult.created;
 
-const pupilsSnap = await db.collection('pupils').get();
-
-// Pre-load all fee structures once
-const feeStructuresSnap = await db.collection('fee_structures').get();
-const feeStructureMap   = {};
-feeStructuresSnap.forEach(doc => {
-  const d = doc.data();
-  feeStructureMap[d.classId] = Math.round(Number(d.total) || 0);
-});
-
-let prevTermRepaired   = 0;
-let newDocsCreated     = 0;
-let newDocsUpdated     = 0;
-let pupilsWithArrears  = 0;
-let totalArrearsAmount = 0;
-let skippedCount       = 0;
-
-// Ensure old session Third Term docs exist ─────────────
-for (const pupilDoc of pupilsSnap.docs) {
-  const pupilId   = pupilDoc.id;
-  const pupilData = pupilDoc.data();
-  const classId   = pupilData.class?.id;
-
-  if (pupilData.status === 'alumni' || pupilData.isActive === false) continue;
-  if (!classId) continue;
-
-  const baseFee = feeStructureMap[classId] || 0;
-  if (baseFee === 0) continue;
-
-  // Not enrolled for Third Term of the old session: nothing to carry forward
-  if (!window.finance.isEnrolled(pupilData, oldSessionName, 'Third Term')) continue;
-
-  const thirdTermAmountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, 'Third Term', oldSessionName);
-
-  const thirdTermDocId = `${pupilId}_${encodedOldSess}_Third Term`;
-  const thirdTermRef   = db.collection('payments').doc(thirdTermDocId);
-
-  try {
-    const thirdTermDoc = await thirdTermRef.get();
-
-    if (!thirdTermDoc.exists) {
-      let thirdTermArrears = 0;
-      try {
-        thirdTermArrears = await window.calculateCompleteArrears(
-          pupilId, oldSessionName, 'Third Term'
-        );
-      } catch (e) {
-        console.warn(`  ⚠️ Could not get Third Term arrears for ${pupilData.name}:`, e.message);
-      }
-
-      // Sum actual payments made for Third Term
-      let thirdTermPaid = 0;
-      try {
-        const txSnap = await db.collection('payment_transactions')
-          .where('pupilId', '==', pupilId)
-          .where('session', '==', oldSessionName)
-          .where('term',    '==', 'Third Term')
-          .get();
-        txSnap.forEach(tx => {
-          thirdTermPaid += Math.round(Number(tx.data().amountPaid) || 0);
-        });
-      } catch (e) {
-        console.warn(`  ⚠️ Could not sum Third Term transactions for ${pupilData.name}:`, e.message);
-      }
-
-      const thirdTermTotalDue = thirdTermAmountDue + thirdTermArrears;
-      const thirdTermBalance  = Math.max(0, thirdTermTotalDue - thirdTermPaid);
-
-      await thirdTermRef.set({
-        pupilId,
-        pupilName:   pupilData.name || 'Unknown',
-        classId,
-        className:   pupilData.class?.name || 'Unknown',
-        session:     oldSessionName,
-        term:        'Third Term',
-        baseFee,
-        adjustedFee: thirdTermAmountDue,
-        amountDue:   thirdTermAmountDue,
-        arrears:     thirdTermArrears,
-        totalDue:    thirdTermTotalDue,
-        totalPaid:   thirdTermPaid,
-        balance:     thirdTermBalance,
-        status:      thirdTermBalance <= 0   ? 'paid'
-                   : thirdTermPaid   >  0    ? 'partial'
-                   : thirdTermArrears > 0    ? 'owing_with_arrears'
-                   :                           'owing',
-        lastPaymentDate: null,
-        createdAt:   firebase.firestore.FieldValue.serverTimestamp(),
-        updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-        autoCreatedBySessionMigration: true
-      });
-
-      prevTermRepaired++;
-      console.log(
-        `  🔧 Created missing Third Term doc for ${pupilData.name}: ` +
-        `balance=₦${thirdTermBalance.toLocaleString()}`
-      );
-
-    } else {
-      // Doc exists — repair corrupted balance if needed
-      const storedBalance = thirdTermDoc.data().balance;
-      if (isNaN(Number(storedBalance))) {
-        console.warn(`  ⚠️ Corrupted Third Term balance for ${pupilData.name}, repairing...`);
-        const repairedBalance = await window._recalculateTermBalance(
-          pupilId, oldSessionName, 'Third Term'
-        );
-        await thirdTermRef.update({
-          balance:    repairedBalance,
-          updatedAt:  firebase.firestore.FieldValue.serverTimestamp(),
-          repairedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        prevTermRepaired++;
-      }
-    }
-  } catch (repairError) {
-    console.error(
-      `  ❌ Failed to repair Third Term doc for ${pupilData.name}:`,
-      repairError.message
-    );
-  }
+if (syncResult.errors > 0) {
+  window.showToast?.(
+    `${syncResult.errors} pupil(s) could not be updated. Please click "Migrate Arrears" in Fee Management to finish them.`,
+    'warning', 10000
+  );
 }
-
-console.log(`  ✓ Old session Third Term repair complete: ${prevTermRepaired} created/repaired`);
-
-// Create new session First Term payment docs ───────────
-let batch      = db.batch();
-let batchCount = 0;
-
-for (const pupilDoc of pupilsSnap.docs) {
-  const pupilId   = pupilDoc.id;
-  const pupilData = pupilDoc.data();
-  const classId   = pupilData.class?.id;
-
-  if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-    skippedCount++;
-    continue;
-  }
-
-  if (!classId) {
-    skippedCount++;
-    continue;
-  }
-
-  const baseFee = feeStructureMap[classId] || 0;
-  if (baseFee === 0) {
-    skippedCount++;
-    continue;
-  }
-
-  if (!window.finance.isEnrolled(pupilData, newSessionName, 'First Term')) {
-    skippedCount++;
-    continue;
-  }
-
-  const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, 'First Term', newSessionName);
-
-  try {
-    const arrears = await window.calculateCompleteArrears(
-      pupilId, newSessionName, 'First Term'
-    );
-
-    if (arrears > 0) {
-      pupilsWithArrears++;
-      totalArrearsAmount += arrears;
-      console.log(`  💰 ${pupilData.name}: carrying ₦${arrears.toLocaleString()} into ${newSessionName}`);
-    }
-
-    const newFirstTermDocId = `${pupilId}_${encodedNewSess}_First Term`;
-    const newFirstTermRef   = db.collection('payments').doc(newFirstTermDocId);
-    const existingDoc       = await newFirstTermRef.get();
-
-    const payload = {
-      pupilId,
-      pupilName:   pupilData.name || 'Unknown',
-      classId,
-      className:   pupilData.class?.name || 'Unknown',
-      session:     newSessionName,
-      term:        'First Term',
-      baseFee,
-      adjustedFee: amountDue,
-      amountDue,
-      arrears,
-      totalDue:    amountDue + arrears,
-      totalPaid:   0,
-      balance:     amountDue + arrears,
-      status:      arrears > 0 ? 'owing_with_arrears' : 'owing',
-      lastPaymentDate: null,
-      updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-      migratedFromSession: oldSessionName
-    };
-
-    if (!existingDoc.exists) {
-      payload.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-      batch.set(newFirstTermRef, payload);
-      newDocsCreated++;
-    } else {
-      const existingPaid = Math.round(Number(existingDoc.data().totalPaid) || 0);
-      const newTotalDue  = amountDue + arrears;
-      const newBalance   = Math.max(0, newTotalDue - existingPaid);
-
-      batch.update(newFirstTermRef, {
-        arrears,
-        amountDue,
-        adjustedFee: amountDue,
-        totalDue:    newTotalDue,
-        balance:     newBalance,
-        status:      newBalance   <= 0    ? 'paid'
-                   : existingPaid >  0    ? 'partial'
-                   : arrears      >  0    ? 'owing_with_arrears'
-                   :                        'owing',
-        updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-        migratedFromSession: oldSessionName
-      });
-      newDocsUpdated++;
-    }
-
-    batchCount++;
-
-    if (batchCount >= 400) {
-      await batch.commit();
-      batch      = db.batch();
-      batchCount = 0;
-    }
-
-    // Log to arrears_log for audit trail (only if there are arrears)
-    if (arrears > 0) {
-      await db.collection('arrears_log').add({
-        pupilId,
-        pupilName:     pupilData.name || 'Unknown',
-        oldSession:    oldSessionName,
-        newSession:    newSessionName,
-        arrearsAmount: arrears,
-        migratedAt:    firebase.firestore.FieldValue.serverTimestamp(),
-        migratedBy:    auth.currentUser.uid,
-        migrationReason: 'New session started'
-      });
-    }
-
-  } catch (pupilError) {
-    console.error(`  ⚠️ Error processing ${pupilData.name}:`, pupilError.message);
-    skippedCount++;
-  }
-}
-
-if (batchCount > 0) {
-  await batch.commit();
-}
-
-console.log(`\n✅ New session arrears migration summary:`);
-console.log(`   Old session Third Term docs repaired: ${prevTermRepaired}`);
-console.log(`   New First Term docs created:          ${newDocsCreated}`);
-console.log(`   New First Term docs updated:          ${newDocsUpdated}`);
-console.log(`   Pupils with arrears:                  ${pupilsWithArrears}`);
-console.log(`   Total arrears carried forward:        ₦${totalArrearsAmount.toLocaleString()}`);
-console.log(`   Skipped (alumni/no class/no fee):     ${skippedCount}`);
 
 window.showToast?.(
   `✓ New session ${newSessionName} started!\n\n` +
@@ -11739,278 +11116,18 @@ function renderHierarchyUI(orderedClasses) {
  * Automatic arrears migration when term changes
  */
 async function migrateArrearsOnTermChange(oldTerm, newTerm, session) {
-  console.log(`\n🔄 TERM CHANGE MIGRATION: ${oldTerm} → ${newTerm} (${session})`);
-
-  try {
-    const encodedSession = session.replace(/\//g, '-');
-
-    // Ensure previous term payment docs exist ──────────────────
-    console.log(`  📋 Ensuring ${oldTerm} payment docs exist before migrating...`);
-
-    const pupilsSnap = await db.collection('pupils').get();
-
-    if (pupilsSnap.empty) {
-      return { success: true, count: 0, totalArrears: 0 };
-    }
-
-    const feeStructuresSnap = await db.collection('fee_structures').get();
-    const feeStructureMap = {};
-    feeStructuresSnap.forEach(doc => {
-      const data = doc.data();
-      feeStructureMap[data.classId] = Math.round(Number(data.total) || 0);
-    });
-
-    // Build/repair previous term docs ──────────────────────────
-    let prevTermRepaired = 0;
-
-    for (const pupilDoc of pupilsSnap.docs) {
-      const pupilId   = pupilDoc.id;
-      const pupilData = pupilDoc.data();
-      const classId   = pupilData.class?.id;
-
-      if (pupilData.status === 'alumni' || pupilData.isActive === false) continue;
-      if (!classId) continue;
-
-      const baseFee = feeStructureMap[classId] || 0;
-      if (baseFee === 0) continue;
-
-      // Not enrolled for old term: skip
-      if (!window.finance.isEnrolled(pupilData, session, oldTerm)) continue;
-
-      const oldTermAmountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, oldTerm, session);
-
-      const oldTermDocId  = `${pupilId}_${encodedSession}_${oldTerm}`;
-      const oldTermRef    = db.collection('payments').doc(oldTermDocId);
-      const oldTermDoc    = await oldTermRef.get();
-
-      if (!oldTermDoc.exists) {
-        // Doc is missing — calculate what the balance should be.
-        let oldTermArrears = 0;
-        try {
-          oldTermArrears = await window.calculateCompleteArrears(pupilId, session, oldTerm);
-        } catch (e) {
-          console.warn(`  ⚠️ Could not calculate arrears for ${oldTerm}:`, e.message);
-        }
-
-        const oldTermTotalDue = oldTermAmountDue + oldTermArrears;
-
-        // Check how much was actually paid for old term
-        let oldTermPaid = 0;
-        try {
-          const txSnap = await db.collection('payment_transactions')
-            .where('pupilId', '==', pupilId)
-            .where('session', '==', session)
-            .where('term',    '==', oldTerm)
-            .get();
-          txSnap.forEach(tx => {
-            oldTermPaid += Math.round(Number(tx.data().amountPaid) || 0);
-          });
-        } catch (e) {
-          console.warn(`  ⚠️ Could not sum transactions for ${oldTerm}:`, e.message);
-        }
-
-        const oldTermBalance = Math.max(0, oldTermTotalDue - oldTermPaid);
-
-        await oldTermRef.set({
-          pupilId,
-          pupilName:   pupilData.name || 'Unknown',
-          classId,
-          className:   pupilData.class?.name || 'Unknown',
-          session,
-          term:        oldTerm,
-          baseFee,
-          adjustedFee: oldTermAmountDue,
-          amountDue:   oldTermAmountDue,
-          arrears:     oldTermArrears,
-          totalDue:    oldTermTotalDue,
-          totalPaid:   oldTermPaid,
-          balance:     oldTermBalance,
-          status:      oldTermBalance <= 0 ? 'paid'
-                     : oldTermPaid  >  0   ? 'partial'
-                     : oldTermArrears > 0  ? 'owing_with_arrears'
-                     :                       'owing',
-          lastPaymentDate: null,
-          createdAt:   firebase.firestore.FieldValue.serverTimestamp(),
-          updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-          autoCreatedByMigration: true
-        });
-
-        prevTermRepaired++;
-        console.log(
-          `  🔧 Created missing ${oldTerm} doc for ${pupilData.name}: ` +
-          `due=₦${oldTermTotalDue.toLocaleString()}, paid=₦${oldTermPaid.toLocaleString()}, ` +
-          `balance=₦${oldTermBalance.toLocaleString()}`
-        );
-
-      } else {
-        // The old term is closing now. Fix its saved figures to the true ones
-        // (fee changes, bad numbers) so the next term inherits the right arrears.
-        const live = await window.finance.calculateCurrentOutstanding(pupilId, session, oldTerm);
-        const saved = oldTermDoc.data();
-        const savedBalance = Number(saved.balance);
-
-        if (!live.reason && (isNaN(savedBalance) || Math.round(savedBalance) !== live.balance)) {
-          console.warn(`  🔧 Correcting ${oldTerm} balance for ${pupilData.name}: ${saved.balance} -> ${live.balance}`);
-
-          await oldTermRef.update({
-            baseFee:     live.baseFee,
-            adjustedFee: live.amountDue,
-            amountDue:   live.amountDue,
-            arrears:     live.arrears,
-            totalDue:    live.totalDue,
-            totalPaid:   live.totalPaid,
-            balance:     live.balance,
-            status:      live.status,
-            updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-            repairedAt:  firebase.firestore.FieldValue.serverTimestamp()
-          });
-
-          prevTermRepaired++;
-        }
-      }
-    }
-
-    console.log(`  ✓ Previous term doc repair complete: ${prevTermRepaired} created/repaired`);
-
-    // Now create new-term payment docs ─────────────────────────
-
-    let createdCount      = 0;
-    let updatedCount      = 0;
-    let arrearsCount      = 0;
-    let totalArrearsAmount = 0;
-    let skippedCount      = 0;
-
-    let batch      = db.batch();
-    let batchCount = 0;
-
-    for (const pupilDoc of pupilsSnap.docs) {
-      const pupilId   = pupilDoc.id;
-      const pupilData = pupilDoc.data();
-      const classId   = pupilData.class?.id;
-
-      if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-        skippedCount++;
-        continue;
-      }
-
-      if (!classId) {
-        skippedCount++;
-        continue;
-      }
-
-      const baseFee = feeStructureMap[classId] || 0;
-      if (baseFee === 0) {
-        skippedCount++;
-        continue;
-      }
-
-      if (!window.finance.isEnrolled(pupilData, session, newTerm)) {
-        skippedCount++;
-        continue;
-      }
-
-      const amountDue = window.finance.calculateAdjustedFee(pupilData, baseFee, newTerm, session);
-
-      try {
-        // Now that previous term docs exist, this will cascade correctly
-        const arrears = await window.calculateCompleteArrears(pupilId, session, newTerm);
-
-        if (arrears > 0) {
-          arrearsCount++;
-          totalArrearsAmount += arrears;
-        }
-
-        const newPaymentDocId = `${pupilId}_${encodedSession}_${newTerm}`;
-        const newPaymentRef   = db.collection('payments').doc(newPaymentDocId);
-        const existingDoc     = await newPaymentRef.get();
-
-        const paymentPayload = {
-          pupilId,
-          pupilName:   pupilData.name || 'Unknown',
-          classId,
-          className:   pupilData.class?.name || 'Unknown',
-          session,
-          term:        newTerm,
-          baseFee,
-          adjustedFee: amountDue,
-          amountDue,
-          arrears,
-          totalDue:    amountDue + arrears,
-          totalPaid:   0,
-          balance:     amountDue + arrears,
-          status:      arrears > 0 ? 'owing_with_arrears' : 'owing',
-          lastPaymentDate: null,
-          updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-          migratedFrom: oldTerm,
-          autoCreated: true
-        };
-
-        if (!existingDoc.exists) {
-          // Fresh create
-          paymentPayload.createdAt = firebase.firestore.FieldValue.serverTimestamp();
-          batch.set(newPaymentRef, paymentPayload);
-          createdCount++;
-        } else {
-          // Doc already exists (e.g. from a previous partial migration attempt).
-          // Only update the arrears/balance fields — preserve any payments already recorded.
-          const existingData  = existingDoc.data();
-          const existingPaid  = Math.round(Number(existingData.totalPaid) || 0);
-          const newTotalDue   = amountDue + arrears;
-          const newBalance    = Math.max(0, newTotalDue - existingPaid);
-
-          batch.update(newPaymentRef, {
-            arrears,
-            amountDue,
-            adjustedFee: amountDue,
-            totalDue:    newTotalDue,
-            balance:     newBalance,
-            status:      newBalance <= 0    ? 'paid'
-                       : existingPaid > 0   ? 'partial'
-                       : arrears > 0        ? 'owing_with_arrears'
-                       :                      'owing',
-            updatedAt:   firebase.firestore.FieldValue.serverTimestamp(),
-            migratedFrom: oldTerm
-          });
-          updatedCount++;
-        }
-
-        batchCount++;
-
-        if (batchCount >= 400) {
-          await batch.commit();
-          batch      = db.batch();
-          batchCount = 0;
-        }
-
-      } catch (pupilError) {
-        console.error(`⚠️ Error processing ${pupilData.name}:`, pupilError.message);
-        skippedCount++;
-      }
-    }
-
-    if (batchCount > 0) {
-      await batch.commit();
-    }
-
-    console.log(`\n✅ Term change migration complete:`);
-    console.log(`   Previous term docs repaired: ${prevTermRepaired}`);
-    console.log(`   New term docs created:       ${createdCount}`);
-    console.log(`   New term docs updated:       ${updatedCount}`);
-    console.log(`   Pupils with arrears:         ${arrearsCount}`);
-    console.log(`   Total arrears migrated:      ₦${totalArrearsAmount.toLocaleString()}`);
-    console.log(`   Skipped:                     ${skippedCount}`);
-
-    return {
-      success:      true,
-      count:        createdCount + updatedCount,
-      arrearsCount,
-      totalArrears: totalArrearsAmount
-    };
-
-  } catch (error) {
-    console.error('❌ Term change migration failed:', error);
-    throw error;
+  // The school server closes the old term (repairing its figures if needed),
+  // then creates or refreshes every pupil's record for the new term.
+  const r = await runFinanceSync('rollover');
+  if (r.errors > 0) {
+    throw new Error(`${r.errors} pupil(s) could not be updated. Run "Migrate Arrears" again from Fee Management to finish them.`);
   }
+  return {
+    success: true,
+    count: r.created + r.updated,
+    arrearsCount: r.withArrears,
+    totalArrears: r.totalArrears
+  };
 }
 
 window.migrateArrearsOnTermChange = migrateArrearsOnTermChange;
