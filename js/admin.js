@@ -9025,9 +9025,9 @@ async function bulkDeletePupils(pupilIds) {
   const confirmation = confirm(
     `⚠️ DELETE ${pupilIds.length} PUPIL(S)?\n\n` +
     `This will permanently delete:\n` +
-    `• ${pupilIds.length} pupil record(s) and user account(s)\n` +
-    `• All associated payment records\n` +
+    `• ${pupilIds.length} pupil record(s) and sign-in account(s)\n` +
     `• All associated results and drafts\n\n` +
+    `Payment records and receipts are kept for the school's financial history.\n\n` +
     `This action CANNOT be undone!`
   );
 
@@ -9046,6 +9046,11 @@ async function bulkDeletePupils(pupilIds) {
     for (const pupilId of pupilIds) {
       // ✅ Per-pupil isolation
       try {
+        // The school server removes the sign-in account, the pupil profile and the user record.
+        await window.FahmidAPI.post('/admin/delete-user', { uid: pupilId, kind: 'pupil' });
+
+        // Remove their scores and drafts. Payment records and receipts are kept on purpose,
+        // so the school's financial history stays complete.
         let batch = db.batch();
         let batchCount = 0;
 
@@ -9057,31 +9062,11 @@ async function bulkDeletePupils(pupilIds) {
           }
         };
 
-        batch.delete(db.collection('pupils').doc(pupilId));
-        batchCount++;
-
-        batch.delete(db.collection('users').doc(pupilId));
-        batchCount++;
-
-        // Delete associated payment records
-        const paymentsSnap = await db.collection('payments')
-          .where('pupilId', '==', pupilId).get();
-        paymentsSnap.forEach(doc => { batch.delete(doc.ref); batchCount++; });
-        await flushIfNeeded();
-
-        // Delete associated payment transactions
-        const txSnap = await db.collection('payment_transactions')
-          .where('pupilId', '==', pupilId).get();
-        txSnap.forEach(doc => { batch.delete(doc.ref); batchCount++; });
-        await flushIfNeeded();
-
-        // Delete associated approved results
         const resultsSnap = await db.collection('results')
           .where('pupilId', '==', pupilId).get();
         resultsSnap.forEach(doc => { batch.delete(doc.ref); batchCount++; });
         await flushIfNeeded();
 
-        // Delete associated draft results
         const draftsSnap = await db.collection('results_draft')
           .where('pupilId', '==', pupilId).get();
         draftsSnap.forEach(doc => { batch.delete(doc.ref); batchCount++; });
