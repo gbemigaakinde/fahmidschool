@@ -8,8 +8,11 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-11-01",
 
-  // Keeps the address https://fahmidschool.fahmidschool.workers.dev working.
+  // Keeps the old address https://fahmidschool.fahmidschool.workers.dev working too.
   "workers_dev": true,
+
+  // The school's own address for the server: https://api.fahmidschool.com.ng
+  "routes": [{ "pattern": "api.fahmidschool.com.ng", "custom_domain": true }],
 
   "observability": { "enabled": true },
 
@@ -20,8 +23,4 @@
     "FIREBASE_PROJECT_ID": "fahmid-school",
     "ALLOWED_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng"
   }
-
-  // LATER, when you are ready to use api.fahmidschool.com.ng (the domain must be on Cloudflare):
-  // remove the "//" from the next lines, and add a comma after the "vars" block above.
-  // "routes": [{ "pattern": "api.fahmidschool.com.ng", "custom_domain": true }]
 }
