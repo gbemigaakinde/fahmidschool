@@ -1,6 +1,6 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.2.0
+ * Cloudflare Worker (backend)  -  version 1.3.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
@@ -62,7 +62,7 @@ export default {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.2.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.3.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
@@ -168,13 +168,23 @@ async function verifyIdToken(env, token) {
   return { uid: payload.sub, email: payload.email || '' };
 }
 
+const roleCache = new Map();
 async function requireUser(env, request, roles) {
   const h = request.headers.get('Authorization') || '';
   const m = h.match(/^Bearer\s+(.+)$/i);
   if (!m) throw new HttpError(401, 'Please sign in first.');
   const claims = await verifyIdToken(env, m[1]);
-  const userDoc = await fsGet(env, 'users/' + claims.uid);
-  const role = userDoc && userDoc.data.role;
+  // Remember a person's role for one minute, so a busy page does not read the same record again and again.
+  const cached = roleCache.get(claims.uid);
+  let role = cached && cached.exp > Date.now() ? cached.role : null;
+  if (!role) {
+    const userDoc = await fsGet(env, 'users/' + claims.uid);
+    role = userDoc && userDoc.data.role;
+    if (role) {
+      if (roleCache.size > 2000) roleCache.clear();
+      roleCache.set(claims.uid, { role, exp: Date.now() + 60 * 1000 });
+    }
+  }
   if (!role) throw new HttpError(403, 'Your account has no role. Please contact the school.');
   if (roles && !roles.includes(role)) throw new HttpError(403, 'You are not allowed to do this.');
   return { uid: claims.uid, email: claims.email, role };
@@ -1036,6 +1046,7 @@ async function adminDeleteUser(env, request, body) {
   if (userDoc && userDoc.data.role && userDoc.data.role !== kind) throw new HttpError(400, `This account is not a ${kind}.`);
   if (!userDoc && !profile) throw new HttpError(404, 'This account was not found. It may already be deleted.');
 
+  roleCache.delete(uid);
   let authDeleted = true;
   try { await identityToolkit(env, ':delete', { localId: uid }); }
   catch (e) { if (!e.notFound) throw e; authDeleted = false; }
@@ -1055,6 +1066,47 @@ async function adminDeleteUser(env, request, body) {
 
 const normSubject = v => String(v || '').trim().toLowerCase();
 
+// Cloudflare's built-in cache (free, no setup). It only works on the custom domain
+// (api.fahmidschool.com.ng); anywhere else these quietly do nothing and everything still works.
+async function cacheGet(key) {
+  try {
+    if (typeof caches === 'undefined' || !caches.default) return null;
+    const hit = await caches.default.match(new Request(key));
+    return hit ? await hit.json() : null;
+  } catch (e) { return null; }
+}
+async function cachePut(key, value, seconds) {
+  try {
+    if (typeof caches === 'undefined' || !caches.default) return;
+    await caches.default.put(new Request(key), new Response(JSON.stringify(value), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=' + seconds }
+    }));
+  } catch (e) { /* caching is a bonus, never a requirement */ }
+}
+
+const CLASS_TABLE_SECONDS = 600;   // a class table is reused for 10 minutes
+
+// Everyone in a class shares one table of totals, so it is worked out once and reused.
+async function classTable(env, classId, session, term, fresh) {
+  const key = `https://cache.fahmid.internal/class-table/${encodeURIComponent(classId)}/${encodeURIComponent(session)}/${encodeURIComponent(term)}`;
+  const hit = fresh ? null : await cacheGet(key);
+  if (hit && hit.table) return { table: hit.table, cached: true };
+
+  const rows = await fsQuery(env, 'results', [['classId', classId], ['session', session], ['term', term], ['status', 'approved']],
+    undefined, ['pupilId', 'subject', 'caScore', 'examScore']);
+  const table = {};
+  const seen = new Set();
+  rows.forEach(r => {
+    const k = normSubject(r.data.subject);
+    const pid = r.data.pupilId || '';
+    if (!k || !pid || seen.has(k + '|' + pid)) return;
+    seen.add(k + '|' + pid);
+    (table[k] = table[k] || []).push([pid, (Number(r.data.caScore) || 0) + (Number(r.data.examScore) || 0)]);
+  });
+  await cachePut(key, { table }, CLASS_TABLE_SECONDS);
+  return { table, cached: false };
+}
+
 async function resultsClassStats(env, request, body) {
   const user = await requireUser(env, request, ['pupil', 'teacher', 'admin']);
   rateLimit(request, 'class-stats', 60, 60 * 1000);
@@ -1065,7 +1117,7 @@ async function resultsClassStats(env, request, body) {
   if (!sessionStartYear(session) || !TERM_NAMES.includes(term)) throw new HttpError(400, 'Session and term are required.');
 
   // Use the class the pupil was in when these scores were saved (it may differ from today's class).
-  const mine = await fsQuery(env, 'results', [['pupilId', pupilId], ['session', session], ['term', term], ['status', 'approved']], undefined, ['classId']);
+  const mine = await fsQuery(env, 'results', [['pupilId', pupilId], ['session', session], ['term', term], ['status', 'approved']], undefined, ['classId', 'subject']);
   let classId = (mine.find(r => r.data.classId) || { data: {} }).data.classId || null;
   if (!classId) {
     const pupil = await fsGet(env, 'pupils/' + pupilId);
@@ -1073,30 +1125,29 @@ async function resultsClassStats(env, request, body) {
   }
   if (!classId) return { ok: true, classId: null, stats: {} };
 
-  const rows = await fsQuery(env, 'results', [['classId', classId], ['session', session], ['term', term], ['status', 'approved']],
-    undefined, ['pupilId', 'subject', 'caScore', 'examScore']);
+  const build = table => {
+    const out = {};
+    Object.entries(table).forEach(([key, list]) => {
+      const me = list.find(x => x[0] === pupilId);
+      if (!me) return;
+      const sum = list.reduce((a, x) => a + x[1], 0);
+      out[key] = {
+        classAverage: (sum / list.length).toFixed(1),
+        position: 1 + list.filter(x => x[1] > me[1]).length,   // equal scores share a position
+        classSize: list.length
+      };
+    });
+    return out;
+  };
 
-  const bySubject = {};
-  const seen = new Set();
-  rows.forEach(r => {
-    const key = normSubject(r.data.subject);
-    const pid = r.data.pupilId || '';
-    if (!key || !pid || seen.has(key + '|' + pid)) return;
-    seen.add(key + '|' + pid);
-    const total = (Number(r.data.caScore) || 0) + (Number(r.data.examScore) || 0);
-    (bySubject[key] = bySubject[key] || []).push({ pid, total });
-  });
-
-  const stats = {};
-  Object.entries(bySubject).forEach(([key, list]) => {
-    const me = list.find(x => x.pid === pupilId);
-    if (!me) return;
-    const sum = list.reduce((a, x) => a + x.total, 0);
-    stats[key] = {
-      classAverage: (sum / list.length).toFixed(1),
-      position: 1 + list.filter(x => x.total > me.total).length,   // equal scores share a position
-      classSize: list.length
-    };
-  });
+  let got = await classTable(env, classId, session, term, false);
+  let stats = build(got.table);
+  // The saved table can be a few minutes old. If this pupil has a subject it does not know yet
+  // (results approved after it was saved), rebuild it once so nobody waits ten minutes.
+  const missing = mine.some(r => r.data.subject && !stats[normSubject(r.data.subject)]);
+  if (got.cached && missing) {
+    got = await classTable(env, classId, session, term, true);
+    stats = build(got.table);
+  }
   return { ok: true, classId, stats };
 }
