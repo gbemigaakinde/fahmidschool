@@ -126,6 +126,19 @@ const finance = {
 
   // ───────────────────────── balances and arrears ─────────────────────────
 
+  // Fee structures change rarely, but reports ask for the same class's fee once per pupil.
+  // Remember each one for 30 seconds so a report reads it once, not hundreds of times.
+  _feeMemo: {},
+  async _feeTotal(classId) {
+    const hit = this._feeMemo[classId];
+    if (hit && Date.now() - hit.at < 30000) return hit.value;
+    const feeDoc = await db.collection('fee_structures').doc(`fee_${classId}`).get();
+    const value = feeDoc.exists ? Math.max(0, Math.round(Number(feeDoc.data().total) || 0)) : null;
+    this._feeMemo[classId] = { value, at: Date.now() };
+    return value;
+  },
+  clearFeeCache() { this._feeMemo = {}; },
+
   /**
    * Full position of one pupil for one term.
    * Never throws for "normal" problems (no class, no fee); returns a `reason` instead.
@@ -150,12 +163,12 @@ const finance = {
 
     const className = pupilData.class?.name || 'Unknown';
 
-    const feeDoc = await db.collection('fee_structures').doc(`fee_${classId}`).get();
-    if (!feeDoc.exists) {
+    const feeTotal = await this._feeTotal(classId);
+    if (feeTotal === null) {
       return empty('No fee structure configured for this class', { classId, className });
     }
 
-    const baseFee   = Math.max(0, Math.round(Number(feeDoc.data().total) || 0));
+    const baseFee   = feeTotal;
     const enrolled  = this.isEnrolled(pupilData, session, term);
     const amountDue = enrolled ? this.calculateAdjustedFee(pupilData, baseFee, term, session) : 0;
 

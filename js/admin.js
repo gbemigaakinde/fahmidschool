@@ -5168,6 +5168,7 @@ async function saveFeeStructure() {
       updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
       lastModifiedBy: auth.currentUser.uid
     });
+    window.finance?.clearFeeCache?.();
 
     const action = existingFeeDoc.exists ? 'updated' : 'created';
 
@@ -5332,6 +5333,7 @@ async function deleteFeeStructure(docId, className) {
     batch.delete(db.collection('fee_structures').doc(docId));
 
     await batch.commit();
+    window.finance?.clearFeeCache?.();
 
     window.showToast?.(`✓ Fee structure for ${className} deleted and archived.`, 'success', 5000);
 
