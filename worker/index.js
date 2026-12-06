@@ -1,6 +1,6 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.0.0
+ * Cloudflare Worker (backend)  -  version 1.1.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
@@ -9,6 +9,9 @@
  *   POST /cbt/questions          sends a pupil the exam questions WITHOUT the answers
  *   POST /cbt/submit             marks the exam on the server and saves the result
  *   POST /finance/payment        records a school fee payment safely (admin only)
+ *   POST /finance/sync           creates or refreshes term payment records, a few pupils at a time (admin only)
+ *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
+ *   POST /admin/delete-user      deletes a teacher or pupil, including the sign-in account (admin only)
  *
  * Settings:
  *   In wrangler.jsonc (this repo):   FIREBASE_PROJECT_ID, ALLOWED_ORIGINS
@@ -57,7 +60,7 @@ export default {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.0.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.1.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
@@ -71,6 +74,9 @@ export default {
         case '/cbt/questions':      return reply(200, await cbtQuestions(env, request, body));
         case '/cbt/submit':         return reply(200, await cbtSubmit(env, request, body));
         case '/finance/payment':    return reply(200, await financePayment(env, request, body));
+        case '/finance/sync':       return reply(200, await financeSync(env, request, body));
+        case '/admin/create-user':  return reply(200, await adminCreateUser(env, request, body));
+        case '/admin/delete-user':  return reply(200, await adminDeleteUser(env, request, body));
         default: throw new HttpError(404, 'Not found');
       }
     } catch (err) {
@@ -183,7 +189,7 @@ async function getAccessToken(env) {
   const head = strToB64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = strToB64u(JSON.stringify({
     iss: env.FIREBASE_CLIENT_EMAIL,
-    scope: 'https://www.googleapis.com/auth/datastore',
+    scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/identitytoolkit',
     aud: 'https://oauth2.googleapis.com/token',
     iat: now, exp: now + 3600
   }));
@@ -258,7 +264,7 @@ async function fsGet(env, path, txn) {
   const url = docBase(env) + '/' + encPath(path) + (txn ? '?transaction=' + encodeURIComponent(txn) : '');
   const r = await fsFetch(env, url, { method: 'GET' });
   if (r.__notFound) return null;
-  return { id: path.split('/').pop(), data: fromFields(r.fields || {}) };
+  return { id: path.split('/').pop(), data: fromFields(r.fields || {}), updateTime: r.updateTime };
 }
 
 async function fsQuery(env, collection, filters, limit) {
@@ -283,13 +289,15 @@ function wSet(env, path, data, opts) {
   if (opts.mustNotExist) w.currentDocument = { exists: false };
   return w;
 }
-function wUpdate(env, path, data) {
+function wUpdate(env, path, data, updateTime) {
   return {
     update: { name: docName(env, path), fields: toFields(data) },
     updateMask: { fieldPaths: Object.keys(data).filter(k => data[k] !== undefined) },
-    currentDocument: { exists: true }
+    // With updateTime, the write only goes through if nobody changed the record since we read it.
+    currentDocument: updateTime ? { updateTime } : { exists: true }
   };
 }
+const wDelete = (env, path) => ({ delete: docName(env, path) });
 
 async function fsCommit(env, writes, txn) {
   const body = { writes };
@@ -754,4 +762,250 @@ async function financePayment(env, request, body) {
       }
     };
   });
+}
+
+/* ───────────────────────── Term payment records (bulk, a few pupils at a time) ───────────────────────── */
+
+const SYNC_MAX = { ensure: 6, rollover: 4 };   // keeps each request inside the free Cloudflare limits
+
+function previousPeriod(session, term) {
+  const n = termNumber(term);
+  if (n === 1) { const ps = previousSession(session); return ps ? { session: ps, term: 'Third Term' } : null; }
+  return { session, term: TERM_NAMES[n - 2] };
+}
+
+function randomId(len) {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(len))).map(b => chars[b % chars.length]).join('');
+}
+
+async function feeFor(env, cache, classId) {
+  if (!(classId in cache)) {
+    const fee = await fsGet(env, 'fee_structures/fee_' + classId);
+    cache[classId] = fee ? Math.max(0, Math.round(Number(fee.data.total) || 0)) : 0;
+  }
+  return cache[classId];
+}
+
+// Makes sure the record for the term that just ended is complete and correct,
+// because the new term copies its closing balance as arrears.
+async function repairClosedTerm(env, pupilId, p, ps, pt, baseFee) {
+  if (!isEnrolled(p, ps, pt)) return 0;
+  const amountDue = adjustedFee(p, baseFee, pt, ps);
+  const id = 'payments/' + paymentDocId(pupilId, ps, pt);
+  const arrears = await arrearsFor(env, pupilId, p, ps, pt, 0);
+  const old = await fsGet(env, id);
+  const now = new Date();
+  const classId = p.class.id, className = (p.class && p.class.name) || 'Unknown';
+
+  if (!old) {
+    const tx = await fsQuery(env, 'payment_transactions', [['pupilId', pupilId], ['session', ps], ['term', pt]]);
+    const paid = tx.reduce((a, t) => a + Math.max(0, Math.round(Number(t.data.amountPaid) || 0)), 0);
+    const totalDue = amountDue + arrears;
+    const balance = Math.max(0, totalDue - paid);
+    try {
+      await fsCommit(env, [wSet(env, id, {
+        pupilId, pupilName: p.name || 'Unknown', classId, className, session: ps, term: pt,
+        baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
+        status: computeStatus(totalDue, paid, arrears), lastPaymentDate: null,
+        createdAt: now, updatedAt: now, autoCreatedByMigration: true
+      }, { mustNotExist: true })]);
+      return 1;
+    } catch (e) { if (e.alreadyExists) return 0; throw e; }
+  }
+
+  const paid = Math.max(0, Math.round(Number(old.data.totalPaid) || 0));
+  const totalDue = amountDue + arrears;
+  const balance = Math.max(0, totalDue - paid);
+  const saved = Number(old.data.balance);
+  if (!isNaN(saved) && Math.round(saved) === balance) return 0;
+  await fsCommit(env, [wUpdate(env, id, {
+    baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
+    status: computeStatus(totalDue, paid, arrears), updatedAt: now, repairedAt: now
+  }, old.updateTime)]);
+  return 1;
+}
+
+async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user) {
+  const pupil = await fsGet(env, 'pupils/' + pupilId);
+  if (!pupil) return { pupilId, outcome: 'skipped', reason: 'pupil not found' };
+  const p = pupil.data;
+  if (p.status === 'alumni' || p.isActive === false) return { pupilId, outcome: 'skipped', reason: 'not active' };
+  const classId = p.class && p.class.id;
+  if (!classId) return { pupilId, outcome: 'skipped', reason: 'no class' };
+  const baseFee = await feeFor(env, feeCache, classId);
+  if (!baseFee) return { pupilId, outcome: 'skipped', reason: 'no fee set for class' };
+
+  let repaired = 0;
+  if (mode === 'rollover') {
+    const prev = previousPeriod(session, term);
+    if (prev) repaired = await repairClosedTerm(env, pupilId, p, prev.session, prev.term, baseFee);
+  }
+  if (!isEnrolled(p, session, term)) return { pupilId, outcome: 'skipped', reason: 'not enrolled this term', repaired };
+
+  const amountDue = adjustedFee(p, baseFee, term, session);
+  const arrears = await arrearsFor(env, pupilId, p, session, term, 0);
+  const id = 'payments/' + paymentDocId(pupilId, session, term);
+  const existing = await fsGet(env, id);
+  const now = new Date();
+  const className = (p.class && p.class.name) || 'Unknown';
+  const logWrite = () => wSet(env, `arrears_log/${paymentDocId(pupilId, session, term)}`, {
+    pupilId, pupilName: p.name || 'Unknown', session, term, arrearsAmount: arrears,
+    migratedAt: now, migratedBy: user.uid, migrationReason: 'Term rollover'
+  });
+
+  if (!existing) {
+    const totalDue = amountDue + arrears;
+    const writes = [wSet(env, id, {
+      pupilId, pupilName: p.name || 'Unknown', classId, className, session, term, baseFee,
+      adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: 0, balance: totalDue,
+      status: computeStatus(totalDue, 0, arrears), lastPaymentDate: null,
+      createdAt: now, updatedAt: now, autoCreated: true
+    }, { mustNotExist: true })];
+    if (mode === 'rollover' && arrears > 0) writes.push(logWrite());
+    try { await fsCommit(env, writes); }
+    catch (e) { if (e.alreadyExists) return { pupilId, outcome: 'skipped', reason: 'already exists', repaired }; throw e; }
+    return { pupilId, outcome: 'created', arrears, repaired };
+  }
+
+  if (mode !== 'rollover') return { pupilId, outcome: 'skipped', reason: 'already exists', repaired };
+
+  // Refresh the record, keeping whatever has already been paid.
+  const paid = Math.max(0, Math.round(Number(existing.data.totalPaid) || 0));
+  const totalDue = amountDue + arrears;
+  const writes = [wUpdate(env, id, {
+    baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue,
+    balance: Math.max(0, totalDue - paid), status: computeStatus(totalDue, paid, arrears), updatedAt: now
+  }, existing.updateTime)];
+  if (arrears > 0) writes.push(logWrite());
+  await fsCommit(env, writes);
+  return { pupilId, outcome: 'updated', arrears, repaired };
+}
+
+async function financeSync(env, request, body) {
+  const user = await requireUser(env, request, ['admin']);
+  rateLimit(request, 'sync', 400, 60 * 1000);
+  const mode = body.mode === 'rollover' ? 'rollover' : 'ensure';
+  const ids = Array.from(new Set((Array.isArray(body.pupilIds) ? body.pupilIds : []).map(x => str(x, 100)).filter(Boolean)));
+  if (!ids.length) throw new HttpError(400, 'No pupils were sent.');
+  if (ids.length > SYNC_MAX[mode]) throw new HttpError(400, `Send at most ${SYNC_MAX[mode]} pupils at a time.`);
+
+  // The server decides which term this is. The browser cannot choose it.
+  const settings = await fsGet(env, 'settings/current');
+  const session = settings && settings.data.session, term = settings && settings.data.term;
+  if (!sessionStartYear(session) || !TERM_NAMES.includes(term)) throw new HttpError(400, 'The school session and term are not set yet. Please save them in Settings first.');
+
+  const feeCache = {};
+  const results = [];
+  for (const pupilId of ids) {
+    let r;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { r = await syncOnePupil(env, pupilId, session, term, mode, feeCache, user); break; }
+      catch (e) {
+        // Someone else changed the same record a moment ago: read it again once.
+        if (attempt === 0 && e && e.aborted && !e.alreadyExists) continue;
+        console.error('sync error', pupilId, e && e.message);
+        r = { pupilId, outcome: 'error', reason: 'could not be saved' };
+        break;
+      }
+    }
+    results.push(r);
+  }
+  const count = o => results.filter(r => r.outcome === o).length;
+  return {
+    ok: true, session, term, mode, results,
+    created: count('created'), updated: count('updated'), skipped: count('skipped'), errors: count('error'),
+    repaired: results.reduce((a, r) => a + (r.repaired || 0), 0),
+    withArrears: results.filter(r => r.arrears > 0).length,
+    totalArrears: results.reduce((a, r) => a + (r.arrears > 0 ? r.arrears : 0), 0)
+  };
+}
+
+/* ───────────────────────── Teacher and pupil accounts ───────────────────────── */
+
+async function identityToolkit(env, action, payload) {
+  const token = await getAccessToken(env);
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts${action}`, {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  if (!res.ok) {
+    const code = String((data.error && data.error.message) || '');
+    if (/EMAIL_EXISTS/.test(code)) throw new HttpError(409, 'This email is already registered');
+    if (/INVALID_EMAIL/.test(code)) throw new HttpError(400, 'Invalid email address');
+    if (/WEAK_PASSWORD/.test(code)) throw new HttpError(400, 'Password should be at least 6 characters');
+    if (/USER_NOT_FOUND/.test(code)) { const e = new Error('USER_NOT_FOUND'); e.notFound = true; throw e; }
+    console.error('Identity Toolkit error', res.status, code);
+    throw new HttpError(502, 'The sign-in service refused the request. Please try again, or check the Worker setup guide.');
+  }
+  return data;
+}
+
+const ACCOUNT_KINDS = { teacher: 'teachers', pupil: 'pupils' };
+
+async function adminCreateUser(env, request, body) {
+  const admin = await requireUser(env, request, ['admin']);
+  rateLimit(request, 'create-user', 40, 60 * 1000);
+  const role = str(body.role, 20);
+  if (!ACCOUNT_KINDS[role]) throw new HttpError(400, 'Role must be teacher or pupil.');
+  const email = str(body.email, 200).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Invalid email address');
+  let password = typeof body.password === 'string' ? body.password : '';
+  if (!password) password = randomId(8) + 'Aa1!' + randomId(8);
+  if (password.length < 6 || password.length > 128) throw new HttpError(400, 'Password should be at least 6 characters');
+
+  const dup = await fsQuery(env, 'users', [['email', email]], 1);
+  if (dup.length) throw new HttpError(409, 'This email is already registered');
+
+  const created = await identityToolkit(env, '', { email, password, emailVerified: false, disabled: false });
+  const uid = created.localId;
+  if (!uid) throw new HttpError(502, 'The sign-in service did not return an account id.');
+
+  const now = new Date();
+  try {
+    await fsCommit(env, [
+      wSet(env, 'users/' + uid, { email, role, createdAt: now }, { mustNotExist: true }),
+      wSet(env, 'audit_log/' + randomId(20), {
+        action: 'create_user', collection: ACCOUNT_KINDS[role], documentId: uid,
+        changes: { email, role }, performedBy: admin.uid, performedByEmail: admin.email, timestamp: now, source: 'worker'
+      })
+    ]);
+  } catch (e) {
+    try { await identityToolkit(env, ':delete', { localId: uid }); } catch (e2) { /* nothing more to do */ }
+    throw e;
+  }
+  return { ok: true, uid, email, role };
+}
+
+async function adminDeleteUser(env, request, body) {
+  const admin = await requireUser(env, request, ['admin']);
+  rateLimit(request, 'delete-user', 40, 60 * 1000);
+  const kind = str(body.kind, 20);
+  const uid = str(body.uid, 128);
+  if (!ACCOUNT_KINDS[kind]) throw new HttpError(400, 'Kind must be teacher or pupil.');
+  if (!uid || uid.includes('/')) throw new HttpError(400, 'Missing account id.');
+  if (uid === admin.uid) throw new HttpError(400, 'You cannot delete your own account.');
+
+  const col = ACCOUNT_KINDS[kind];
+  const [userDoc, profile] = await Promise.all([fsGet(env, 'users/' + uid), fsGet(env, col + '/' + uid)]);
+  if (userDoc && userDoc.data.role === 'admin') throw new HttpError(403, 'An administrator account cannot be deleted here.');
+  if (userDoc && userDoc.data.role && userDoc.data.role !== kind) throw new HttpError(400, `This account is not a ${kind}.`);
+  if (!userDoc && !profile) throw new HttpError(404, 'This account was not found. It may already be deleted.');
+
+  let authDeleted = true;
+  try { await identityToolkit(env, ':delete', { localId: uid }); }
+  catch (e) { if (!e.notFound) throw e; authDeleted = false; }
+
+  const writes = [wSet(env, 'audit_log/' + randomId(20), {
+    action: 'delete_user', collection: col, documentId: uid,
+    deletedData: { name: (profile && profile.data.name) || 'Unknown', email: (profile && profile.data.email) || (userDoc && userDoc.data.email) || 'Unknown' },
+    performedBy: admin.uid, performedByEmail: admin.email, timestamp: new Date(), source: 'worker'
+  })];
+  if (profile) writes.push(wDelete(env, col + '/' + uid));
+  if (userDoc) writes.push(wDelete(env, 'users/' + uid));
+  await fsCommit(env, writes);
+  return { ok: true, uid, authDeleted };
 }
