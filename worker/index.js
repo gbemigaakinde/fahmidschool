@@ -1,6 +1,6 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.1.0
+ * Cloudflare Worker (backend)  -  version 1.2.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
@@ -8,6 +8,8 @@
  *   POST /auth/email-exists      forgot-password check (rate limited)
  *   POST /cbt/questions          sends a pupil the exam questions WITHOUT the answers
  *   POST /cbt/submit             marks the exam on the server and saves the result
+ *   POST /cbt/start              opens an exam attempt and starts the timer on the server
+ *   POST /results/class-stats    class average and position for a pupil's report card
  *   POST /finance/payment        records a school fee payment safely (admin only)
  *   POST /finance/sync           creates or refreshes term payment records, a few pupils at a time (admin only)
  *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
@@ -60,7 +62,7 @@ export default {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.1.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.2.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
@@ -72,7 +74,9 @@ export default {
         case '/auth/resolve-login': return reply(200, await resolveLogin(env, request, body));
         case '/auth/email-exists':  return reply(200, await emailExists(env, request, body));
         case '/cbt/questions':      return reply(200, await cbtQuestions(env, request, body));
+        case '/cbt/start':          return reply(200, await cbtStart(env, request, body));
         case '/cbt/submit':         return reply(200, await cbtSubmit(env, request, body));
+        case '/results/class-stats': return reply(200, await resultsClassStats(env, request, body));
         case '/finance/payment':    return reply(200, await financePayment(env, request, body));
         case '/finance/sync':       return reply(200, await financeSync(env, request, body));
         case '/admin/create-user':  return reply(200, await adminCreateUser(env, request, body));
@@ -267,7 +271,7 @@ async function fsGet(env, path, txn) {
   return { id: path.split('/').pop(), data: fromFields(r.fields || {}), updateTime: r.updateTime };
 }
 
-async function fsQuery(env, collection, filters, limit) {
+async function fsQuery(env, collection, filters, limit, select) {
   const fieldFilters = filters.map(([field, value]) => ({
     fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: toValue(value) }
   }));
@@ -275,6 +279,7 @@ async function fsQuery(env, collection, filters, limit) {
     : { compositeFilter: { op: 'AND', filters: fieldFilters } };
   const structuredQuery = { from: [{ collectionId: collection }], where };
   if (limit) structuredQuery.limit = limit;
+  if (select) structuredQuery.select = { fields: select.map(f => ({ fieldPath: f })) };
   const r = await fsFetch(env, docBase(env) + ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery }) });
   return (Array.isArray(r) ? r : []).filter(x => x.document).map(x => ({
     id: x.document.name.split('/').pop(),
@@ -464,6 +469,41 @@ function gradeFromPct(pct) {
   return 'F9';
 }
 
+async function cbtStart(env, request, body) {
+  const user = await requireUser(env, request, ['pupil']);
+  rateLimit(request, 'cbt-start', 30, 60 * 1000);
+  const { test, testId } = await loadTestForPupil(env, user, str(body.testId, 100));
+
+  const done = await fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', user.uid]], 1);
+  if (done.length) throw new HttpError(409, 'You have already submitted this test.');
+
+  const reply = (att, resumed) => {
+    const started = toDate(att.data.startedAt) || new Date();
+    return {
+      ok: true, attemptId: att.id, resumed,
+      elapsedSeconds: Math.max(0, Math.round((Date.now() - started.getTime()) / 1000)),
+      timerMinutes: Number(test.timerMinutes) || 0
+    };
+  };
+
+  const find = async () => (await fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', user.uid], ['status', 'in_progress']], 1))[0];
+  const existing = await find();
+  if (existing) return reply(existing, true);
+
+  const now = new Date();
+  const id = testId + '_' + user.uid;   // one attempt per pupil per test, so the timer cannot be restarted
+  const data = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, flaggedIndexes: [], currentQ: 0 };
+  try {
+    await fsCommit(env, [wSet(env, 'cbt_attempts/' + id, data, { mustNotExist: true })]);
+  } catch (e) {
+    if (!e.alreadyExists) throw e;
+    const again = await find();
+    if (again) return reply(again, true);
+    throw new HttpError(409, 'You have already taken this test.');
+  }
+  return reply({ id, data }, false);
+}
+
 async function cbtSubmit(env, request, body) {
   const user = await requireUser(env, request, ['pupil']);
   const { test, testId } = await loadTestForPupil(env, user, str(body.testId, 100));
@@ -526,6 +566,8 @@ async function cbtSubmit(env, request, body) {
   let attempt = null;
   const inProgress = await fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', user.uid], ['status', 'in_progress']], 1);
   if (inProgress.length) attempt = inProgress[0];
+  // The timer is the server's. No started attempt means no timer, so we do not mark it.
+  if (!attempt) throw new HttpError(409, 'This test was not started properly. Please go back and start it again.');
   const startedAt = attempt ? toDate(attempt.data.startedAt) : null;
   const timeTakenSec = startedAt ? Math.max(0, Math.round((now - startedAt) / 1000)) : null;
   const limitSec = (Number(test.timerMinutes) || 0) * 60;
@@ -547,8 +589,7 @@ async function cbtSubmit(env, request, body) {
     }, { mustNotExist: true })
   ];
   const attemptFields = { status: 'completed', score: earnedMarks, total: totalMarks, percentage: pct, completedAt: now, tabSwitchCount: tabSwitches };
-  if (attempt) writes.push(wUpdate(env, 'cbt_attempts/' + attempt.id, attemptFields));
-  else writes.push(wSet(env, 'cbt_attempts/' + resultId, Object.assign({ testId, pupilId: user.uid, startedAt: now }, attemptFields)));
+  writes.push(wUpdate(env, 'cbt_attempts/' + attempt.id, attemptFields));
 
   try {
     await fsCommit(env, writes);
@@ -1008,4 +1049,54 @@ async function adminDeleteUser(env, request, body) {
   if (userDoc) writes.push(wDelete(env, 'users/' + uid));
   await fsCommit(env, writes);
   return { ok: true, uid, authDeleted };
+}
+
+/* ───────────────────────── Report card: class average and position ───────────────────────── */
+
+const normSubject = v => String(v || '').trim().toLowerCase();
+
+async function resultsClassStats(env, request, body) {
+  const user = await requireUser(env, request, ['pupil', 'teacher', 'admin']);
+  rateLimit(request, 'class-stats', 60, 60 * 1000);
+  const pupilId = user.role === 'pupil' ? user.uid : str(body.pupilId, 100);
+  const session = str(body.session, 20);
+  const term = str(body.term, 20);
+  if (!pupilId) throw new HttpError(400, 'Choose a pupil first.');
+  if (!sessionStartYear(session) || !TERM_NAMES.includes(term)) throw new HttpError(400, 'Session and term are required.');
+
+  // Use the class the pupil was in when these scores were saved (it may differ from today's class).
+  const mine = await fsQuery(env, 'results', [['pupilId', pupilId], ['session', session], ['term', term], ['status', 'approved']], undefined, ['classId']);
+  let classId = (mine.find(r => r.data.classId) || { data: {} }).data.classId || null;
+  if (!classId) {
+    const pupil = await fsGet(env, 'pupils/' + pupilId);
+    classId = pupil && pupil.data.class && pupil.data.class.id || null;
+  }
+  if (!classId) return { ok: true, classId: null, stats: {} };
+
+  const rows = await fsQuery(env, 'results', [['classId', classId], ['session', session], ['term', term], ['status', 'approved']],
+    undefined, ['pupilId', 'subject', 'caScore', 'examScore']);
+
+  const bySubject = {};
+  const seen = new Set();
+  rows.forEach(r => {
+    const key = normSubject(r.data.subject);
+    const pid = r.data.pupilId || '';
+    if (!key || !pid || seen.has(key + '|' + pid)) return;
+    seen.add(key + '|' + pid);
+    const total = (Number(r.data.caScore) || 0) + (Number(r.data.examScore) || 0);
+    (bySubject[key] = bySubject[key] || []).push({ pid, total });
+  });
+
+  const stats = {};
+  Object.entries(bySubject).forEach(([key, list]) => {
+    const me = list.find(x => x.pid === pupilId);
+    if (!me) return;
+    const sum = list.reduce((a, x) => a + x.total, 0);
+    stats[key] = {
+      classAverage: (sum / list.length).toFixed(1),
+      position: 1 + list.filter(x => x.total > me.total).length,   // equal scores share a position
+      classSize: list.length
+    };
+  });
+  return { ok: true, classId, stats };
 }
