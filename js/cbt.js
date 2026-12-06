@@ -233,19 +233,22 @@ async function startTest() {
         await document.documentElement.requestFullscreen();
     } catch(e) {}
 
+    // The school server opens the attempt and keeps the clock, so the timer cannot be restarted from the browser.
+    let startInfo = null;
     try {
-        const ref = await db.collection('cbt_attempts').add({
-            testId,
-            pupilId: currentUser.uid,
-            status: 'in_progress',
-            startedAt: firebase.firestore.FieldValue.serverTimestamp(),
-            tabSwitchCount: 0,
-            answers: {},
-            flaggedIndexes: [],
-            currentQ: 0
-        });
-        currentAttemptRef = ref;
-    } catch(err) {}
+        startInfo = await window.FahmidAPI.post('/cbt/start', { testId });
+        currentAttemptRef = db.collection('cbt_attempts').doc(startInfo.attemptId);
+    } catch (err) {
+        attemptStarted = false;
+        if (startBtn) {
+            startBtn.disabled = false;
+            startBtn.style.opacity = '';
+            startBtn.style.cursor = '';
+            startBtn.textContent = 'Begin Test →';
+        }
+        window.showToast?.(err.message || 'Could not start the test. Please check your internet and try again.', 'danger', 6000);
+        return;
+    }
 
     document.getElementById('start-screen').style.display   = 'none';
     document.getElementById('test-screen').style.display    = 'block';
@@ -257,7 +260,7 @@ async function startTest() {
     buildPalette();
 
     if (testData.timerMinutes && testData.timerMinutes > 0) {
-        secondsLeft = testData.timerMinutes * 60;
+        secondsLeft = Math.max(1, testData.timerMinutes * 60 - ((startInfo && startInfo.elapsedSeconds) || 0));
         startTimer();
     } else {
         document.getElementById('cbt-timer-display').style.display = 'none';

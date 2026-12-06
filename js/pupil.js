@@ -1120,6 +1120,7 @@ async function populateSessionSelector() {
 
         const resultsSnap = await db.collection('results')
             .where('pupilId', '==', currentPupilId)
+            .where('status', '==', 'approved')
             .get();
 
         const sessions = new Set();

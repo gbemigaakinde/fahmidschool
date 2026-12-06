@@ -445,70 +445,25 @@ async function loadAcademicResults() {
             });
         });
 
-        let effectiveClassId = pupilProfile._resolvedClassId || null;
-
-        if (!effectiveClassId) {
-            for (const r of myResults) {
-                if (r._classId) {
-                    effectiveClassId = r._classId;
-                    break;
-                }
-            }
+        // Class average and position are worked out on the school server,
+        // so no pupil's browser ever downloads classmates' scores.
+        let classStats = {};
+        try {
+            const res = await window.FahmidAPI.post('/results/class-stats', {
+                pupilId: currentPupilId,
+                session: TARGET_SESSION,
+                term:    TARGET_TERM
+            });
+            classStats = res.stats || {};
+        } catch (statsError) {
+            classStats = {};
         }
-
-        if (!effectiveClassId) {
-            renderResults(myResults.map(r => ({
-                ...r,
-                classAverage: null,
-                position:     null,
-                classSize:    null,
-            })), tbody);
-            return;
-        }
-
-        const classSnap = await db.collection('results')
-            .where('classId', '==', effectiveClassId)
-            .where('term',    '==', TARGET_TERM)
-            .where('session', '==', TARGET_SESSION)
-            .where('status',  '==', 'approved')
-            .get();
-
-        const subjectScoresMap = {};
-
-        classSnap.forEach(doc => {
-            const d       = doc.data();
-            const normKey = normaliseSubject(d.subject || '');
-            const ca      = typeof d.caScore   === 'number' ? d.caScore   : 0;
-            const exam    = typeof d.examScore === 'number' ? d.examScore : 0;
-            const total   = ca + exam;
-            const pid     = d.pupilId || '';
-
-            if (!subjectScoresMap[normKey]) subjectScoresMap[normKey] = [];
-
-            if (!subjectScoresMap[normKey].find(s => s.pupilId === pid)) {
-                subjectScoresMap[normKey].push({ pupilId: pid, total });
-            }
-        });
 
         const enrichedResults = myResults.map(r => {
-            const normKey = normaliseSubject(r.subject);
-            const scores  = subjectScoresMap[normKey];
-
-            if (!scores || scores.length === 0) {
-                return { ...r, classAverage: null, position: null, classSize: null };
-            }
-
-            const sum      = scores.reduce((acc, s) => acc + s.total, 0);
-            const average  = sum / scores.length;
-            const sorted   = [...scores].sort((a, b) => b.total - a.total);
-            const posIndex = sorted.findIndex(s => s.pupilId === currentPupilId);
-
-            return {
-                ...r,
-                classAverage: average.toFixed(1),
-                position:     posIndex >= 0 ? posIndex + 1 : null,
-                classSize:    scores.length,
-            };
+            const st = classStats[normaliseSubject(r.subject)];
+            return st
+                ? { ...r, classAverage: st.classAverage, position: st.position, classSize: st.classSize }
+                : { ...r, classAverage: null, position: null, classSize: null };
         });
 
         renderResults(enrichedResults, tbody);
