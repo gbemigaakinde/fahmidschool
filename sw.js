@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.7.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.8.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -26,7 +26,12 @@ const PRECACHE_ASSETS = [
   '/styles.css',
   '/script.js',
   '/firebase-init.js',
-  '/IMG_4628.jpeg'
+  '/IMG_4628.jpeg',
+  '/pwa-install.js',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon.png'
 ];
 
 // Runtime cache for portal pages

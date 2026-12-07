@@ -11,42 +11,25 @@
   "dir": "ltr",
   "lang": "en-GB",
   "categories": ["education", "lifestyle"],
+  "id": "/login",
   "icons": [
     {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "512x512",
-      "type": "image/jpeg",
-      "purpose": "any maskable"
-    },
-    {
-      "src": "/IMG_4628.jpeg",
+      "src": "/icons/icon-192.png",
       "sizes": "192x192",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "144x144",
-      "type": "image/jpeg",
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "96x96",
-      "type": "image/jpeg",
-      "purpose": "any"
-    },
-    {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "72x72",
-      "type": "image/jpeg",
-      "purpose": "any"
-    },
-    {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "48x48",
-      "type": "image/jpeg",
-      "purpose": "any"
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -56,11 +39,7 @@
       "description": "Login to portal",
       "url": "/login",
       "icons": [
-        {
-          "src": "/IMG_4628.jpeg",
-          "sizes": "96x96",
-          "type": "image/jpeg"
-        }
+        { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }
       ]
     },
     {
@@ -69,20 +48,8 @@
       "description": "Contact school",
       "url": "/contact.html",
       "icons": [
-        {
-          "src": "/IMG_4628.jpeg",
-          "sizes": "96x96",
-          "type": "image/jpeg"
-        }
+        { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }
       ]
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "/IMG_4628.jpeg",
-      "sizes": "540x720",
-      "type": "image/jpeg",
-      "form_factor": "narrow"
     }
   ]
 }
