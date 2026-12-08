@@ -2205,7 +2205,7 @@ function cbtDefaultShares(totals, max) {
 
 // Works out, pupil by pupil, what would happen. Writes nothing.
 // "combine" is null for one test, or a list of { testId, share } (this test first) to add several tests together.
-async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overwrite, rows, combine, missingAsZero, onlyPupilId, fresh }) {
+async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overwrite, rows, combine, missingAsZero, onlyPupilId, fresh, scale }) {
     const comp = CBT_COMPONENTS.find(c => c.key === field);
     const settings = await window.getCurrentSettings();
     const session = settings.session || '';
@@ -2273,6 +2273,13 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
         const m = new Map(); rows.forEach(r => m.set(r.pupilId, r));
         parts = [{ testId, test, results: m, resits: _cbtResitMap, total: 0, share: comp.max }];
     }
+    if (!combined && !scale) {
+        const biggest = Math.max(0, ...[...parts[0].results.values()].map(r => cbtNum(r.total)));
+        if (biggest > comp.max) {
+            plan.blocked = `This test is out of ${biggest}, which is more than the ${comp.label} limit of ${comp.max}, so the scores cannot be used as they are. Choose "Scale to the limit", or count it as a different part.`;
+            return plan;
+        }
+    }
     const selectedIds = parts.map(p => p.testId);
     const titleOf = p => p.test.title || 'Test';
 
@@ -2307,7 +2314,8 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
             if (r.pendingReview) { problem = combined ? `${titleOf(p)}: written answers not marked yet` : 'Written answers not marked yet'; break; }
             const total = cbtNum(r.total);
             if (total <= 0) { problem = combined ? `${tag}test has no marks` : 'Test has no marks'; break; }
-            raw += cbtNum(r.score) / total * p.share;
+            const useShare = (!combined && !scale) ? total : p.share;     // as it is: 16/20 stays 16
+            raw += cbtNum(r.score) / total * useShare;
             shown.push(`${cbtNum(r.score)}/${total}`);
             src.push({ testId: p.testId, testTitle: titleOf(p), resultId: r.id || '', score: cbtNum(r.score), total, share: p.share });
         }
@@ -2375,7 +2383,7 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
       <div style="background:#fff;border-radius:18px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:'DM Sans',sans-serif;">
         <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 4px;">Send scores to Results</h3>
         <p style="font-size:12.5px;color:#64748b;margin:0 0 16px;line-height:1.5;">
-          ${escHtml(test.title || 'Test')} for ${escHtml(cls.name)}. Scores are converted to the mark limit of the part you choose, then saved in your Results draft. Nothing is submitted to the admin until you do that yourself.</p>
+          ${escHtml(test.title || 'Test')} for ${escHtml(cls.name)}. Scores are saved in your Results draft exactly as the pupils scored them, unless you choose to scale them. Nothing is submitted to the admin until you do that yourself.</p>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px;">
           <div><label style="${lab}">Count it as</label>
             <select id="cbt-send-field" style="${sel}">
@@ -2388,6 +2396,12 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
             <select id="cbt-send-term" style="${sel}">
               ${terms.map(t => `<option value="${t}" ${t === (test.term || settings.term) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         </div>
+        <div id="cbt-scale-row" style="margin-bottom:12px;">
+          <label style="${lab}">How to count the score</label>
+          <select id="cbt-send-scale" style="${sel}">
+            <option value="asis">Use the score as it is (16 out of 20 becomes 16)</option>
+            <option value="scale">Scale to the limit of the part (16 out of 20 becomes 48 out of 60)</option>
+          </select></div>
         ${others.length ? `
         <div style="border:1.5px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px;">
           <div style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:2px;">Combine with other tests (optional)</div>
@@ -2422,7 +2436,8 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         term: $('#cbt-send-term').value, overwrite: $('#cbt-send-overwrite').checked,
         combine: chosen.size ? [testId, ...chosen].map(id => ({ testId: id, share: shares[id] })) : null,
         missingAsZero: !!(overlay.querySelector('#cbt-send-zero') && overlay.querySelector('#cbt-send-zero').checked),
-        onlyPupilId: onlyPupilId || ''
+        onlyPupilId: onlyPupilId || '',
+        scale: !!(overlay.querySelector('#cbt-send-scale') && overlay.querySelector('#cbt-send-scale').value === 'scale')
     });
     let current = null, busy = false, token = 0;
 
@@ -2431,6 +2446,8 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         const box = overlay.querySelector('#cbt-shares');
         if (!box) return;
         const zero = overlay.querySelector('#cbt-zero-row');
+        const scaleRow = overlay.querySelector('#cbt-scale-row');
+        if (scaleRow) scaleRow.style.display = chosen.size ? 'none' : '';
         if (!chosen.size) { box.innerHTML = ''; if (zero) zero.style.display = 'none'; return; }
         const max = CBT_COMPONENTS.find(c => c.key === $('#cbt-send-field').value).max;
         const idList = [testId, ...chosen];
@@ -2491,7 +2508,7 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         okBtn.disabled = !toSend.length; okBtn.style.opacity = toSend.length ? '1' : '.5';
     }
 
-    ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite']
+    ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite', '#cbt-send-scale']
         .forEach(id => $(id).addEventListener('change', refresh));
     $('#cbt-send-field').addEventListener('change', async () => {
         if (chosen.size) { try { await resetShares(); } catch (e) { window.showToast?.(e.message, 'error', 6000); } }
