@@ -869,11 +869,12 @@
     switchMode('login');
   }
 
-  // The school server looks the admission number up, so the pupil list never has to be
-  // readable by people who are not signed in.
-  async function getEmailByAdmissionNumber(admissionNo) {
-    const res = await window.FahmidAPI.post('/auth/resolve-login', { identifier: admissionNo }, { anonymous: true });
-    return res.found ? res.email : null;
+  // Admission number sign-in: the school server checks the number and password together
+  // and returns a one-time sign-in token. The pupil's email is never looked up here.
+  async function signInWithAdmissionNumber(admissionNo, password) {
+    const res = await window.FahmidAPI.post('/auth/admission-login',
+      { identifier: admissionNo, password: password }, { anonymous: true });
+    return window.auth.signInWithCustomToken(res.token);
   }
 
   // ── CHECK IF EMAIL EXISTS ACROSS ALL USER COLLECTIONS ──
@@ -889,19 +890,10 @@
       throw unavailable;
     }
 
-    let email = identifier.trim();
-    const isAdmissionNo = !email.includes('@');
-
-    if (isAdmissionNo) {
-      const found = await getEmailByAdmissionNumber(email);
-      if (!found) {
-        notify('No account found with this admission number.', 'danger');
-        throw new Error('Invalid admission number');
-      }
-      email = found;
-    }
-
-    const result = await window.auth.signInWithEmailAndPassword(email, password);
+    const id = identifier.trim();
+    const result = id.includes('@')
+      ? await window.auth.signInWithEmailAndPassword(id, password)
+      : await signInWithAdmissionNumber(id, password);
 
     // Record login timestamp for the login-timeframe auto-login window.
     // Set this as soon as sign-in resolves, so any session-timeframe
@@ -1052,9 +1044,10 @@
         if (err.code === 'auth/network-request-failed' || err.code === 'unavailable') msg = 'Network error. Please check your internet connection and try again.';
         if (err.code === 'app/service-unavailable') msg = 'The sign-in service could not load. Please refresh the page (press Ctrl + F5). If it keeps happening, tell your teacher.';
 
-        if (err.message !== 'Invalid admission number') {
-          notify(msg, 'danger');
-        }
+        // Messages from the school server are already written for pupils and parents.
+        if (typeof err.status === 'number') msg = err.message;
+
+        notify(msg, 'danger');
       } finally {
         btn.disabled = false;
         btn.classList.remove('loading');

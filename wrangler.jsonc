@@ -16,11 +16,22 @@
 
   "observability": { "enabled": true },
 
+  // Cloudflare's own speed limit for the public result checker:
+  // at most 30 requests per minute from one internet address.
+  "ratelimits": [
+    { "name": "RESULT_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+  ],
+
   // Plain (non-secret) settings. Because they live here, do NOT also type them in the
   // dashboard (the dashboard copy would be replaced on the next deploy).
   // Add the Vercel address to ALLOWED_ORIGINS if you also open the site from it.
   "vars": {
     "FIREBASE_PROJECT_ID": "fahmid-school",
-    "ALLOWED_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng"
+    "ALLOWED_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng",
+
+    // Used by the public result checker. The web API key is the same public one
+    // already in firebase-init.js (it is not a secret).
+    "SITE_URL": "https://fahmidschool.com.ng",
+    "FIREBASE_WEB_API_KEY": "AIzaSyD0A1zJ9bGCwk_UioAbgsNWrV2M9C51aDo"
   }
 }
