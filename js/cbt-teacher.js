@@ -576,6 +576,8 @@ async function showCbtCreateForm(testId = null) {
             </div>
         </div>
 
+        ${testId ? '' : '<div id="cbt-reuse-box" class="form-section" style="margin-bottom:20px;display:none;"></div>'}
+
         <!-- Passages / reading materials -->
         <div class="form-section">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:10px;flex-wrap:wrap;">
@@ -593,6 +595,9 @@ async function showCbtCreateForm(testId = null) {
         <div class="form-section">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
                 <h3 style="margin:0;">Questions</h3>
+                <button type="button" class="btn btn-secondary" onclick="cbtClearAllQuestions()" id="cbt-clear-q-btn" style="padding:8px 14px;font-size:12.5px;color:#475569;margin-left:auto;margin-right:8px;display:none;">
+                    Clear all
+                </button>
                 <button class="btn tp-btn-primary" onclick="addCbtQuestion()" style="padding:8px 18px;font-size:13px;" id="cbt-add-q-btn">
                     <i data-lucide="plus" style="width:14px;height:14px;"></i>
                     Add Question
@@ -632,6 +637,13 @@ async function showCbtCreateForm(testId = null) {
         populateCbtSubjectsForClass(this.value, '');
     });
 
+    // Reuse box: follows the class, subject and term chosen above (new tests only)
+    _cbtReused.clear();
+    if (!testId) {
+        ['cbt-class', 'cbt-subject', 'cbt-term'].forEach(id =>
+            document.getElementById(id)?.addEventListener('change', cbtRefreshReuseBox));
+    }
+
     // Pre-load passages, then questions (from Firestore or a restored draft)
     cbtPassageCounter = 0;
     (existingData?.passages || []).forEach(pp => addCbtPassage(pp));
@@ -640,8 +652,212 @@ async function showCbtCreateForm(testId = null) {
         existingQs.forEach(q => addCbtQuestion(q));
     }
 
+    cbtUpdateClearButton();
+    ['cbt-questions-container', 'cbt-passages-container'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) new MutationObserver(cbtUpdateClearButton).observe(el, { childList: true });
+    });
+    if (!testId) cbtRefreshReuseBox();
+
     // Start watching the form for changes so we can autosave to localStorage
     cbtAttachAutosaveListeners();
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  REUSE QUESTIONS FROM AN EARLIER SESSION (same class, subject and term)
+// ═══════════════════════════════════════════════════════════════════════════
+let _cbtReuseToken = 0;
+const _cbtReused = new Set();          // earlier tests already copied into the form that is open now
+const _cbtReuseCache = new Map();      // testId -> test details shown in the box
+
+const cbtSessionYear = s => { const m = String(s || '').match(/\d{4}/); return m ? Number(m[0]) : 0; };
+
+// Tests from EARLIER sessions for this class, subject and term, newest session first.
+// This includes tests set by a previous teacher of the class. Another teacher's unpublished drafts are left out.
+async function cbtFindReusableTests({ classId, className, subject, term }) {
+    const settings = await window.getCurrentSettings();
+    const current = settings.session || '';
+    const curYear = cbtSessionYear(current) || Number(settings.currentSession?.startYear) || 0;
+    // Two simple lookups (by class, and by class name in case the class was recreated), joined together
+    const queries = [db.collection('cbt_tests').where('classId', '==', classId).where('term', '==', term).get()];
+    if (className) queries.push(db.collection('cbt_tests').where('className', '==', className).where('term', '==', term).get());
+    const settled = await Promise.allSettled(queries);
+    if (settled.every(r => r.status === 'rejected')) throw settled[0].reason;
+    const seenIds = new Set();
+    const docs = [];
+    settled.forEach(r => { if (r.status === 'fulfilled') r.value.docs.forEach(d => { if (!seenIds.has(d.id)) { seenIds.add(d.id); docs.push(d); } }); });
+
+    const me = window.currentUser.uid;
+    const lc = v => String(v || '').trim().toLowerCase();
+    const list = [];
+    docs.forEach(d => {
+        const t = { id: d.id, ...d.data() };
+        t._mine = t.teacherId === me;
+        if (!t._mine && !t.published) return;                                   // someone else's unfinished draft
+        if (t.id === cbtEditingTestId) return;
+        if (t.term !== term) return;
+        if (lc(t.subject) !== lc(subject)) return;
+        if (!(t.classId === classId || (className && lc(t.className) === lc(className)))) return;
+        if (t.session && current && t.session === current) return;               // this session is not "earlier"
+        const y = cbtSessionYear(t.session);
+        if (curYear && y && y >= curYear) return;                               // never a later session
+        t._year = y;
+        list.push(t);
+    });
+    list.sort((a, b) => (b._year - a._year) || ((b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
+
+    // Names of the other teachers, so the teacher can see whose test it was
+    const names = {};
+    await Promise.all([...new Set(list.filter(t => !t._mine && t.teacherId).map(t => t.teacherId))].map(async id => {
+        try { const d = await db.collection('teachers').doc(id).get(); names[id] = (d.exists && d.data().name) || ''; }
+        catch (e) { names[id] = ''; }
+    }));
+    list.forEach(t => { t._by = t._mine ? '' : (names[t.teacherId] || 'another teacher'); });
+    return list;
+}
+
+async function cbtRefreshReuseBox() {
+    const box = document.getElementById('cbt-reuse-box');
+    if (!box) return;
+    const my = ++_cbtReuseToken;
+    const classEl = document.getElementById('cbt-class');
+    const classId = classEl?.value || '';
+    const className = classEl?.options[classEl.selectedIndex]?.dataset.name || '';
+    const subject = document.getElementById('cbt-subject')?.value || '';
+    const term = document.getElementById('cbt-term')?.value || '';
+    if (!classId || !subject || !term) { box.style.display = 'none'; box.innerHTML = ''; return; }
+
+    box.style.display = 'block';
+    box.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Looking for earlier ' + escHtml(term) + ' tests…</div>';
+    let list;
+    try { list = await cbtFindReusableTests({ classId, className, subject, term }); }
+    catch (e) {
+        if (my !== _cbtReuseToken) return;
+        box.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Could not look for earlier tests right now. You can still add questions by hand.</div>';
+        return;
+    }
+    if (my !== _cbtReuseToken) return;
+
+    const head = `<h3 style="margin:0 0 4px;">Reuse questions from an earlier session</h3>`;
+    if (!list.length) {
+        box.innerHTML = head + `<p style="font-size:12.5px;color:#64748b;margin:0;">No earlier-session ${escHtml(term)} test found for ${escHtml(className || 'this class')}, ${escHtml(subject)}.</p>`;
+        return;
+    }
+    list.forEach(t => _cbtReuseCache.set(t.id, t));
+
+    const groups = [];
+    list.forEach(t => {
+        const key = t.session || 'Session not recorded';
+        let g = groups.find(x => x.key === key);
+        if (!g) { g = { key, items: [] }; groups.push(g); }
+        g.items.push(t);
+    });
+    const row = t => {
+        const used = _cbtReused.has(t.id);
+        return `<div style="display:flex;align-items:center;gap:10px;justify-content:space-between;padding:9px 0;border-top:1px solid #f1f5f9;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(t.title || 'Untitled test')}</div>
+              <div style="font-size:12px;color:#64748b;">${escHtml(t.type || 'Test')}${t.totalMarks ? ' · ' + escHtml(String(t.totalMarks)) + ' marks' : ''}${t.published ? '' : ' · Draft'}${t._by ? ' · set by ' + escHtml(t._by) : ' · yours'}</div>
+            </div>
+            <button type="button" class="btn btn-secondary cbt-reuse-btn" data-id="${escHtml(t.id)}" ${used ? 'disabled' : ''}
+              style="padding:7px 14px;font-size:12.5px;">${used ? 'Added' : 'Use these questions'}</button>
+          </div>`;
+    };
+    const first = groups[0];
+    box.innerHTML = head + `
+        <p style="font-size:12.5px;color:#64748b;margin:0 0 6px;line-height:1.5;">These are ${escHtml(term)} tests for ${escHtml(className || 'this class')}, ${escHtml(subject)}, from earlier sessions, including any set by a previous teacher of the class. Questions are copied into this new test, so editing them here never changes the earlier test.</p>
+        <div style="font-size:12px;font-weight:800;color:#1a56db;margin:8px 0 0;">${escHtml(first.key)}</div>
+        ${first.items.map(row).join('')}
+        ${groups.slice(1).map(g => `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#475569;">${escHtml(g.key)} (${g.items.length})</summary>${g.items.map(row).join('')}</details>`).join('')}`;
+    box.querySelectorAll('.cbt-reuse-btn').forEach(btn => btn.addEventListener('click', () => cbtImportQuestionsFrom(btn.dataset.id)));
+}
+
+function cbtUpdateClearButton() {
+    const btn = document.getElementById('cbt-clear-q-btn');
+    if (btn) btn.style.display = (!cbtEditingTestId && (document.querySelectorAll('.cbt-question-builder').length || document.querySelectorAll('.cbt-passage-builder').length)) ? 'inline-flex' : 'none';
+}
+
+async function cbtClearAllQuestions() {
+    const n = document.querySelectorAll('.cbt-question-builder').length;
+    const ok = await cbtShowConfirmDialog({
+        icon: 'trash-2', title: 'Clear all questions?',
+        message: `This removes all ${n} question${n === 1 ? '' : 's'} and every passage from this form. The test details above stay as they are.`,
+        confirmLabel: 'Clear all', confirmColor: '#dc2626'
+    });
+    if (!ok) return;
+    document.querySelectorAll('.cbt-question-builder, .cbt-passage-builder').forEach(el => el.remove());
+    const noMsg = document.getElementById('cbt-no-q-msg');
+    if (noMsg) noMsg.style.display = 'block';
+    _cbtReused.clear();
+    cbtUpdateClearButton();
+    cbtScheduleAutosave();
+    cbtRefreshReuseBox();
+}
+
+async function cbtImportQuestionsFrom(testId) {
+    const listed = _cbtReuseCache.get(testId);
+    if (!listed || _cbtReused.has(testId)) return;
+    let test = listed;
+    _cbtReused.add(testId);                              // blocks a double tap while we work
+    const btn = document.querySelector(`.cbt-reuse-btn[data-id="${testId}"]`);
+    if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
+    const undo = () => { _cbtReused.delete(testId); cbtRefreshReuseBox(); };
+
+    let docs;
+    try {
+        // Read the earlier test again right now, so passages and details are never out of date
+        const fresh = await db.collection('cbt_tests').doc(testId).get();
+        if (!fresh.exists) {
+            window.showToast?.('That earlier test no longer exists.', 'info', 5000);
+            _cbtReuseCache.delete(testId); undo(); return;
+        }
+        test = { ...listed, ...fresh.data() };
+        const qSnap = await db.collection('cbt_questions').where('testId', '==', testId).orderBy('order', 'asc').get();
+        docs = qSnap.docs.map(d => d.data());
+    } catch (e) {
+        window.showToast?.('Could not read the questions of that test. Please try again.', 'error', 6000);
+        undo(); return;
+    }
+    if (!docs.length) {
+        window.showToast?.('That test has no questions to reuse.', 'info', 5000);
+        undo(); return;
+    }
+
+    const have = document.querySelectorAll('.cbt-question-builder').length;
+    if (have) {
+        const ok = await cbtShowConfirmDialog({
+            icon: 'copy', title: 'Add to the questions already here?',
+            message: `This form already has ${have} question${have === 1 ? '' : 's'}. The ${docs.length} question${docs.length === 1 ? '' : 's'} from "${test.title || 'that test'}" will be added after them.`,
+            confirmLabel: 'Add them'
+        });
+        if (!ok) { undo(); return; }
+    }
+    if (!document.getElementById('cbt-questions-container')) { return; }     // form was closed meanwhile
+
+    // Passages get fresh numbers so they can never clash with ones already on the form
+    const idMap = {};
+    (test.passages || []).forEach(pp => {
+        cbtPassageCounter++;
+        const nid = 'p' + cbtPassageCounter;
+        idMap[pp.id] = nid;
+        addCbtPassage({ ...pp, id: nid });
+    });
+    // Copies: no id, so saving creates brand new questions and never touches the earlier test
+    docs.forEach(q => addCbtQuestion({ ...q, id: '', existingId: null, passageId: q.passageId ? (idMap[q.passageId] || '') : '' }));
+    cbtRefreshPassageSelects();
+
+    // Fill in blank details from the earlier test, never overwrite what the teacher already typed
+    const setIfEmpty = (id, val, isEmpty) => { const el = document.getElementById(id); if (el && val && isEmpty(el.value)) el.value = val; };
+    setIfEmpty('cbt-title', test.title, v => !v.trim());
+    setIfEmpty('cbt-instructions', test.instructions, v => !v.trim());
+    setIfEmpty('cbt-timer', test.timerMinutes, v => !Number(v));
+
+    cbtRenumberQuestions();
+    cbtUpdateClearButton();
+    cbtScheduleAutosave();
+    cbtRefreshReuseBox();
+    window.showToast?.(`${docs.length} question${docs.length === 1 ? '' : 's'} copied from "${test.title || 'the earlier test'}" (${test.session || 'earlier session'}). Check them, then save.`, 'success', 7000);
 }
 
 // ── Add question block ─────────────────────────────────────────────────────
