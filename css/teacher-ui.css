@@ -2705,3 +2705,7 @@
     min-width: 420px;
   }
 }
+
+/* ── No coloured side stripes on cards or pop-up messages ───── */
+.stat-card::before { display: none; }
+.toast { border: 1px solid rgba(15, 23, 42, 0.1) !important; }

@@ -729,7 +729,6 @@
   padding: 10px 16px;
   background: var(--pp-gray-1);
   border-radius: var(--pp-r-md);
-  border-left: 4px solid var(--pp-blue);
 }
 
 /* ── Results table — mobile card-row transform ───────────── */
@@ -1406,3 +1405,7 @@
     white-space: normal;
   }
 }
+
+/* ── No coloured side stripes on cards or pop-up messages ───── */
+.stat-card::before { display: none; }
+.toast { border: 1px solid rgba(15, 23, 42, 0.1) !important; }

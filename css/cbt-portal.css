@@ -549,18 +549,6 @@
   box-shadow: 0 4px 16px rgba(0,0,0,0.08);
   border-color: #c7d2fe;
 }
-.cbt-test-card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0;
-  width: 4px;
-  height: 100%;
-  background: #1a56db;
-  border-radius: 4px 0 0 4px;
-}
-.cbt-test-card--completed::before { background: #16a34a; }
-.cbt-test-card--upcoming::before { background: #f59e0b; }
-.cbt-test-card--expired::before  { background: #94a3b8; }
 .cbt-test-card__title {
   font-family: 'Plus Jakarta Sans', sans-serif;
   font-size: 15px;
@@ -671,21 +659,12 @@
   transition: box-shadow 0.2s;
   position: relative;
 }
-.cbt-mgr-card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0;
-  width: 4px;
-  height: 100%;
-  background: #1a56db;
-  border-radius: 4px 0 0 4px;
-}
 .cbt-mgr-card:hover {
   box-shadow: 0 4px 16px rgba(0,0,0,0.08);
 }
 
 .cbt-mgr-card__top {
-  padding: 16px 16px 12px 20px;
+  padding: 16px 16px 12px;
 }
 
 .cbt-mgr-card__title-row {
@@ -746,7 +725,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 16px 14px 20px;
+  padding: 10px 16px 14px;
   border-top: 1px solid #f1f5f9;
   background: #fafbff;
 }
@@ -939,7 +918,7 @@
 
 /* ═══ Passages & theory (teacher builder) ═════════════════════════════════ */
 .cbt-passage-builder {
-  position: relative; background: #f8fafc; border: 1px solid #dbeafe; border-left: 4px solid #1a56db;
+  position: relative; background: #f8fafc; border: 1px solid #dbeafe;
   border-radius: 14px; padding: 18px 16px 16px; margin-bottom: 14px;
 }
 .cbt-builder-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -962,4 +941,37 @@
   .cbt-gap-text { line-height: 2.7; }
   .cbt-gap-text input.cbt-gap-input { font-size: 16px; } /* avoids iOS zoom-on-focus */
   .cbt-theory-input { font-size: 16px; }
+}
+
+/* ═══ Teacher test list: current term, then folded terms and sessions ═════ */
+.cbt-current__head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.cbt-current__title { margin: 0; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 15px; font-weight: 800; color: #0f172a; }
+.cbt-current__tag { padding: 2px 9px; border-radius: 9999px; background: #dcfce7; color: #14532d; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.cbt-current__sub { margin: 2px 0 12px; font-size: 12.5px; color: #64748b; line-height: 1.5; }
+.cbt-section-label { margin: 24px 0 8px; padding-top: 18px; border-top: 1px solid #e2e8f0; font-size: 13px; font-weight: 700; color: #475569; }
+
+.cbt-group { border: 1px solid #e2e8f0; border-radius: 12px; background: #ffffff; margin-bottom: 8px; overflow: hidden; }
+#cbt-tests-list .cbt-group__toggle {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 12px 14px;
+  background: #ffffff; border: 0; border-radius: 0; box-shadow: none; transform: none;
+  font: 700 14px/1.3 'DM Sans', sans-serif; color: #0f172a; text-align: left; cursor: pointer;
+}
+#cbt-tests-list .cbt-group__toggle:hover { background: #f8fafc; }
+#cbt-tests-list .cbt-group__toggle:focus-visible { outline: 2px solid #1a56db; outline-offset: -2px; }
+.cbt-group__chevron { width: 16px; height: 16px; flex: none; color: #64748b; transition: transform 0.15s; }
+.cbt-group__toggle[aria-expanded="true"] .cbt-group__chevron { transform: rotate(90deg); }
+.cbt-group__name { flex: 1; min-width: 0; }
+.cbt-group__count { font-size: 12px; font-weight: 500; color: #64748b; white-space: nowrap; }
+.cbt-group__body { padding: 10px; border-top: 1px solid #e2e8f0; background: #f8fafc; }
+.cbt-group__body > :last-child { margin-bottom: 0; }
+.cbt-group__note { margin: 8px 2px; font-size: 12px; color: #64748b; }
+.cbt-group__note--error { color: #b91c1c; }
+
+/* Narrow phones: give nested cards their width back */
+@media (max-width: 400px) {
+  .cbt-group__body { padding: 6px; }
+  .cbt-group--nested .cbt-group__toggle ~ .cbt-group__body { padding: 4px; }
+  .cbt-group .cbt-mgr-card__top { padding: 12px 10px 10px; }
+  .cbt-group .cbt-mgr-card__actions { padding: 10px; gap: 6px; }
+  .cbt-group .cbt-mgr-card__title { flex-basis: 150px; }
 }
