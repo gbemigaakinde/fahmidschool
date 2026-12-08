@@ -1,10 +1,10 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.4.0
+ * Cloudflare Worker (backend)  -  version 1.5.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
- *   POST /auth/resolve-login     admission number -> sign-in email (rate limited)
+ *   POST /auth/admission-login   checks admission number + password, returns a sign-in token
  *   POST /auth/email-exists      forgot-password check (rate limited)
  *   POST /cbt/questions          sends a pupil the exam questions WITHOUT the answers
  *   POST /cbt/submit             marks the exam on the server and saves the result
@@ -17,12 +17,16 @@
  *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
  *   POST /admin/delete-user      deletes a teacher or pupil, including the sign-in account (admin only)
  *
+ *   POST /results/check          public result checker (code is in worker/result-check.js)
+ *
  * Settings:
  *   In wrangler.jsonc (this repo):   FIREBASE_PROJECT_ID, ALLOWED_ORIGINS
  *   In the Cloudflare dashboard, as SECRETS (never put these in GitHub):
  *       FIREBASE_CLIENT_EMAIL   "client_email" from the service account JSON file
  *       FIREBASE_PRIVATE_KEY    "private_key" from the service account JSON file
  */
+
+import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -41,6 +45,12 @@ class HttpError extends Error {
 
 export default {
   async fetch(request, env) {
+    // The public result checker is a normal web form that answers with a web page,
+    // so it is handled before the JSON rules below.
+    if (new URL(request.url).pathname.replace(/\/+$/, '') === '/results/check') {
+      return handleResultCheck(request, env, { fsGet, fsQuery, fsCommit, runTransaction, wSet, wDelete, classTable });
+    }
+
     const origin = request.headers.get('Origin') || '';
     const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     const originOk = !origin || allowed.includes(origin);
@@ -64,7 +74,7 @@ export default {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.4.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.5.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
@@ -73,7 +83,10 @@ export default {
       if (!body || typeof body !== 'object') body = {};
 
       switch (path) {
-        case '/auth/resolve-login': return reply(200, await resolveLogin(env, request, body));
+        case '/auth/admission-login':
+          rateLimit(request, 'login', 60, 60 * 1000);
+          return reply(200, await handleAdmissionLogin(env, request, body,
+            { fsGet, fsQuery, fsCommit, runTransaction, wSet, wDelete, createCustomToken, HttpError }));
         case '/auth/email-exists':  return reply(200, await emailExists(env, request, body));
         case '/cbt/questions':      return reply(200, await cbtQuestions(env, request, body));
         case '/cbt/start':          return reply(200, await cbtStart(env, request, body));
@@ -347,13 +360,22 @@ async function runTransaction(env, fn) {
 
 /* ───────────────────────── sign-in helpers ───────────────────────── */
 
-async function resolveLogin(env, request, body) {
-  rateLimit(request, 'login', 20, 60 * 1000);
-  const id = str(body.identifier, 80);
-  if (!id) throw new HttpError(400, 'Enter your admission number.');
-  const rows = await fsQuery(env, 'pupils', [['admissionNo', id]], 1);
-  if (!rows.length || !rows[0].data.email) return { ok: true, found: false };
-  return { ok: true, found: true, email: rows[0].data.email };
+// A short-lived Firebase "custom token": signs one specific user in, and only this server can make it.
+async function createCustomToken(env, uid) {
+  const pem = String(env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+  const b64 = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, '');
+  const key = await crypto.subtle.importKey('pkcs8', b64uToBytes(b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const now = Math.floor(Date.now() / 1000);
+  const head = strToB64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = strToB64u(JSON.stringify({
+    iss: env.FIREBASE_CLIENT_EMAIL,
+    sub: env.FIREBASE_CLIENT_EMAIL,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat: now, exp: now + 300, uid
+  }));
+  const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(head + '.' + claim));
+  return head + '.' + claim + '.' + bytesToB64u(sig);
 }
 
 async function emailExists(env, request, body) {
