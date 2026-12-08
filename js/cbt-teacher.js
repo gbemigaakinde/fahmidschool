@@ -616,6 +616,34 @@ function populateCbtSubjectsForClass(classId, preselectSubject = '') {
             .join('');
 }
 
+// ── Automatic test title ───────────────────────────────────────────────────
+// e.g. "Third Term English Language Examination". Empty until a subject is chosen.
+function cbtSuggestedTitle() {
+    const value   = id => document.getElementById(id)?.value || '';
+    const subject = value('cbt-subject');
+    if (!subject) return '';
+    const kinds = { Exam: 'Examination', Practice: 'Practice Test' };
+    const type  = value('cbt-type');
+    return [value('cbt-term'), subject, kinds[type] || type].filter(Boolean).join(' ');
+}
+
+// Keeps the title in step with the dropdowns until the teacher types their own.
+// Clearing the box hands control back to the automatic title.
+function cbtSetupAutoTitle() {
+    const input = document.getElementById('cbt-title');
+    if (!input) return;
+
+    // A saved title that differs from the suggestion was typed by the teacher: leave it alone
+    let isAuto = !input.value.trim() || input.value === cbtSuggestedTitle();
+    const refresh = () => { if (isAuto) input.value = cbtSuggestedTitle(); };
+
+    input.addEventListener('input', () => { isAuto = !input.value.trim(); });
+    // Registered after the class listener, so the subject list is already up to date here
+    ['cbt-class', 'cbt-subject', 'cbt-type', 'cbt-term'].forEach(id =>
+        document.getElementById(id)?.addEventListener('change', refresh));
+    refresh();
+}
+
 // ── Show Create/Edit Form ──────────────────────────────────────────────────
 async function showCbtCreateForm(testId = null) {
     cbtEditingTestId = testId;
@@ -675,14 +703,10 @@ async function showCbtCreateForm(testId = null) {
             <h3 style="margin-top:0;">Test Details</h3>
             <div class="form-row form-row-2">
                 <div class="form-group">
-                    <label for="cbt-title">Test / Exam Title <span class="required">*</span></label>
-                    <input type="text" id="cbt-title" placeholder="e.g. First Term Mathematics Test" value="${escHtml(existingData?.title || '')}">
-                </div>
-                <div class="form-group">
                     <label for="cbt-class">Class <span class="required">*</span></label>
                     <select id="cbt-class">
                         <option value="">— Select Class —</option>
-                        ${classes.map(c => `<option value="${c.id}" data-name="${escHtml(c.name)}" ${existingData?.classId === c.id ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
+                        ${classes.map(c => `<option value="${c.id}" data-name="${escHtml(c.name)}" ${existingData?.classId === c.id || classes.length === 1 ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
                     </select>
                 </div>
                 <div class="form-group">
@@ -692,7 +716,7 @@ async function showCbtCreateForm(testId = null) {
                     </select>
                 </div>
             </div>
-            <div class="form-row form-row-3">
+            <div class="form-row form-row-2">
                 <div class="form-group">
                     <label for="cbt-type">Type</label>
                     <select id="cbt-type">
@@ -709,6 +733,12 @@ async function showCbtCreateForm(testId = null) {
                         <option value="Second Term" ${(existingData?.term || settings.term) === 'Second Term' ? 'selected' : ''}>Second Term</option>
                         <option value="Third Term" ${(existingData?.term || settings.term) === 'Third Term' ? 'selected' : ''}>Third Term</option>
                     </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="cbt-title">Test / Exam Title <span class="required">*</span></label>
+                    <input type="text" id="cbt-title" placeholder="Fills in when you choose a subject" value="${escHtml(existingData?.title || '')}">
                 </div>
             </div>
             <div class="form-row form-row-3">
@@ -791,6 +821,8 @@ async function showCbtCreateForm(testId = null) {
     cbtClassSelectEl?.addEventListener('change', function () {
         populateCbtSubjectsForClass(this.value, '');
     });
+
+    cbtSetupAutoTitle();
 
     // Reuse box: follows the class, subject and term chosen above (new tests only)
     _cbtReused.clear();
