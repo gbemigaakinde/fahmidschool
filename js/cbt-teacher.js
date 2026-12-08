@@ -2066,6 +2066,25 @@ function cbtRenderProctoringTimeline(events) {
     `;
 }
 
+// Rebuilds the question and option order this pupil saw (see js/cbt-order.js).
+// `index` stays the position in the saved review, which is what mark saving uses.
+function cbtPupilOrder(reviewData, resultMeta) {
+    const list = reviewData.map((item, index) => ({ ...item, index }));
+    if (!resultMeta || list.some(it => !it.qid)) return { list, asSeen: false };
+
+    const tail = resultMeta.resitNo > 0 ? '_r' + resultMeta.resitNo : '';
+    const base = resultMeta.pupilId + '_' + resultMeta.testId;
+
+    const shown = groupedSeededShuffle(list.map(it => ({ ...it, id: it.qid })), base + '_qorder' + tail)
+        .map(item => {
+            if (item.type === 'theory') return item;
+            const q = shuffleQuestionOptions(item, base + '_' + item.qid + tail);
+            const shownLetter = original => Object.keys(q._map).find(l => q._map[l] === original) || null;
+            return { ...q, pupilAnswer: shownLetter(item.pupilAnswer), correctAnswer: shownLetter(item.correctAnswer) };
+        });
+    return { list: shown, asSeen: true };
+}
+
 // ── View a pupil's full attempt ──────────────────────────────────────────
 // Opens a modal showing every question from that submission — the pupil's
 // answer vs. the correct one, in the order they appeared on the pupil's
@@ -2197,7 +2216,16 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                 const keys    = ['optionA','optionB','optionC','optionD'];
                 const hasTheory = reviewData.some(it => it.type === 'theory');
 
-                bodyEl.innerHTML = reviewData.map((item, i) => {
+                const { list, asSeen } = cbtPupilOrder(reviewData, resultMeta);
+                const flaggedNos = list.map((it, i) => it.flagged ? i + 1 : 0).filter(Boolean);
+                const flagNote = flaggedNos.length
+                    ? `<div style="font-size:12.5px;font-weight:700;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">Flagged by pupil: Question${flaggedNos.length > 1 ? 's' : ''} ${flaggedNos.join(', ')}</div>`
+                    : '';
+                const orderNote = `<p style="font-size:11.5px;color:#64748b;margin:0 0 10px;">${asSeen
+                    ? 'Question numbers and option letters match what the pupil saw.'
+                    : 'This older submission is shown in the test’s original order.'}</p>`;
+
+                bodyEl.innerHTML = orderNote + flagNote + list.map((item, i) => {
                     const isFlagged = !!item.flagged;
                     const wrapStart = `
                         <div class="${isFlagged ? 'cbt-attempt-flagged' : ''}"
@@ -2212,7 +2240,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                                 ${(it.accepted || []).length ? `<div style="font-size:11.5px;color:#16a34a;margin-top:4px;">Accepted: ${escHtml(it.accepted.join(' / '))}</div>` : ''}
                                 <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
                                     <label style="font-size:12px;font-weight:700;color:#475569;">Marks</label>
-                                    <input type="number" class="cbt-mark-input" data-qi="${i}" data-ii="${ii}" min="0" max="${it.max}" step="0.5"
+                                    <input type="number" class="cbt-mark-input" data-qi="${item.index}" data-ii="${ii}" min="0" max="${it.max}" step="0.5"
                                            value="${it.pending ? '' : it.earned}" placeholder="–"
                                            style="width:70px;padding:6px 8px;border:1.5px solid ${it.pending ? '#f59e0b' : '#cbd5e1'};border-radius:8px;font-size:13px;">
                                     <span style="font-size:12px;color:#64748b;">out of ${it.max}</span>

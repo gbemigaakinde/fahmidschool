@@ -45,71 +45,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 });
 
-function seededRandomGenerator(seedStr) {
-    let h = 1779033703 ^ seedStr.length;
-    for (let i = 0; i < seedStr.length; i++) {
-        h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
-        h = (h << 13) | (h >>> 19);
-    }
-    return function() {
-        h = Math.imul(h ^ (h >>> 16), 2246822507);
-        h = Math.imul(h ^ (h >>> 13), 3266489909);
-        h ^= h >>> 16;
-        return (h >>> 0) / 4294967296;
-    };
-}
-
-function seededShuffle(array, seedStr) {
-    const rand = seededRandomGenerator(seedStr);
-    const arr  = array.slice();
-    for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(rand() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-    }
-    return arr;
-}
-
-// Shuffles questions but keeps every passage group together and in its written order.
-// Groups and stand-alone questions are shuffled as units. With no passages this gives the
-// exact same order as a plain seeded shuffle, so attempts in progress keep their order.
-function groupedSeededShuffle(list, seedStr) {
-    const units = [];
-    const byId  = {};
-    list.forEach(q => {
-        const id = q && q.passageId;
-        if (!id) { units.push([q]); return; }
-        if (!byId[id]) { byId[id] = []; units.push(byId[id]); }
-        byId[id].push(q);
-    });
-    return seededShuffle(units, seedStr).reduce((a, u) => a.concat(u), []);
-}
-
-function shuffleQuestionOptions(q, seedStr) {
-    if (q.type === 'theory') return q;
-    const letters = ['A', 'B', 'C', 'D'];
-    const keys    = ['optionA', 'optionB', 'optionC', 'optionD'];
-
-    const pairs = keys
-        .map((key, i) => ({ letter: letters[i], text: q[key] }))
-        .filter(p => p.text !== null && p.text !== undefined && p.text !== '');
-
-    const shuffledPairs = seededShuffle(pairs, seedStr);
-
-    const newQ = { ...q };
-    letters.forEach((letter, i) => {
-        newQ['option' + letter] = shuffledPairs[i] ? shuffledPairs[i].text : null;
-    });
-
-    // Remember which original letter each shown letter came from. The server marks
-    // the exam using the original letters, so answers are translated back on submit.
-    newQ._map = {};
-    letters.forEach((letter, i) => {
-        if (shuffledPairs[i]) newQ._map[letter] = shuffledPairs[i].letter;
-    });
-
-    return newQ;
-}
-
 function hasAnswer(i) {
     const v = answers[i];
     if (v === undefined || v === null) return false;
@@ -253,6 +188,10 @@ async function startTest() {
     try {
         startInfo = await window.FahmidAPI.post('/cbt/start', { testId });
         currentAttemptRef = db.collection('cbt_attempts').doc(startInfo.attemptId);
+        if (startInfo.resumed) {
+            const existing = await currentAttemptRef.get();
+            restoreProgress(existing.data() || {});
+        }
     } catch (err) {
         attemptStarted = false;
         if (startBtn) {
@@ -271,7 +210,7 @@ async function startTest() {
     document.getElementById('ts-title').textContent = testData.title;
     document.getElementById('ts-meta').textContent  = testData.subject + ' · ' + questions.length + ' questions';
 
-    renderQuestion(0);
+    renderQuestion(currentQ);
     buildPalette();
 
     if (testData.timerMinutes && testData.timerMinutes > 0) {
@@ -293,11 +232,7 @@ async function resumeTest(attemptId, attemptData) {
     attemptStarted = true;
     currentAttemptRef = db.collection('cbt_attempts').doc(attemptId);
 
-    answers        = attemptData.answers || {};
-    flagged        = new Set((attemptData.flaggedIndexes || []).map(Number));
-    tabSwitchCount = attemptData.tabSwitchCount || 0;
-    const savedQ   = typeof attemptData.currentQ === 'number' ? attemptData.currentQ : 0;
-    currentQ       = Math.min(Math.max(savedQ, 0), questions.length - 1);
+    restoreProgress(attemptData);
 
     document.getElementById('loading-screen').style.display = 'none';
 
@@ -314,6 +249,12 @@ async function resumeTest(attemptId, attemptData) {
 
     if (expiredWhileAway) {
         window.showToast?.('Time ran out while you were away. Submitting your answers.', 'warning', 5000);
+        // Draw the test first, so there is still a Submit button if sending fails.
+        document.getElementById('test-screen').style.display = 'block';
+        document.getElementById('ts-title').textContent = testData.title;
+        renderQuestion(currentQ);
+        buildPalette();
+        updateTimerDisplay();
         await submitTest();
         return;
     }
@@ -342,13 +283,57 @@ async function resumeTest(attemptId, attemptData) {
     lucide.createIcons();
 }
 
+// A copy of unsent progress is kept on this device, in case the page closes while offline.
+let progressSeq = 0;
+const backupKey = () => 'cbt-progress-' + currentAttemptRef.id;
+
+function writeBackup() {
+    if (!currentAttemptRef || submitted) return;
+    try {
+        localStorage.setItem(backupKey(), JSON.stringify({
+            seq: ++progressSeq, at: Date.now(),
+            answers, flaggedIndexes: Array.from(flagged), currentQ, tabSwitchCount
+        }));
+    } catch (e) {}
+}
+
+function clearBackup(seq) {
+    try {
+        const saved = JSON.parse(localStorage.getItem(backupKey()));
+        if (saved && (seq === undefined || saved.seq === seq)) localStorage.removeItem(backupKey());
+    } catch (e) {}
+}
+
+// Puts saved answers and flags back. The device copy wins unless the server's is clearly newer.
+function restoreProgress(data) {
+    let src = data;
+    try {
+        const local = JSON.parse(localStorage.getItem(backupKey()));
+        const serverAt = data.lastSavedAt?.toMillis ? data.lastSavedAt.toMillis() : 0;
+        if (local && serverAt <= local.at + 60000) {
+            src = local;
+            progressSeq = local.seq || 0;
+        }
+    } catch (e) {}
+
+    answers        = src.answers || {};
+    flagged        = new Set((src.flaggedIndexes || []).map(Number)
+                        .filter(i => Number.isInteger(i) && i >= 0 && i < questions.length));
+    tabSwitchCount = Math.max(src.tabSwitchCount || 0, data.tabSwitchCount || 0);
+    const savedQ   = typeof src.currentQ === 'number' ? src.currentQ : 0;
+    currentQ       = Math.min(Math.max(savedQ, 0), questions.length - 1);
+}
+
 function scheduleProgressSave() {
+    writeBackup();
     clearTimeout(progressSaveTimer);
     progressSaveTimer = setTimeout(saveProgressNow, 800);
 }
 
 async function saveProgressNow() {
     if (!currentAttemptRef || submitted) return;
+    writeBackup();
+    const seq = progressSeq;
     try {
         await currentAttemptRef.update({
             answers,
@@ -357,6 +342,7 @@ async function saveProgressNow() {
             tabSwitchCount,
             lastSavedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
+        clearBackup(seq);
     } catch (e) {}
 }
 
@@ -379,7 +365,9 @@ function closeNavDrawer() {
 }
 
 function onNavDrawerKeydown(e) {
-    if (e.key === 'Escape') closeNavDrawer();
+    if (e.key !== 'Escape') return;
+    closeNavDrawer();
+    document.getElementById('confirm-overlay').style.display = 'none';
 }
 
 window.toggleNavDrawer = toggleNavDrawer;
@@ -417,14 +405,7 @@ function renderQuestion(index) {
     document.getElementById('q-text').textContent   = q.questionText;
     renderPassageFor(q, index);
 
-    const flagBtn = document.getElementById('flag-btn');
-    if (flagged.has(index)) {
-        flagBtn.classList.add('cbt-flag-btn--flagged');
-        flagBtn.innerHTML = '<i data-lucide="flag" style="width:13px;height:13px;"></i> Flagged';
-    } else {
-        flagBtn.classList.remove('cbt-flag-btn--flagged');
-        flagBtn.innerHTML = '<i data-lucide="flag" style="width:13px;height:13px;"></i> Flag for review';
-    }
+    updateFlagButton();
 
     const optionsEl = document.getElementById('q-options');
     optionsEl.innerHTML = '';
@@ -703,14 +684,32 @@ function gradeTheory(q, a) {
 }
 
 function selectAnswer(qIndex, letter) {
+    if (submitted) return;
     answers[qIndex] = letter;
     renderQuestion(qIndex);
 }
 
+function updateFlagButton() {
+    const btn  = document.getElementById('flag-btn');
+    const isOn = flagged.has(currentQ);
+    btn.classList.toggle('cbt-flag-btn--flagged', isOn);
+    btn.setAttribute('aria-pressed', String(isOn));
+    btn.innerHTML = '<i data-lucide="flag" style="width:13px;height:13px;" aria-hidden="true"></i> ' +
+        (isOn ? 'Flagged' : 'Flag for review');
+}
+
+// Only the flag display is updated, so a typed answer keeps its cursor and scroll position.
 function toggleFlag() {
+    if (submitted) return;
     if (flagged.has(currentQ)) flagged.delete(currentQ);
     else flagged.add(currentQ);
-    renderQuestion(currentQ);
+    updateFlagButton();
+    refreshProgress();
+    lucide.createIcons();
+
+    // Save straight away, so a flag is not lost if the page is closed or reloaded.
+    clearTimeout(progressSaveTimer);
+    saveProgressNow();
 }
 
 function nextQuestion() {
@@ -728,7 +727,6 @@ function buildPalette() {
         const btn = document.createElement('button');
         btn.className    = 'cbt-palette-btn';
         btn.textContent  = i + 1;
-        btn.setAttribute('aria-label', 'Go to question ' + (i + 1));
         btn.addEventListener('click', () => {
             renderQuestion(i);
             closeNavDrawer();
@@ -743,8 +741,13 @@ function updatePalette() {
     btns.forEach((btn, i) => {
         btn.classList.remove('cbt-palette-btn--answered', 'cbt-palette-btn--flagged', 'cbt-palette-btn--current');
         if (i === currentQ)         btn.classList.add('cbt-palette-btn--current');
-        else if (flagged.has(i))    btn.classList.add('cbt-palette-btn--flagged');
         else if (hasAnswer(i))      btn.classList.add('cbt-palette-btn--answered');
+
+        // The flag is a corner marker on top of the current / answered colour.
+        const isFlagged = flagged.has(i);
+        btn.classList.toggle('cbt-palette-btn--flagged', isFlagged);
+        btn.setAttribute('aria-label', 'Go to question ' + (i + 1) +
+            (hasAnswer(i) ? ', answered' : ', not answered') + (isFlagged ? ', flagged' : ''));
     });
 }
 
@@ -803,13 +806,45 @@ async function recordTabSwitch(type) {
 }
 
 function confirmSubmit() {
-    const unanswered = questions.length - Object.keys(answers).length;
+    const unanswered = questions.length - answeredCount();
     let desc = 'Are you sure you want to submit your answers?';
     if (unanswered > 0) {
         desc = `You have ${unanswered} unanswered question${unanswered > 1 ? 's' : ''}. Are you sure you want to submit?`;
     }
     document.getElementById('confirm-desc').textContent = desc;
+    renderConfirmFlags();
+    closeNavDrawer();
     document.getElementById('confirm-overlay').style.display = 'flex';
+}
+
+// Reminds the pupil about flagged questions before submitting, with one tap to go back to each.
+function renderConfirmFlags() {
+    const box  = document.getElementById('confirm-flags');
+    const list = document.getElementById('confirm-flags-list');
+    if (!box || !list) return;
+
+    const items = Array.from(flagged).filter(i => questions[i]).sort((a, b) => a - b);
+    box.hidden = items.length === 0;
+    list.innerHTML = '';
+    if (!items.length) return;
+
+    document.getElementById('confirm-flags-text').textContent =
+        'You flagged ' + items.length + ' question' + (items.length > 1 ? 's' : '') +
+        ' for review. Tap a number to go back to it.';
+
+    items.forEach(i => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cbt-confirm-flags__btn';
+        btn.textContent = i + 1;
+        btn.setAttribute('aria-label', 'Review flagged question ' + (i + 1));
+        btn.addEventListener('click', () => {
+            document.getElementById('confirm-overlay').style.display = 'none';
+            renderQuestion(i);
+            document.getElementById('q-number').scrollIntoView({ block: 'center' });
+        });
+        list.appendChild(btn);
+    });
 }
 
 function autoSubmit() {
@@ -889,6 +924,8 @@ async function submitTest() {
             'Your answers are safe. Press Submit again.', 'danger', 9000);
         return;
     }
+
+    clearBackup();
 
     // Build the review the way the pupil saw the questions (shuffled option order).
     const byId = {};
