@@ -1796,6 +1796,57 @@ window.checkResultLockStatus = checkResultLockStatus;
 window.submitResultsForApproval = submitResultsForApproval;
 
 /**
+ * Bridge used by the CBT page ("Send scores to Results").
+ *
+ * The Results page keeps a working copy of every score (including scores typed but not saved yet,
+ * which are also backed up on this device). If the CBT page wrote to the database and ignored that
+ * working copy, a stale typed value could later overwrite the score that was just sent.
+ * These two helpers let the CBT page read that working copy and keep it in step.
+ */
+window.cbtResultsBridge = {
+  // Scores the Results page would show right now for this class, term and subject.
+  // Returns { pupilId: { assignment, midterm, project, exam } }. Empty when nothing is loaded or backed up.
+  getWorkingScores(classId, term, subject) {
+    const key = getResultsStorageKey(classId, term, subject);
+    if (key === currentResultsStorageKey && resultsEditBuffer) {
+      return JSON.parse(JSON.stringify(resultsEditBuffer));
+    }
+    return loadResultsBufferFromStorage(key) || {};
+  },
+
+  // Puts one score component (assignment, midterm, project or exam) for several pupils into the working copy.
+  // "values" is { pupilId: number }. "full" is { pupilId: { assignment, midterm, project, exam } }
+  // and is only used to create an entry for a pupil that has none yet.
+  applyScores(classId, term, subject, field, values, full) {
+    const blank = () => ({ assignment: 0, midterm: 0, project: 0, exam: 0 });
+    const key = getResultsStorageKey(classId, term, subject);
+
+    // 1. The copy in memory, if that exact class, term and subject is the one the Results page holds
+    if (key === currentResultsStorageKey && resultsEditBuffer) {
+      Object.keys(values).forEach(pid => {
+        if (!resultsEditBuffer[pid]) resultsEditBuffer[pid] = Object.assign(blank(), (full && full[pid]) || {});
+        resultsEditBuffer[pid][field] = values[pid];
+      });
+    }
+
+    // 2. The backup on this device, but only if one already exists (never create a new one here)
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const stored = JSON.parse(raw) || {};
+        Object.keys(values).forEach(pid => {
+          if (!stored[pid]) stored[pid] = Object.assign(blank(), (full && full[pid]) || {});
+          stored[pid][field] = values[pid];
+        });
+        localStorage.setItem(key, JSON.stringify(stored));
+      }
+    } catch (e) {
+      console.warn('Could not update the results backup on this device:', e);
+    }
+  }
+};
+
+/**
  * ✅ FIXED: Save results with click guard to prevent double execution
  */
 

@@ -1,7 +1,7 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * CBT Engine — Pupil Test-Taking Logic
- * @version 1.4.0 
+ * @version 1.5.0 (supports teacher-approved retakes)
  */
 
 'use strict';
@@ -20,6 +20,7 @@ let attemptStarted    = false;
 let submitted         = false;
 let currentAttemptRef = null;
 let progressSaveTimer = null;
+let resitCount        = 0;      // how many times the teacher has reset this test for this pupil
 
 document.addEventListener('DOMContentLoaded', async () => {
     const params = new URLSearchParams(window.location.search);
@@ -138,10 +139,8 @@ async function loadTestData() {
                 return;
             }
         }
-        if (testData.expiryDate) {
-            const close = testData.expiryDate.toDate();
-            if (now > close) { showError('This test has expired and is no longer available.'); return; }
-        }
+        // The closing time is checked after the server replies, because a teacher can allow a retake after it.
+        const closed = !!(testData.expiryDate && now > testData.expiryDate.toDate());
 
         // Questions now come from the school server WITHOUT the answers.
         let qRes;
@@ -153,13 +152,18 @@ async function loadTestData() {
         }
 
         questions = qRes.questions || [];
+        resitCount = Number(qRes.resitCount) || 0;
 
+        if (closed && !qRes.resitGranted) { showError('This test has expired and is no longer available.'); return; }
         if (questions.length === 0) { showError('This test has no questions yet.'); return; }
 
-        questions = groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder');
+        // A retake gets a fresh question order, so the pupil cannot just replay the same order from memory.
+        // (Number 0 adds nothing, so a first attempt keeps exactly the order it always had.)
+        const seedTail = resitCount > 0 ? '_r' + resitCount : '';
+        questions = groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder' + seedTail);
 
         questions = questions.map(q =>
-            shuffleQuestionOptions(q, currentUser.uid + '_' + testId + '_' + q.id)
+            shuffleQuestionOptions(q, currentUser.uid + '_' + testId + '_' + q.id + seedTail)
         );
 
         const completedSnap = await db.collection('cbt_attempts')
@@ -169,7 +173,9 @@ async function loadTestData() {
             .limit(1)
             .get();
 
-        if (qRes.alreadySubmitted || !completedSnap.empty) {
+        // A pupil whose teacher allowed a retake is not "finished", even though an old result exists.
+        const finished = !qRes.resitGranted && (qRes.alreadySubmitted || !completedSnap.empty);
+        if (finished) {
             populateStartScreen(true);
             document.getElementById('loading-screen').style.display = 'none';
             document.getElementById('start-screen').style.display = 'flex';
@@ -190,7 +196,7 @@ async function loadTestData() {
             return;
         }
 
-        populateStartScreen(false);
+        populateStartScreen(false, !!qRes.resitGranted);
         document.getElementById('loading-screen').style.display = 'none';
         document.getElementById('start-screen').style.display = 'flex';
         lucide.createIcons();
@@ -200,13 +206,22 @@ async function loadTestData() {
     }
 }
 
-function populateStartScreen(alreadyDone) {
+function populateStartScreen(alreadyDone, resitGranted) {
     document.getElementById('sc-title').textContent   = testData.title;
     document.getElementById('sc-subject').textContent = testData.subject + ' — ' + testData.type;
     document.getElementById('sc-qcount').textContent  = questions.length;
     document.getElementById('sc-time').textContent    = testData.timerMinutes ? testData.timerMinutes + ' min' : 'No limit';
     document.getElementById('sc-class').textContent   = testData.className || '—';
     document.getElementById('sc-term').textContent    = testData.term || '—';
+
+    if (resitGranted && !document.getElementById('sc-resit-note')) {
+        const note = document.createElement('p');
+        note.id = 'sc-resit-note';
+        note.style.cssText = 'margin:0 0 14px;padding:10px 14px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:13px;font-weight:600;line-height:1.5;';
+        note.textContent = 'Your teacher has allowed you to take this test again. Your new score will replace the old one. The timer starts when you press Begin Test.';
+        const btn = document.querySelector('.start-btn');
+        btn.parentNode.insertBefore(note, btn);
+    }
 
     if (alreadyDone) {
         document.querySelector('.start-btn').disabled = true;
@@ -851,7 +866,7 @@ async function submitTest() {
     for (let attempt = 0; attempt < 4 && !res; attempt++) {
         try {
             res = await FahmidAPI.post('/cbt/submit', {
-                testId, answers: payloadAnswers, flaggedIds, tabSwitchCount
+                testId, answers: payloadAnswers, flaggedIds, tabSwitchCount, resitCount
             });
         } catch (e) {
             lastErr = e;
@@ -865,8 +880,8 @@ async function submitTest() {
 
     if (!res) {
         if (lastErr && lastErr.status === 409) {
-            window.showToast?.('This test was already submitted. Taking you back to the portal.', 'warning', 6000);
-            setTimeout(() => { window.location.href = 'pupil.html'; }, 2500);
+            window.showToast?.((lastErr.message || 'This test was already submitted.') + ' Taking you back to the portal.', 'warning', 8000);
+            setTimeout(() => { window.location.href = 'pupil.html'; }, 4000);
             return;
         }
         submitted = false;

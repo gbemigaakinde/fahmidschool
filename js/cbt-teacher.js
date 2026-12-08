@@ -1,7 +1,7 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * CBT Teacher Module — Create and manage tests
- * @version 1.6.0 — Attempt review now includes the tab-switch proctoring timeline
+ * @version 1.7.0 - Teachers can allow a retake, and send CBT scores into the Results draft
  */
 
 'use strict';
@@ -59,6 +59,13 @@ let _cbtResultsCache = {
     results: [],   // [{ id, ...resultData, pupilName }]
     sortBy: 'latest'
 };
+
+// Retakes: what the school server says about the test on screen.
+const _cbtResitMap = new Map();     // pupilId -> permission record from the server
+let _cbtUnfinished = [];            // attempts that were started but never handed in
+let _cbtResitError = '';            // set when the server could not be asked
+let _cbtViewed = { id: null, title: '' };
+const _cbtPupilNames = new Map();   // pupilId -> name, so names are only fetched once
 
 async function loadCbtTests(container) {
     if (!window.currentUser) return;
@@ -1313,6 +1320,9 @@ async function deleteCbtTest(testId, title) {
     window.showToast?.('Deleting test…', 'info', 3000);
 
     try {
+        // Retake permissions live on the school server. Clear them first (this never blocks the delete).
+        try { await cbtResitApi({ testId, action: 'purge' }); } catch (e) { console.warn('Could not clear retake records:', e); }
+
         const batch = db.batch();
 
         const qSnap = await db.collection('cbt_questions').where('testId', '==', testId).get();
@@ -1372,8 +1382,11 @@ async function viewCbtResults(testId, testTitle) {
                 <p>Loading results…</p>
             </div>
         </div>
+        <div id="cbt-resit-panel" style="margin-top:28px;"></div>
     `;
     if (typeof lucide !== 'undefined') lucide.createIcons();
+
+    _cbtViewed = { id: testId, title: testTitle };
 
     try {
         const resultsSnap = await db.collection('cbt_results')
@@ -1381,9 +1394,13 @@ async function viewCbtResults(testId, testTitle) {
             .orderBy('submittedAt', 'desc')
             .get();
 
+        // Retake permissions and unfinished attempts. A problem here never stops the results from showing.
+        await cbtRefreshResitData(testId);
+
         const content = document.getElementById('cbt-results-content');
 
         if (resultsSnap.empty) {
+            _cbtResultsCache = { testId, results: [], sortBy: 'latest' };
             content.innerHTML = `
                 <div class="cbt-empty">
                     <i data-lucide="inbox"></i>
@@ -1391,6 +1408,7 @@ async function viewCbtResults(testId, testTitle) {
                     <div class="cbt-empty-desc">No pupils have submitted this test yet.</div>
                 </div>`;
             if (typeof lucide !== 'undefined') lucide.createIcons();
+            await cbtRenderResitPanel();
             return;
         }
 
@@ -1413,6 +1431,7 @@ async function viewCbtResults(testId, testTitle) {
         _cbtResultsCache = { testId, results, sortBy: 'latest' };
 
         renderCbtResultsTable(content);
+        await cbtRenderResitPanel();
 
     } catch (err) {
         console.error('Error loading results:', err);
@@ -1488,6 +1507,12 @@ function renderCbtResultsTable(content) {
                 <td data-label="Flagged" style="text-align:center;">${flaggedCell}</td>
                 <td data-label="Tab Switches" style="text-align:center;color:${(r.tabSwitches || 0) > 3 ? '#dc2626' : '#64748b'};">${r.tabSwitches || 0}</td>
                 <td data-label="Submitted">${submittedDate}</td>
+                <td data-label="Retake" style="text-align:center;">${cbtRetakeCellHtml(r)}</td>
+                <td data-label="To Results" style="text-align:center;">
+                    <button class="cbt-mgr-btn" data-action="send-one" data-pupil-id="${escHtml(r.pupilId)}"
+                        title="Send this pupil's score to your Results page"
+                        style="padding:4px 10px;font-size:11.5px;">Send</button>
+                </td>
             </tr>`;
     }
 
@@ -1499,13 +1524,19 @@ function renderCbtResultsTable(content) {
             <div class="stat-card stat-card-orange"><h3>Lowest</h3><div class="stat-number">${lowest}%</div></div>
             <div class="stat-card" style="border-left:3px solid #f59e0b;"><h3>Flagged</h3><div class="stat-number" style="color:#f59e0b!important;-webkit-text-fill-color:#f59e0b!important;">${flaggedSubmissions}</div></div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-            <label for="cbt-results-sort" style="font-size:12.5px;font-weight:600;color:#64748b;">Sort by:</label>
-            <select id="cbt-results-sort" style="
-                padding:6px 12px;border-radius:8px;border:1.5px solid #e2e8f0;
-                background:#ffffff;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;">
-                ${sortOptions.map(o => `<option value="${o.value}" ${o.value === sortBy ? 'selected' : ''}>${o.label}</option>`).join('')}
-            </select>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+            <button type="button" class="btn tp-btn-primary" data-action="send-all" style="padding:9px 16px;font-size:13px;">
+                <i data-lucide="arrow-right-circle" style="width:15px;height:15px;"></i>
+                Send scores to Results
+            </button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <label for="cbt-results-sort" style="font-size:12.5px;font-weight:600;color:#64748b;">Sort by:</label>
+                <select id="cbt-results-sort" style="
+                    padding:6px 12px;border-radius:8px;border:1.5px solid #e2e8f0;
+                    background:#ffffff;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;">
+                    ${sortOptions.map(o => `<option value="${o.value}" ${o.value === sortBy ? 'selected' : ''}>${o.label}</option>`).join('')}
+                </select>
+            </div>
         </div>
         <div class="table-container">
             <table class="responsive-table">
@@ -1518,6 +1549,8 @@ function renderCbtResultsTable(content) {
                         <th style="text-align:center;">Flagged</th>
                         <th style="text-align:center;">Tab Switches</th>
                         <th>Submitted</th>
+                        <th style="text-align:center;">Retake</th>
+                        <th style="text-align:center;">To Results</th>
                     </tr>
                 </thead>
                 <tbody>${tableRows}</tbody>
@@ -1540,6 +1573,21 @@ function renderCbtResultsTable(content) {
     });
     content.querySelectorAll('[data-action="view-flags"]').forEach(btn => {
         btn.addEventListener('click', () => viewPupilAttempt(btn.dataset.resultId, true));
+    });
+
+    // Retakes and sending scores to the Results page
+    const shownTestId = _cbtResultsCache.testId;
+    content.querySelectorAll('[data-action="grant-resit"]').forEach(btn => {
+        btn.addEventListener('click', () => cbtDoGrant(shownTestId, btn.dataset.pupilId));
+    });
+    content.querySelectorAll('[data-action="cancel-resit"]').forEach(btn => {
+        btn.addEventListener('click', () => cbtDoCancel(shownTestId, btn.dataset.pupilId));
+    });
+    content.querySelectorAll('[data-action="send-all"]').forEach(btn => {
+        btn.addEventListener('click', () => cbtOpenSendToResults(shownTestId));
+    });
+    content.querySelectorAll('[data-action="send-one"]').forEach(btn => {
+        btn.addEventListener('click', () => cbtOpenSendToResults(shownTestId, btn.dataset.pupilId));
     });
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -1675,7 +1723,8 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                     <div style="font-size:13px;font-weight:700;color:${(resultMeta.tabSwitches || 0) > 3 ? '#dc2626' : '#0f172a'};">${resultMeta.tabSwitches || 0}</div>
                 </div>
             </div>
-            <div style="font-size:11.5px;color:#94a3b8;margin-bottom:18px;">Submitted ${submittedStr}</div>
+            <div style="font-size:11.5px;color:#94a3b8;margin-bottom:18px;">Submitted ${submittedStr}${resultMeta.resitNo > 0 ? ' · Retake ' + resultMeta.resitNo : ''}</div>
+            ${cbtPreviousAttemptsHtml(resultMeta.previousAttempts)}
         `;
     }
 
@@ -1907,6 +1956,454 @@ async function cbtSaveTheoryMarks(reviewDoc, resultId, resultMeta, bodyEl, close
     }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  RETAKES  (teacher lets one pupil take one test again)
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Retake permissions are kept by the school server, so a pupil can never give themselves a second go.
+function cbtResitApi(payload) {
+    if (!window.FahmidAPI) return Promise.reject(new Error('The school server connection is not loaded. Please refresh the page.'));
+    return window.FahmidAPI.post('/cbt/resit', payload);
+}
+
+async function cbtPupilName(pupilId) {
+    if (_cbtPupilNames.has(pupilId)) return _cbtPupilNames.get(pupilId);
+    let name = (window.allPupils || []).find(p => p.id === pupilId)?.name || '';
+    if (!name) {
+        try {
+            const d = await db.collection('pupils').doc(pupilId).get();
+            name = d.exists ? (d.data().name || '') : '';
+        } catch (e) { /* the name is only for display */ }
+    }
+    name = name || 'Unknown pupil';
+    _cbtPupilNames.set(pupilId, name);
+    return name;
+}
+
+// Asks the server about retake permissions, and the database about attempts that were never handed in.
+async function cbtRefreshResitData(testId) {
+    _cbtResitMap.clear();
+    _cbtUnfinished = [];
+    _cbtResitError = '';
+    try {
+        const res = await cbtResitApi({ testId, action: 'list' });
+        (res.resits || []).forEach(r => _cbtResitMap.set(r.pupilId, r));
+    } catch (e) {
+        console.warn('Could not load retake information:', e);
+        _cbtResitError = e.message || 'Could not reach the school server.';
+    }
+    try {
+        const snap = await db.collection('cbt_attempts')
+            .where('testId', '==', testId).where('status', '==', 'in_progress').get();
+        _cbtUnfinished = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        await Promise.all(_cbtUnfinished.map(async a => { a.pupilName = await cbtPupilName(a.pupilId); }));
+    } catch (e) {
+        console.warn('Could not load unfinished attempts:', e);
+    }
+    const ids = new Set();
+    _cbtResitMap.forEach((r, pid) => ids.add(pid));
+    await Promise.all([...ids].map(cbtPupilName));
+}
+
+function cbtRetakeCellHtml(r) {
+    const g = _cbtResitMap.get(r.pupilId);
+    const btn = (action, label, colour) => `
+        <button class="cbt-mgr-btn" data-action="${action}" data-pupil-id="${escHtml(r.pupilId)}"
+            style="padding:4px 10px;font-size:11.5px;${colour ? 'color:' + colour + ';' : ''}">${label}</button>`;
+    if (g && g.status === 'open') {
+        return `<div style="font-size:11px;font-weight:700;color:#b45309;margin-bottom:4px;">Waiting for pupil</div>`
+            + (g.canCancel ? btn('cancel-resit', 'Cancel', '#dc2626') : '');
+    }
+    if (g && g.status === 'started') {
+        return `<div style="font-size:11px;font-weight:700;color:#1d4ed8;">Retaking now</div>`;
+    }
+    const tag = (Number(r.resitNo) > 0)
+        ? `<div style="font-size:10.5px;color:#64748b;margin-bottom:4px;">Retaken ${escHtml(String(r.resitNo))}x</div>` : '';
+    return tag + btn('grant-resit', 'Allow retake');
+}
+
+function cbtPreviousAttemptsHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    const fmt = v => {
+        const d = v && typeof v.toDate === 'function' ? v.toDate() : (v ? new Date(v) : null);
+        return d && !isNaN(d) ? d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    };
+    const rows = list.map((a, i) => {
+        if (a.kind === 'unfinished') {
+            return `<li>Attempt ${i + 1}: not handed in (${escHtml(String(a.answered || 0))} answered), ${escHtml(fmt(a.startedAt))}</li>`;
+        }
+        return `<li>Attempt ${i + 1}: ${escHtml(String(a.score))}/${escHtml(String(a.total))} (${escHtml(String(a.percentage))}%) ${escHtml(a.grade || '')}, ${escHtml(fmt(a.submittedAt))}</li>`;
+    }).join('');
+    return `<div style="margin:0 0 16px;padding:10px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;">
+        <strong style="color:#0f172a;">Earlier attempts (replaced by this one)</strong>
+        <ul style="margin:6px 0 0 18px;padding:0;">${rows}</ul></div>`;
+}
+
+async function cbtRenderResitPanel() {
+    const box = document.getElementById('cbt-resit-panel');
+    if (!box) return;
+    const waiting = [];
+    _cbtResitMap.forEach((g, pid) => { if (g.status === 'open' || g.status === 'started') waiting.push(g); });
+
+    let html = `<h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1rem;font-weight:800;color:#0f172a;margin:0 0 4px;">Retakes</h3>
+        <p style="font-size:12.5px;color:#64748b;margin:0 0 14px;line-height:1.5;">
+        Use <strong>Allow retake</strong> in the table above after a pupil submitted by mistake. If a pupil's device switched off and they never handed in, use <strong>Allow fresh start</strong> below.
+        The new score replaces the old one, and the old attempt is kept on record.</p>`;
+
+    if (_cbtResitError) {
+        html += `<div style="padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px;margin-bottom:12px;">
+            Retake information could not be loaded: ${escHtml(_cbtResitError)}</div>`;
+    }
+
+    const now = Date.now();
+    const timerMin = Number(_cbtTestMap.get(_cbtViewed.id)?.timerMinutes) || 0;
+    const row = (name, note, btnHtml) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9;flex-wrap:wrap;">
+            <div><div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(name)}</div>
+            <div style="font-size:11.5px;color:#64748b;">${note}</div></div>${btnHtml}</div>`;
+
+    html += `<div style="font-size:12px;font-weight:700;color:#475569;margin:10px 0 2px;">Started but not handed in</div>`;
+    if (!_cbtUnfinished.length) {
+        html += `<div style="font-size:12.5px;color:#94a3b8;padding:6px 0;">None.</div>`;
+    } else {
+        html += _cbtUnfinished.map(a => {
+            const started = a.startedAt && a.startedAt.toDate ? a.startedAt.toDate() : null;
+            const over = started && timerMin > 0 && (now - started.getTime()) > timerMin * 60000;
+            const note = `${started ? 'Started ' + escHtml(started.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'Started'}`
+                + `, ${escHtml(String(a.answers ? Object.keys(a.answers).length : 0))} answered`
+                + (over ? ', time has run out' : '');
+            return row(a.pupilName || 'Pupil', note,
+                `<button class="cbt-mgr-btn" data-fresh-start="${escHtml(a.pupilId)}" style="padding:5px 12px;font-size:12px;">Allow fresh start</button>`);
+        }).join('');
+    }
+
+    html += `<div style="font-size:12px;font-weight:700;color:#475569;margin:16px 0 2px;">Retakes allowed, not yet finished</div>`;
+    if (!waiting.length) {
+        html += `<div style="font-size:12.5px;color:#94a3b8;padding:6px 0;">None.</div>`;
+    } else {
+        html += waiting.map(g => row(_cbtPupilNames.get(g.pupilId) || 'Pupil',
+            g.status === 'started' ? 'Retake in progress' : 'Waiting for the pupil to open it',
+            g.canCancel ? `<button class="cbt-mgr-btn" data-cancel-panel="${escHtml(g.pupilId)}" style="padding:5px 12px;font-size:12px;color:#dc2626;">Cancel</button>` : '')).join('');
+    }
+    box.innerHTML = html;
+
+    const testId = _cbtViewed.id;
+    box.querySelectorAll('[data-fresh-start]').forEach(b => b.addEventListener('click', () => cbtDoGrant(testId, b.dataset.freshStart)));
+    box.querySelectorAll('[data-cancel-panel]').forEach(b => b.addEventListener('click', () => cbtDoCancel(testId, b.dataset.cancelPanel)));
+}
+
+async function cbtAfterResitChange(testId) {
+    if (_cbtViewed.id !== testId) return;
+    await cbtRefreshResitData(testId);
+    const content = document.getElementById('cbt-results-content');
+    if (content && _cbtResultsCache.testId === testId && _cbtResultsCache.results.length) renderCbtResultsTable(content);
+    await cbtRenderResitPanel();
+}
+
+async function cbtDoGrant(testId, pupilId) {
+    const result = _cbtResultsCache.results.find(r => r.pupilId === pupilId);
+    const unfinished = _cbtUnfinished.find(a => a.pupilId === pupilId);
+    const name = result?.pupilName || unfinished?.pupilName || await cbtPupilName(pupilId);
+
+    const message = unfinished
+        ? `${name}'s unfinished attempt will be cleared. The next time they open the test, they start fresh with a new timer.`
+        : `${name}'s current score (${result ? result.score + '/' + result.total : ''}) stays on record, and is replaced when they finish the retake. They will see a Retake button on their portal, even if the closing date has passed. The timer starts fresh when they press Begin.`;
+    const ok = await cbtShowConfirmDialog({
+        icon: 'rotate-ccw', title: `Allow ${name} to retake?`, message,
+        confirmLabel: 'Allow retake', confirmColor: '#1a56db'
+    });
+    if (!ok) return;
+    try {
+        const res = await cbtResitApi({ testId, pupilId, action: 'grant' });
+        window.showToast?.(res.already ? `${name} already has a retake waiting.` : `${name} can now retake this test.`, 'success', 5000);
+    } catch (e) {
+        window.showToast?.(e.message || 'Could not allow the retake.', 'error', 7000);
+    }
+    await cbtAfterResitChange(testId);
+}
+
+async function cbtDoCancel(testId, pupilId) {
+    const name = await cbtPupilName(pupilId);
+    const ok = await cbtShowConfirmDialog({
+        icon: 'x-circle', title: 'Cancel this retake?',
+        message: `${name} will keep the score they already have, and will no longer see the Retake button.`,
+        confirmLabel: 'Cancel retake', confirmColor: '#dc2626'
+    });
+    if (!ok) return;
+    try {
+        await cbtResitApi({ testId, pupilId, action: 'cancel' });
+        window.showToast?.('Retake cancelled.', 'success', 4000);
+    } catch (e) {
+        window.showToast?.(e.message || 'Could not cancel the retake.', 'error', 7000);
+    }
+    await cbtAfterResitChange(testId);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SEND CBT SCORES TO THE RESULTS DRAFT
+// ═══════════════════════════════════════════════════════════════════════════
+
+const CBT_COMPONENTS = [
+    { key: 'assignment', label: 'Assignment', max: 10 },
+    { key: 'midterm',    label: 'Mid-term',   max: 20 },
+    { key: 'project',    label: 'Project',    max: 10 },
+    { key: 'exam',       label: 'Exam',       max: 60 }
+];
+
+const cbtNum = v => { const n = Number(v); return isFinite(n) ? n : 0; };
+const cbtRound5 = n => Math.round(n * 2) / 2;    // to the nearest half mark
+
+function cbtDefaultComponent(type) {
+    const t = String(type || '').toLowerCase();
+    if (t.includes('exam')) return 'exam';
+    if (t.includes('project')) return 'project';
+    if (t.includes('test') || t.includes('mid')) return 'midterm';
+    return 'assignment';
+}
+
+// Works out, pupil by pupil, what would happen. Writes nothing.
+async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overwrite, rows }) {
+    const comp = CBT_COMPONENTS.find(c => c.key === field);
+    const settings = await window.getCurrentSettings();
+    const session = settings.session || '';
+    const encoded = session.replace(/\//g, '-');
+
+    const plan = { blocked: '', items: [], session, settings, comp };
+
+    if (test.session && session && test.session !== session) {
+        plan.blocked = `This test belongs to ${test.session}, but the current session is ${session}. Scores can only be sent to the current session's Results.`;
+        return plan;
+    }
+    if (!term || !subject) { plan.blocked = 'Choose the term and subject first.'; return plan; }
+
+    // Results already sent to the admin cannot be changed
+    try {
+        const sub = await db.collection('result_submissions').doc(`${cls.id}_${encoded}_${term}_${subject}`).get();
+        if (sub.exists && ['pending', 'approved'].includes(sub.data().status)) {
+            plan.blocked = `${subject} results for ${term} were already ${sub.data().status === 'approved' ? 'approved' : 'submitted for approval'}, so they cannot be changed.`;
+            return plan;
+        }
+    } catch (e) { /* no permission or none exists: same as the Results page */ }
+    try {
+        const lock = await window.resultLocking?.isLocked?.(cls.id, term, subject, encoded);
+        if (lock && lock.locked) { plan.blocked = `${subject} results for ${term} are locked.`; return plan; }
+    } catch (e) { /* same as the Results page */ }
+
+    const working = window.cbtResultsBridge?.getWorkingScores(cls.id, term, subject) || {};
+    const pupils = window.allPupils || [];
+
+    for (const r of rows) {
+        const item = { pupilId: r.pupilId, name: r.pupilName, result: r, action: 'skip', reason: '', value: 0, existing: 0, draft: null };
+        plan.items.push(item);
+
+        const pupil = pupils.find(p => p.id === r.pupilId);
+        const g = _cbtResitMap.get(r.pupilId);
+        const total = cbtNum(r.total);
+
+        if (!pupil || (pupil.class && pupil.class.id && pupil.class.id !== cls.id)) { item.reason = 'No longer in this class'; continue; }
+        if (typeof window.isSubjectApplicableToPupil === 'function' && !window.isSubjectApplicableToPupil(subject, pupil.religion)) { item.reason = 'Subject does not apply to this pupil'; continue; }
+        if (g && (g.status === 'open' || g.status === 'started')) { item.reason = 'Retake in progress, send after it'; continue; }
+        if (r.pendingReview) { item.reason = 'Written answers not marked yet'; continue; }
+        if (total <= 0) { item.reason = 'Test has no marks'; continue; }
+
+        let draft = null;
+        try {
+            const d = await db.collection('results_draft').doc(`${r.pupilId}_${term}_${subject}`).get();
+            if (d.exists) draft = d.data();
+        } catch (e) { /* treated as no draft */ }
+        item.draft = draft;
+
+        const fresh = draft && draft.session === session;    // a draft from an older session counts as empty
+        const w = working[r.pupilId];
+        const read = key => w ? cbtNum(w[key]) : (fresh ? cbtNum(key === 'exam' ? draft.examScore : draft[key]) : 0);
+        item.existing = read(field);
+
+        item.value = Math.min(comp.max, Math.max(0, cbtRound5(cbtNum(r.score) / total * comp.max)));
+
+        const src = fresh && draft.cbtSources ? draft.cbtSources[field] : null;
+        const fromThisTest = !!src && src.testId === testId && cbtNum(src.value) === item.existing;
+        if (item.existing > 0 && item.existing !== item.value && !fromThisTest && !overwrite) {
+            item.reason = `Already has ${item.existing}`;
+            continue;
+        }
+        item.action = 'send';
+        item.reason = item.existing > 0 && item.existing !== item.value ? `Replaces ${item.existing}` : (item.existing === item.value && item.existing > 0 ? 'Already up to date' : '');
+    }
+    return plan;
+}
+
+async function cbtOpenSendToResults(testId, onlyPupilId) {
+    const test = _cbtTestMap.get(testId);
+    if (!test) { window.showToast?.('Please reopen the test list and try again.', 'error', 5000); return; }
+
+    const cls = (window.assignedClasses || []).find(c => c.id === test.classId);
+    if (!cls) {
+        window.showToast?.('This test was set for a class that is not on your list, so its scores cannot go to your Results page.', 'error', 8000);
+        return;
+    }
+    const allRows = _cbtResultsCache.testId === testId ? _cbtResultsCache.results : [];
+    const rows = onlyPupilId ? allRows.filter(r => r.pupilId === onlyPupilId) : allRows;
+    if (!rows.length) { window.showToast?.('There are no submitted scores to send.', 'info', 4000); return; }
+
+    const settings = await window.getCurrentSettings();
+    const terms = ['First Term', 'Second Term', 'Third Term'];
+    const subjects = cls.subjects || [];
+    const matchSubject = subjects.find(s => String(s).toLowerCase() === String(test.subject || '').toLowerCase()) || '';
+
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.7);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);';
+    const sel = 'padding:8px 10px;border-radius:8px;border:1.5px solid #e2e8f0;font-size:13px;width:100%;background:#fff;color:#0f172a;';
+    const lab = 'font-size:11.5px;font-weight:700;color:#475569;display:block;margin-bottom:4px;';
+    overlay.innerHTML = `
+      <div style="background:#fff;border-radius:18px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:'DM Sans',sans-serif;">
+        <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 4px;">Send scores to Results</h3>
+        <p style="font-size:12.5px;color:#64748b;margin:0 0 16px;line-height:1.5;">
+          ${escHtml(test.title || 'Test')} for ${escHtml(cls.name)}. Scores are converted to the mark limit of the part you choose, then saved in your Results draft. Nothing is submitted to the admin until you do that yourself.</p>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px;">
+          <div><label style="${lab}">Count it as</label>
+            <select id="cbt-send-field" style="${sel}">
+              ${CBT_COMPONENTS.map(c => `<option value="${c.key}">${c.label} (out of ${c.max})</option>`).join('')}</select></div>
+          <div><label style="${lab}">Subject</label>
+            <select id="cbt-send-subject" style="${sel}">
+              ${matchSubject ? '' : '<option value="">Choose subject</option>'}
+              ${subjects.map(s => `<option value="${escHtml(s)}" ${s === matchSubject ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}</select></div>
+          <div><label style="${lab}">Term</label>
+            <select id="cbt-send-term" style="${sel}">
+              ${terms.map(t => `<option value="${t}" ${t === (test.term || settings.term) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-bottom:14px;cursor:pointer;">
+          <input type="checkbox" id="cbt-send-overwrite" style="margin-top:2px;">
+          <span>Replace scores that are already entered for pupils (typed by you, or from another test)</span></label>
+        <div id="cbt-send-preview" style="min-height:60px;"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap;">
+          <button id="cbt-send-cancel" style="padding:10px 20px;border-radius:9999px;border:1.5px solid #e2e8f0;background:#fff;color:#475569;font-size:14px;font-weight:600;cursor:pointer;">Cancel</button>
+          <button id="cbt-send-ok" disabled style="padding:10px 20px;border-radius:9999px;border:none;background:#1a56db;color:#fff;font-size:14px;font-weight:700;cursor:pointer;opacity:.5;">Send</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#cbt-send-field').value = cbtDefaultComponent(test.type);
+
+    const $ = id => overlay.querySelector(id);
+    const read = () => ({
+        field: $('#cbt-send-field').value, subject: $('#cbt-send-subject').value,
+        term: $('#cbt-send-term').value, overwrite: $('#cbt-send-overwrite').checked
+    });
+    let current = null, busy = false, token = 0;
+
+    async function refresh() {
+        const my = ++token;
+        const v = read();
+        const okBtn = $('#cbt-send-ok');
+        okBtn.disabled = true; okBtn.style.opacity = '.5';
+        $('#cbt-send-preview').innerHTML = '<div style="color:#94a3b8;font-size:13px;">Checking…</div>';
+        let plan;
+        try { plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows }); }
+        catch (e) { plan = { blocked: e.message || 'Could not check the scores.', items: [] }; }
+        if (my !== token) return;          // a newer choice replaced this one
+        current = plan;
+        const toSend = plan.items.filter(i => i.action === 'send');
+        if (plan.blocked) {
+            $('#cbt-send-preview').innerHTML = `<div style="padding:12px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;">${escHtml(plan.blocked)}</div>`;
+            return;
+        }
+        const missing = Math.max(0, (window.allPupils || []).filter(p => p.class && p.class.id === cls.id).length - allRows.length);
+        $('#cbt-send-preview').innerHTML = `
+          <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead><tr style="text-align:left;color:#64748b;">
+              <th style="padding:6px 8px;">Pupil</th><th style="padding:6px 8px;">CBT score</th>
+              <th style="padding:6px 8px;">Becomes (/${plan.comp.max})</th><th style="padding:6px 8px;">Note</th></tr></thead>
+            <tbody>${plan.items.map(i => `
+              <tr style="border-top:1px solid #f1f5f9;${i.action === 'skip' ? 'opacity:.55;' : ''}">
+                <td style="padding:7px 8px;font-weight:600;">${escHtml(i.name)}</td>
+                <td style="padding:7px 8px;">${escHtml(String(i.result.score))}/${escHtml(String(i.result.total))}</td>
+                <td style="padding:7px 8px;font-weight:700;">${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</td>
+                <td style="padding:7px 8px;color:#64748b;">${escHtml(i.reason)}</td></tr>`).join('')}
+            </tbody></table></div>
+          ${missing > 0 && !onlyPupilId ? `<p style="font-size:12px;color:#b45309;margin:10px 0 0;">${missing} pupil(s) in this class have no result for this test, so nothing is sent for them.</p>` : ''}`;
+        okBtn.textContent = toSend.length ? `Send ${toSend.length} score${toSend.length === 1 ? '' : 's'}` : 'Nothing to send';
+        okBtn.disabled = !toSend.length; okBtn.style.opacity = toSend.length ? '1' : '.5';
+    }
+
+    ['#cbt-send-field', '#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite']
+        .forEach(id => $(id).addEventListener('change', refresh));
+    const close = () => { if (!busy) overlay.remove(); };
+    $('#cbt-send-cancel').addEventListener('click', close);
+    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+
+    $('#cbt-send-ok').addEventListener('click', async () => {
+        if (busy) return;
+        busy = true;
+        const okBtn = $('#cbt-send-ok');
+        okBtn.disabled = true; okBtn.textContent = 'Sending…';
+        try {
+            // Check again right now, in case something changed while this window was open
+            const v = read();
+            const plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows });
+            if (plan.blocked) throw new Error(plan.blocked);
+            const items = plan.items.filter(i => i.action === 'send');
+            if (!items.length) throw new Error('There is nothing to send now.');
+            await cbtWriteScoresToDraft({ test, testId, cls, plan, items, ...v });
+            const label = plan.comp.label;
+            window.showToast?.(`${items.length} score${items.length === 1 ? '' : 's'} saved as ${label} in your ${v.subject} draft (${v.term}). Open Enter Results to review them.`, 'success', 9000);
+            busy = false; overlay.remove();
+        } catch (e) {
+            console.error('Send to results failed:', e);
+            window.showToast?.(e.message || 'Could not send the scores.', 'error', 8000);
+            busy = false; okBtn.disabled = false; okBtn.textContent = 'Try again';
+        }
+    });
+
+    refresh();
+}
+
+async function cbtWriteScoresToDraft({ test, testId, cls, plan, items, field, term, subject }) {
+    const { session, settings } = plan;
+    const user = firebase.auth().currentUser;
+    const now = new Date();
+    const values = {}, full = {};
+
+    for (let i = 0; i < items.length; i += 400) {
+        const batch = db.batch();
+        items.slice(i, i + 400).forEach(it => {
+            const fresh = it.draft && it.draft.session === session;
+            const base = fresh ? it.draft : {};
+            const parts = {
+                assignment: cbtNum(base.assignment), midterm: cbtNum(base.midterm),
+                project: cbtNum(base.project), exam: cbtNum(base.examScore)
+            };
+            parts[field] = it.value;
+            values[it.pupilId] = it.value;
+            full[it.pupilId] = { ...parts };
+
+            const pupil = (window.allPupils || []).find(p => p.id === it.pupilId);
+            batch.set(db.collection('results_draft').doc(`${it.pupilId}_${term}_${subject}`), {
+                pupilId: it.pupilId, pupilName: pupil?.name || it.name || 'Unknown',
+                classId: cls.id, className: cls.name, term, subject, session,
+                sessionStartYear: settings.currentSession?.startYear,
+                sessionEndYear: settings.currentSession?.endYear,
+                sessionTerm: `${session}_${term}`,
+                assignment: parts.assignment, midterm: parts.midterm, project: parts.project,
+                caScore: parts.assignment + parts.midterm + parts.project,
+                examScore: parts.exam,
+                teacherId: user.uid, status: 'draft',
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: user.uid,
+                // A note of where this score came from, so sending the same test again can update it safely
+                cbtSources: {
+                    [field]: {
+                        testId, testTitle: test.title || '', resultId: it.result.id || '',
+                        score: cbtNum(it.result.score), total: cbtNum(it.result.total),
+                        value: it.value, sentAt: now, session
+                    }
+                }
+            }, { merge: true });
+        });
+        await batch.commit();
+    }
+
+    // Keep the Results page's own working copy in step, so a stale typed value cannot overwrite these later
+    window.cbtResultsBridge?.applyScores(cls.id, term, subject, field, values, full);
+}
+
 // ── Utility ────────────────────────────────────────────────────────────────
 function escHtml(str) {
     if (!str) return '';
@@ -1934,4 +2431,4 @@ window.togglePublish       = togglePublish;
 window.viewCbtResults      = viewCbtResults;
 window.viewPupilAttempt    = viewPupilAttempt;
 
-console.log('✓ CBT Teacher module v1.6.0 loaded (proctoring timeline added to attempt review)');
+console.log('✓ CBT Teacher module v1.7.0 loaded (retakes and send-to-results)');
