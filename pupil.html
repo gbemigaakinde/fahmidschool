@@ -1499,6 +1499,7 @@ button.btn-small.btn-secondary:disabled {
      SCRIPTS
 ═══════════════════════════════════════ -->
 <script src="firebase-init.js?v=20261129"></script>
+<script src="js/api.js?v=20261205"></script>
 <script src="script.js?v=20261129"></script>
 <script src="js/finance.js?v=20261208"></script>
 <script src="js/pupil.js?v=20261206"></script>
@@ -1643,6 +1644,7 @@ window.openPrintReport = openPrintReport;
 const CBT_TESTS_PAGE_SIZE = 3;
 let cbtAllTests = [];
 let cbtCompletedTestIds = new Set();
+let cbtResitTestIds = new Set();   // tests the teacher has allowed this pupil to retake
 let cbtVisibleCount = CBT_TESTS_PAGE_SIZE;
 
 async function loadPupilTests() {
@@ -1708,6 +1710,18 @@ async function loadPupilTests() {
       .get();
     cbtCompletedTestIds = new Set(completedSnap.docs.map(d => d.data().testId));
 
+    // Which tests has the teacher reopened for this pupil? If the school server cannot be
+    // reached, the portal simply carries on without the Retake buttons.
+    cbtResitTestIds = new Set();
+    try {
+      if (window.FahmidAPI) {
+        const resitRes = await window.FahmidAPI.post('/cbt/my-resits', {});
+        cbtResitTestIds = new Set(resitRes.testIds || []);
+      }
+    } catch (resitErr) {
+      console.warn('Could not check for retakes:', resitErr);
+    }
+
     // Helper — mirrors the same logic used in admin.js/teacher.js
     function isTestSubjectApplicable(subject, religion) {
       const s = (subject || '').toLowerCase();
@@ -1754,6 +1768,7 @@ async function loadPupilTests() {
 
     tests.sort((a, b) => {
       const getPriority = t => {
+        if (cbtResitTestIds.has(t.id)) return -1;
         const done = cbtCompletedTestIds.has(t.id);
         if (done) return 3;
         if (t.expiryDate && t.expiryDate.toDate() < now) return 2;
@@ -1806,12 +1821,14 @@ async function renderPupilTestsPage() {
   let cardsHTML = '<div style="display:flex;flex-direction:column;gap:12px;">';
 
   for (const t of visibleTests) {
-    const done = cbtCompletedTestIds.has(t.id);
+    const resit = cbtResitTestIds.has(t.id);
+    const done = cbtCompletedTestIds.has(t.id) && !resit;
     const now = new Date();
 
     let windowStatus = 'open';
     if (t.scheduledDate && t.scheduledDate.toDate() > now) windowStatus = 'upcoming';
     if (t.expiryDate    && t.expiryDate.toDate()    < now) windowStatus = 'expired';
+    if (resit) windowStatus = 'open';   // a teacher-approved retake ignores the closing date
 
     let scoreDisplay = '';
     if (done && pupilId) {
@@ -1832,7 +1849,9 @@ async function renderPupilTestsPage() {
       } catch(e) { /* score display is non-critical */ }
     }
 
-    const statusPill = done
+    const statusPill = resit
+      ? '<span class="cbt-status-pill cbt-status-pill--open">↻ Retake allowed</span>'
+      : done
       ? '<span class="cbt-status-pill cbt-status-pill--done">✓ Completed</span>'
       : windowStatus === 'upcoming'
         ? '<span class="cbt-status-pill cbt-status-pill--upcoming">⏳ Scheduled</span>'
@@ -1850,7 +1869,7 @@ async function renderPupilTestsPage() {
              class="pp-action-btn pp-action-btn--solid"
              style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:10px 20px;">
             <i data-lucide="play" style="width:14px;height:14px;"></i>
-            Start Test
+            ${resit ? 'Retake Test' : 'Start Test'}
           </a>
         </div>`;
     } else if (!done) {
@@ -1868,7 +1887,7 @@ async function renderPupilTestsPage() {
     const expiryInfo = t.expiryDate
       ? `<div>Closes: ${t.expiryDate.toDate().toLocaleString('en-GB')}</div>`
       : '';
-    const datesBlock = (!done && (scheduleInfo || expiryInfo))
+    const datesBlock = (!done && !resit && (scheduleInfo || expiryInfo))
       ? `<div class="cbt-test-card__dates">${scheduleInfo}${expiryInfo}</div>`
       : '';
 
