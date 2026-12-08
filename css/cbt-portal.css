@@ -140,7 +140,10 @@
   border-color: #f59e0b;
   color: #92400e;
 }
-.cbt-flag-btn:hover { background: #f8fafc; }
+/* Hover only for a mouse, and never over the flagged colour */
+@media (hover: hover) {
+  .cbt-flag-btn:not(.cbt-flag-btn--flagged):hover { background: #f8fafc; }
+}
 
 /* ── Options ─────────────────────────────────────────────── */
 .cbt-options { display: flex; flex-direction: column; gap: 12px; }
@@ -395,10 +398,20 @@
   border-color: #1a56db;
   color: #1e40af;
 }
-.cbt-palette-btn--flagged {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+.cbt-palette-btn--flagged { position: relative; }
+/* Corner marker: stays visible whether the question is current, answered or blank */
+.cbt-palette-btn--flagged::after,
+.cbt-legend-dot--flag::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #ffffff;
 }
 .cbt-palette-btn--current {
   background: #1a56db;
@@ -413,6 +426,41 @@
   width: 12px; height: 12px;
   border-radius: 3px;
   flex-shrink: 0;
+}
+.cbt-legend-dot--flag {
+  position: relative;
+  box-sizing: border-box;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+}
+
+/* Flagged reminder inside the submit confirmation */
+.cbt-confirm-flags {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 24px;
+}
+.cbt-confirm-flags p { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #92400e; line-height: 1.5; }
+.cbt-confirm-flags__list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.cbt-confirm-flags__btn {
+  min-width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  border: 1.5px solid #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 /* ── Test Topbar (inside cbt.html) ───────────────────────── */
@@ -440,6 +488,14 @@
   text-overflow: ellipsis;
 }
 .cbt-topbar__meta { font-size: 12px; color: #64748b; margin-top: 1px; }
+
+/* Phones: title on its own line, so it is not squeezed by the buttons */
+@media (max-width: 520px) {
+  .cbt-topbar { flex-wrap: wrap; gap: 8px; }
+  .cbt-topbar__info { flex-basis: 100%; }
+  .cbt-topbar__meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cbt-topbar__actions { width: 100%; justify-content: space-between; }
+}
 
 /* ── Results/Score Card ──────────────────────────────────── */
 .cbt-score-ring {
@@ -625,6 +681,8 @@
   width: 90%;
   text-align: center;
   box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+  max-height: 90vh;
+  overflow-y: auto;
 }
 .cbt-overlay-icon {
   display: flex;
