@@ -676,7 +676,7 @@ async function cbtSubmit(env, request, body) {
     score: earnedMarks, total: totalMarks, percentage: pct, grade,
     pendingReview: pendingMarks > 0, pendingMarks,
     hasTheory: questions.some(q => q.type === 'theory'),
-    timeTakenSec, late, tabSwitches, flaggedCount: flaggedIds.length,
+    timeTakenSec, late, tabSwitches, flaggedCount: review.filter(r => r.flagged).length,
     submittedAt: now, gradedBy: 'server'
   };
   // A resit replaces the earlier result, and keeps a short trail of what came before it.
