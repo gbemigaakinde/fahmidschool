@@ -1,6 +1,6 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.3.0
+ * Cloudflare Worker (backend)  -  version 1.4.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
@@ -9,6 +9,8 @@
  *   POST /cbt/questions          sends a pupil the exam questions WITHOUT the answers
  *   POST /cbt/submit             marks the exam on the server and saves the result
  *   POST /cbt/start              opens an exam attempt and starts the timer on the server
+ *   POST /cbt/resit              a teacher lets one pupil retake one exam (grant / cancel / list / purge)
+ *   POST /cbt/my-resits          tells a pupil which exams they have been allowed to retake
  *   POST /results/class-stats    class average and position for a pupil's report card
  *   POST /finance/payment        records a school fee payment safely (admin only)
  *   POST /finance/sync           creates or refreshes term payment records, a few pupils at a time (admin only)
@@ -62,7 +64,7 @@ export default {
       const path = url.pathname.replace(/\/+$/, '') || '/';
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.3.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.4.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
@@ -76,6 +78,8 @@ export default {
         case '/cbt/questions':      return reply(200, await cbtQuestions(env, request, body));
         case '/cbt/start':          return reply(200, await cbtStart(env, request, body));
         case '/cbt/submit':         return reply(200, await cbtSubmit(env, request, body));
+        case '/cbt/resit':          return reply(200, await cbtResit(env, request, body));
+        case '/cbt/my-resits':      return reply(200, await cbtMyResits(env, request, body));
         case '/results/class-stats': return reply(200, await resultsClassStats(env, request, body));
         case '/finance/payment':    return reply(200, await financePayment(env, request, body));
         case '/finance/sync':       return reply(200, await financeSync(env, request, body));
@@ -405,15 +409,41 @@ function stripQuestion(q) {
   return s;
 }
 
+/* ── Resits ──
+ * A resit is a teacher's permission for ONE pupil to take ONE test again.
+ * The permission lives in its own collection (cbt_resits) that only this server writes,
+ * so a pupil can never give themselves a second go.
+ *   status 'open'       the teacher allowed it and the pupil has not started yet
+ *   status 'started'    the pupil is busy with the resit
+ *   status 'used'       the resit was handed in
+ *   status 'cancelled'  the teacher took the permission back before it was used
+ * Every attempt gets its own record. The first one is testId_pupilId and resit number 2
+ * onwards are testId_pupilId_r2 and so on, so an old browser tab can never overwrite a new attempt.
+ * Attempt statuses: in_progress, completed, reset (cut off by the teacher), superseded (replaced by a resit).
+ */
+const pairId = (testId, pupilId) => testId + '_' + pupilId;
+const attemptIdFor = (testId, pupilId, n) => pairId(testId, pupilId) + (n > 0 ? '_r' + n : '');
+const resitIsActive = g => !!g && (g.data.status === 'open' || g.data.status === 'started');
+const resitCountOf = g => (g ? Number(g.data.resitCount) || 0 : 0);
+
 async function cbtQuestions(env, request, body) {
   const user = await requireUser(env, request, ['pupil']);
   const { test, testId } = await loadTestForPupil(env, user, str(body.testId, 100));
 
   // Already handed in? Say so, so the page can show "already done" (no answers sent).
-  const done = await fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', user.uid]], 1);
+  // A pupil whose teacher allowed a resit counts as "not yet handed in".
+  const [done, grant] = await Promise.all([
+    fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', user.uid]], 1),
+    fsGet(env, 'cbt_resits/' + pairId(testId, user.uid))
+  ]);
+  const resitActive = resitIsActive(grant);
   const questions = await loadQuestions(env, testId);
   if (!questions.length) throw new HttpError(404, 'This test has no questions yet.');
-  return { ok: true, alreadySubmitted: done.length > 0, timerMinutes: test.timerMinutes || 0, questions: questions.map(stripQuestion) };
+  return {
+    ok: true, alreadySubmitted: done.length > 0 && !resitActive,
+    resitGranted: resitActive, resitCount: resitCountOf(grant),
+    timerMinutes: test.timerMinutes || 0, questions: questions.map(stripQuestion)
+  };
 }
 
 function normAns(s) {
@@ -484,8 +514,11 @@ async function cbtStart(env, request, body) {
   rateLimit(request, 'cbt-start', 30, 60 * 1000);
   const { test, testId } = await loadTestForPupil(env, user, str(body.testId, 100));
 
+  const grant = await fsGet(env, 'cbt_resits/' + pairId(testId, user.uid));
+  const resitActive = resitIsActive(grant);
+
   const done = await fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', user.uid]], 1);
-  if (done.length) throw new HttpError(409, 'You have already submitted this test.');
+  if (done.length && !resitActive) throw new HttpError(409, 'You have already submitted this test.');
 
   const reply = (att, resumed) => {
     const started = toDate(att.data.startedAt) || new Date();
@@ -501,6 +534,27 @@ async function cbtStart(env, request, body) {
   if (existing) return reply(existing, true);
 
   const now = new Date();
+
+  // Starting a resit: create the new attempt record and mark the permission as started in ONE
+  // write. If two taps arrive together, only one wins and the other simply resumes it.
+  if (resitActive) {
+    const n = resitCountOf(grant);
+    const rid = attemptIdFor(testId, user.uid, n);
+    const rdata = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, flaggedIndexes: [], currentQ: 0, resitNo: n };
+    try {
+      await fsCommit(env, [
+        wSet(env, 'cbt_attempts/' + rid, rdata, { mustNotExist: true }),
+        wUpdate(env, 'cbt_resits/' + pairId(testId, user.uid), { status: 'started', startedAt: now }, grant.updateTime)
+      ]);
+    } catch (e) {
+      if (!e.aborted && !e.alreadyExists) throw e;
+      const again = await find();
+      if (again) return reply(again, true);
+      throw new HttpError(409, 'Your retake could not be started. Please try again.');
+    }
+    return reply({ id: rid, data: rdata }, false);
+  }
+
   const id = testId + '_' + user.uid;   // one attempt per pupil per test, so the timer cannot be restarted
   const data = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, flaggedIndexes: [], currentQ: 0 };
   try {
@@ -522,8 +576,18 @@ async function cbtSubmit(env, request, body) {
   const flaggedIds = Array.isArray(body.flaggedIds) ? body.flaggedIds.map(x => str(x, 100)) : [];
   const tabSwitches = Math.max(0, Math.min(1000, parseInt(body.tabSwitchCount, 10) || 0));
 
+  const grant = await fsGet(env, 'cbt_resits/' + pairId(testId, user.uid));
+  // The teacher reset this test while the pupil was still busy. Old browser tabs must not hand in.
+  if (grant && grant.data.status === 'open') {
+    throw new HttpError(409, 'Your teacher has allowed you to retake this test. Please open it again from your portal and start the new attempt.');
+  }
+  if (grant && body.resitCount !== undefined && (Number(body.resitCount) || 0) !== resitCountOf(grant)) {
+    throw new HttpError(409, 'This test was reset by your teacher after this page was opened. Please open it again from your portal.');
+  }
+  const resitStarted = !!grant && grant.data.status === 'started';
+
   const already = await fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', user.uid]], 1);
-  if (already.length) throw new HttpError(409, 'You have already submitted this test.');
+  if (already.length && !resitStarted) throw new HttpError(409, 'You have already submitted this test.');
 
   const questions = await loadQuestions(env, testId);
   if (!questions.length) throw new HttpError(404, 'This test has no questions.');
@@ -584,27 +648,38 @@ async function cbtSubmit(env, request, body) {
   const late = !!(limitSec && timeTakenSec !== null && timeTakenSec > limitSec + LATE_GRACE_SECONDS);
 
   const resultId = testId + '_' + user.uid;   // one result per pupil per test, enforced by the database
+  const resultFields = {
+    testId, testTitle: test.title || '', subject: test.subject || '', term: test.term || '',
+    session: test.session || '', className: test.className || '', pupilId: user.uid,
+    score: earnedMarks, total: totalMarks, percentage: pct, grade,
+    pendingReview: pendingMarks > 0, pendingMarks,
+    hasTheory: questions.some(q => q.type === 'theory'),
+    timeTakenSec, late, tabSwitches, flaggedCount: flaggedIds.length,
+    submittedAt: now, gradedBy: 'server'
+  };
+  // A resit replaces the earlier result, and keeps a short trail of what came before it.
+  if (resitStarted) {
+    resultFields.resitNo = resitCountOf(grant);
+    resultFields.previousAttempts = Array.isArray(grant.data.previous) ? grant.data.previous : [];
+  }
+  const writeRule = resitStarted ? undefined : { mustNotExist: true };
   const writes = [
-    wSet(env, 'cbt_results/' + resultId, {
-      testId, testTitle: test.title || '', subject: test.subject || '', term: test.term || '',
-      session: test.session || '', className: test.className || '', pupilId: user.uid,
-      score: earnedMarks, total: totalMarks, percentage: pct, grade,
-      pendingReview: pendingMarks > 0, pendingMarks,
-      hasTheory: questions.some(q => q.type === 'theory'),
-      timeTakenSec, late, tabSwitches, flaggedCount: flaggedIds.length,
-      submittedAt: now, gradedBy: 'server'
-    }, { mustNotExist: true }),
+    wSet(env, 'cbt_results/' + resultId, resultFields, writeRule),
     wSet(env, 'cbt_reviews/' + resultId, {
       testId, resultId, pupilId: user.uid, answers: review, createdAt: now
-    }, { mustNotExist: true })
+    }, writeRule)
   ];
   const attemptFields = { status: 'completed', score: earnedMarks, total: totalMarks, percentage: pct, completedAt: now, tabSwitchCount: tabSwitches };
   writes.push(wUpdate(env, 'cbt_attempts/' + attempt.id, attemptFields));
+  // The permission is marked used in the same write, and only if nobody changed it meanwhile.
+  if (resitStarted) {
+    writes.push(wUpdate(env, 'cbt_resits/' + pairId(testId, user.uid), { status: 'used', usedAt: now, resultId }, grant.updateTime));
+  }
 
   try {
     await fsCommit(env, writes);
   } catch (e) {
-    if (e.alreadyExists) throw new HttpError(409, 'You have already submitted this test.');
+    if (e.alreadyExists || (resitStarted && e.aborted)) throw new HttpError(409, 'You have already submitted this test.');
     throw e;
   }
 
@@ -612,6 +687,189 @@ async function cbtSubmit(env, request, body) {
     ok: true, resultId, correct, wrong, skipped, total: totalMarks, earnedMarks,
     pct, grade, pendingMarks, late, review
   };
+}
+
+/* ───────────────────────── CBT resits (teacher side) ───────────────────────── */
+
+// Which attempt record is the newest one for this pupil and test?
+function latestAttemptNo(grant) {
+  if (!grant) return 0;
+  const n = resitCountOf(grant);
+  const st = grant.data.status;
+  return (st === 'started' || st === 'used') ? n : Math.max(0, n - 1);
+}
+
+// Drops trailing "unfinished" notes. If the entry before them is a handed-in result, cancelling can go back to it.
+function cancelTrail(previous) {
+  const p = Array.isArray(previous) ? previous.slice() : [];
+  while (p.length && p[p.length - 1].kind === 'unfinished') p.pop();
+  return (p.length && p[p.length - 1].kind === 'submitted') ? p : null;
+}
+
+// Short notes kept on the permission, so the teacher can see what the pupil did before the retake.
+function summariseResult(r) {
+  return {
+    kind: 'submitted',
+    score: Number(r.score) || 0, total: Number(r.total) || 0,
+    percentage: Number(r.percentage) || 0, grade: r.grade || '',
+    submittedAt: toDate(r.submittedAt),
+    timeTakenSec: r.timeTakenSec == null ? null : (Number(r.timeTakenSec) || 0),
+    tabSwitches: Number(r.tabSwitches) || 0, late: !!r.late, pendingReview: !!r.pendingReview,
+    resitNo: Number(r.resitNo) || 0
+  };
+}
+function summariseUnfinished(a) {
+  return {
+    kind: 'unfinished', startedAt: toDate(a.startedAt),
+    answered: a.answers && typeof a.answers === 'object' ? Object.keys(a.answers).length : 0,
+    tabSwitches: Number(a.tabSwitchCount) || 0
+  };
+}
+
+async function cbtResit(env, request, body) {
+  const user = await requireUser(env, request, ['teacher', 'admin']);
+  rateLimit(request, 'cbt-resit', 120, 60 * 1000);
+  const testId = str(body.testId, 100);
+  const action = str(body.action, 20);
+  if (!testId) throw new HttpError(400, 'No test specified.');
+
+  const testDoc = await fsGet(env, 'cbt_tests/' + testId);
+  if (!testDoc) throw new HttpError(404, 'Test not found.');
+  const test = testDoc.data;
+  if (user.role === 'teacher' && test.teacherId !== user.uid) {
+    throw new HttpError(403, 'You can only manage retakes for your own tests.');
+  }
+
+  if (action === 'list') {
+    const rows = await fsQuery(env, 'cbt_resits', [['testId', testId]]);
+    return {
+      ok: true,
+      resits: rows.map(r => {
+        return {
+          pupilId: r.data.pupilId, status: r.data.status, resitCount: Number(r.data.resitCount) || 0,
+          grantedAt: r.data.grantedAt || null, startedAt: r.data.startedAt || null, usedAt: r.data.usedAt || null,
+          reason: r.data.reason || '',
+          canCancel: r.data.status === 'open' && !!cancelTrail(r.data.previous)
+        };
+      })
+    };
+  }
+
+  // Called when a teacher deletes a whole test, so no stray permissions are left behind.
+  if (action === 'purge') {
+    const grants = await fsQuery(env, 'cbt_resits', [['testId', testId]]);
+    const archive = await fsQuery(env, 'cbt_resit_archive', [['testId', testId]]);
+    const dels = grants.map(r => wDelete(env, 'cbt_resits/' + r.id))
+      .concat(archive.map(r => wDelete(env, 'cbt_resit_archive/' + r.id)));
+    for (let i = 0; i < dels.length; i += 400) await fsCommit(env, dels.slice(i, i + 400));
+    return { ok: true, removed: dels.length };
+  }
+
+  const pupilId = str(body.pupilId, 100);
+  if (!pupilId) throw new HttpError(400, 'No pupil specified.');
+  const pupilDoc = await fsGet(env, 'pupils/' + pupilId);
+  if (!pupilDoc) throw new HttpError(404, 'Pupil not found.');
+  const pupilClassId = pupilDoc.data.class && pupilDoc.data.class.id;
+  if (test.classId && pupilClassId && test.classId !== pupilClassId) {
+    throw new HttpError(403, 'This pupil is not in the class this test was set for.');
+  }
+
+  if (action === 'grant') return grantResit(env, user, test, testId, pupilId, str(body.reason, 200));
+  if (action === 'cancel') return cancelResit(env, user, testId, pupilId);
+  throw new HttpError(400, 'Unknown action.');
+}
+
+async function grantResit(env, user, test, testId, pupilId, reason) {
+  if (!test.published) throw new HttpError(409, 'Publish this test first, so the pupil can open it for the retake.');
+  const gid = pairId(testId, pupilId);
+
+  return runTransaction(env, async txn => {
+    const grant = await fsGet(env, 'cbt_resits/' + gid, txn);
+
+    // Already waiting for the pupil: pressing the button twice changes nothing.
+    if (grant && grant.data.status === 'open') {
+      return { writes: [], value: { ok: true, already: true, status: 'open', resitCount: resitCountOf(grant) } };
+    }
+
+    const aid = attemptIdFor(testId, pupilId, latestAttemptNo(grant));
+    const [attempt, result, review] = await Promise.all([
+      fsGet(env, 'cbt_attempts/' + aid, txn),
+      fsGet(env, 'cbt_results/' + gid, txn),
+      fsGet(env, 'cbt_reviews/' + gid, txn)
+    ]);
+
+    const now = new Date();
+    const previous = grant && Array.isArray(grant.data.previous) ? grant.data.previous.slice() : [];
+    const writes = [];
+    let supersededAttemptId = null;
+
+    if (attempt && attempt.data.status === 'in_progress') {
+      // The pupil is in the middle of the test (or the device died and it was never handed in).
+      // Cut that attempt off so an old browser tab cannot hand it in later.
+      previous.push(summariseUnfinished(attempt.data));
+      supersededAttemptId = (grant && grant.data.supersededAttemptId) || null;
+      writes.push(wUpdate(env, 'cbt_attempts/' + aid, { status: 'reset', resetAt: now, resetBy: user.uid }, attempt.updateTime));
+    } else if (result) {
+      // A finished result exists. Keep it where it is until the new one replaces it, and file a full copy.
+      previous.push(summariseResult(result.data));
+      writes.push(wSet(env, 'cbt_resit_archive/' + gid + '_' + previous.length, {
+        testId, pupilId, resultId: gid, archivedAt: now, archivedBy: user.uid,
+        result: result.data, answers: review && Array.isArray(review.data.answers) ? review.data.answers : []
+      }));
+      if (attempt && attempt.data.status === 'completed') {
+        supersededAttemptId = aid;
+        writes.push(wUpdate(env, 'cbt_attempts/' + aid, { status: 'superseded', supersededAt: now }, attempt.updateTime));
+      }
+    } else {
+      throw new HttpError(409, 'This pupil has not started the test yet, so there is nothing to reset. They can simply open it.');
+    }
+
+    const count = resitCountOf(grant) + 1;
+    writes.push(wSet(env, 'cbt_resits/' + gid, {
+      testId, pupilId, classId: test.classId || '', status: 'open', resitCount: count,
+      grantedBy: user.uid, grantedAt: now, reason: reason || '', previous,
+      supersededAttemptId, startedAt: null, usedAt: null
+    }));
+    return { writes, value: { ok: true, status: 'open', resitCount: count } };
+  });
+}
+
+async function cancelResit(env, user, testId, pupilId) {
+  const gid = pairId(testId, pupilId);
+
+  return runTransaction(env, async txn => {
+    const grant = await fsGet(env, 'cbt_resits/' + gid, txn);
+    if (!grant || grant.data.status !== 'open') {
+      throw new HttpError(409, grant && grant.data.status === 'started'
+        ? 'The pupil has already started the retake, so it cannot be cancelled now.'
+        : 'There is no waiting retake to cancel for this pupil.');
+    }
+    const result = await fsGet(env, 'cbt_results/' + gid, txn);
+    const previous = cancelTrail(grant.data.previous);
+    if (!result || !previous) {
+      throw new HttpError(409, 'There is no earlier result to go back to, so this cannot be cancelled. The pupil can simply start the test.');
+    }
+    previous.pop();
+
+    const now = new Date();
+    const writes = [];
+    const oldId = grant.data.supersededAttemptId;
+    if (oldId) {
+      const old = await fsGet(env, 'cbt_attempts/' + oldId, txn);
+      if (old && old.data.status === 'superseded') {
+        writes.push(wUpdate(env, 'cbt_attempts/' + oldId, { status: 'completed' }, old.updateTime));
+      }
+    }
+    writes.push(wUpdate(env, 'cbt_resits/' + gid, { status: 'cancelled', cancelledAt: now, cancelledBy: user.uid, previous }, grant.updateTime));
+    return { writes, value: { ok: true, status: 'cancelled' } };
+  });
+}
+
+// Which tests may this pupil retake right now? (Used by the pupil portal to show the Retake button.)
+async function cbtMyResits(env, request) {
+  const user = await requireUser(env, request, ['pupil']);
+  const rows = await fsQuery(env, 'cbt_resits', [['pupilId', user.uid]]);
+  return { ok: true, testIds: rows.filter(r => resitIsActive({ data: r.data })).map(r => r.data.testId) };
 }
 
 /* ───────────────────────── Fees and payments ───────────────────────── */
