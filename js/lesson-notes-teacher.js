@@ -198,8 +198,8 @@ function _lnRenderNoteCards(notes, container) {
     // Show rejection reason as a small callout if rejected
     const rejectionCallout = (note.status === 'rejected' && note.adminFeedback)
       ? `<div style="margin-top:var(--space-sm); padding:var(--space-sm) var(--space-md); 
-                     background:#fef2f2; border-left:3px solid var(--color-danger); 
-                     border-radius:0 var(--radius-sm) var(--radius-sm) 0;
+                     background:#fef2f2; border:1px solid #fecaca; 
+                     border-radius:var(--radius-sm);
                      font-size:var(--text-xs); color:#7f1d1d;">
            <strong>Feedback:</strong> ${_lnEscape(note.adminFeedback)}
          </div>`

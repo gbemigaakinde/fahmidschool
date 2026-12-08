@@ -151,17 +151,17 @@
   function _priorityStyles(priority) {
     var map = {
       urgent: {
-        wrapper: 'background:#fef2f2;border:1px solid #fecaca;border-left:4px solid #dc2626;',
+        wrapper: 'background:#fef2f2;border:1px solid #fecaca;',
         icon:    'background:#fecaca;color:#dc2626;',
         iconClass: 'ph ph-warning'
       },
       important: {
-        wrapper: 'background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;',
+        wrapper: 'background:#fffbeb;border:1px solid #fde68a;',
         icon:    'background:#fde68a;color:#d97706;',
         iconClass: 'ph ph-star'
       },
       normal: {
-        wrapper: 'background:#eff6ff;border:1px solid #bfdbfe;border-left:4px solid #1a56db;',
+        wrapper: 'background:#eff6ff;border:1px solid #bfdbfe;',
         icon:    'background:#bfdbfe;color:#1a56db;',
         iconClass: 'ph ph-megaphone'
       }

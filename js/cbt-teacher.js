@@ -67,6 +67,191 @@ let _cbtResitError = '';            // set when the server could not be asked
 let _cbtViewed = { id: null, title: '' };
 const _cbtPupilNames = new Map();   // pupilId -> name, so names are only fetched once
 
+// ── Test list grouping: session → term → tests ─────────────────────────────
+// Only the current term is laid out in full. Everything else is folded away.
+const CBT_TERMS = ['First Term', 'Second Term', 'Third Term'];
+const _cbtOpenGroups = new Set();   // folded groups the teacher has opened (kept across reloads)
+
+const cbtSessionName = s => String(s || '').trim().replace(/-/g, '/');
+const cbtTermKey     = (session, term) => `${cbtSessionName(session)}|${term || ''}`;
+const cbtCountText   = n => `${n} test${n === 1 ? '' : 's'}`;
+
+// Splits [{ id, data }] into { termName: [items] }
+function cbtByTerm(items) {
+    const map = new Map();
+    items.forEach(item => {
+        const term = item.data.term || 'Term not recorded';
+        if (!map.has(term)) map.set(term, []);
+        map.get(term).push(item);
+    });
+    return map;
+}
+
+// Third Term first, so the most recent term is always at the top
+function cbtSortedTerms(map) {
+    return [...map.keys()].sort((a, b) => CBT_TERMS.indexOf(b) - CBT_TERMS.indexOf(a));
+}
+
+// One test card. Question and submission counts are fetched here, so folded
+// groups cost nothing until they are opened.
+async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
+    const now = new Date();
+
+    let status = 'open';
+    let statusLabel = 'Open';
+    if (!t.published) { status = 'draft'; statusLabel = 'Draft'; }
+    // Pupils only see the current term, so older published tests are not really "Open"
+    else if (!isCurrent) { status = 'draft'; statusLabel = 'Published'; }
+    else if (t.expiryDate && t.expiryDate.toDate() < now) { status = 'expired'; statusLabel = 'Expired'; }
+    else if (t.scheduledDate && t.scheduledDate.toDate() > now) { status = 'upcoming'; statusLabel = 'Scheduled'; }
+
+    const [qSnap, aSnap] = await Promise.all([
+        db.collection('cbt_questions').where('testId', '==', tid).get(),
+        db.collection('cbt_attempts').where('testId', '==', tid).where('status', '==', 'completed').get()
+    ]);
+    const qCount = qSnap.size;
+    const attemptCount = aSnap.size;
+
+    const statusColors = {
+        open:     { bg: '#dbeafe', color: '#1e40af' },
+        draft:    { bg: '#f1f5f9', color: '#475569' },
+        upcoming: { bg: '#fef3c7', color: '#92400e' },
+        expired:  { bg: '#fee2e2', color: '#991b1b' }
+    };
+    const sc = statusColors[status] || statusColors.open;
+
+    const publishBtnStyle = t.published
+        ? 'background:#fef3c7;border:1px solid #f59e0b;color:#92400e;'
+        : 'background:#dcfce7;border:1px solid #16a34a;color:#14532d;';
+
+    const scheduleHTML = t.scheduledDate
+        ? `<div class="cbt-card-date">Opens: ${t.scheduledDate.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>`
+        : '';
+    const expiryHTML = t.expiryDate
+        ? `<div class="cbt-card-date">Closes: ${t.expiryDate.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>`
+        : '';
+
+    const card = document.createElement('div');
+    card.className = 'cbt-mgr-card';
+
+    // Title is set via textContent after creation — never via innerHTML
+    // so no character in the title can ever break the HTML structure
+    card.innerHTML = `
+        <div class="cbt-mgr-card__top">
+            <div class="cbt-mgr-card__title-row">
+                <span class="cbt-mgr-card__title" data-title-slot></span>
+                <span class="cbt-mgr-status-pill" style="background:${sc.bg};color:${sc.color};">
+                    <span class="cbt-status-dot" aria-hidden="true"></span>${statusLabel}
+                </span>
+            </div>
+            <div class="cbt-mgr-card__meta">
+                <span><span data-subject-slot></span></span>
+                <span><span data-class-slot></span></span>
+                <span>${qCount} question${qCount !== 1 ? 's' : ''}</span>
+                <span>${t.timerMinutes ? t.timerMinutes + ' min' : 'No timer'}</span>
+                <span>${attemptCount} submitted</span>
+            </div>
+            ${scheduleHTML}${expiryHTML}
+        </div>
+        <div class="cbt-mgr-card__actions">
+            <button class="cbt-mgr-btn cbt-mgr-btn--edit" data-tid="${tid}" data-action="edit">
+                <i data-lucide="pencil" style="width:13px;height:13px;" aria-hidden="true"></i>
+                Edit
+            </button>
+            <button class="cbt-mgr-btn cbt-mgr-btn--results" data-tid="${tid}" data-action="results">
+                <i data-lucide="bar-chart-2" style="width:13px;height:13px;" aria-hidden="true"></i>
+                Results
+            </button>
+            <button class="cbt-mgr-btn cbt-mgr-btn--publish" data-tid="${tid}" data-action="publish" style="${publishBtnStyle}">
+                <i data-lucide="${t.published ? 'eye-off' : 'send'}" style="width:13px;height:13px;" aria-hidden="true"></i>
+                ${t.published ? 'Unpublish' : 'Publish'}
+            </button>
+            <button class="cbt-mgr-btn cbt-mgr-btn--delete" data-tid="${tid}" data-action="delete">
+                <i data-lucide="trash-2" style="width:13px;height:13px;" aria-hidden="true"></i>
+                Delete
+            </button>
+        </div>
+    `;
+
+    // Set text content safely — no HTML injection possible
+    card.querySelector('[data-title-slot]').textContent   = t.title   || '(Untitled)';
+    card.querySelector('[data-subject-slot]').textContent = t.subject || '—';
+    card.querySelector('[data-class-slot]').textContent   = t.className || '—';
+
+    // Attach events — title is read from the Map, never from the DOM
+    card.querySelectorAll('[data-action]').forEach(btn => {
+        btn.addEventListener('click', function(e) {
+            e.stopPropagation();
+            const action    = this.dataset.action;
+            const id        = this.dataset.tid;
+            const testEntry = _cbtTestMap.get(id);
+            const title     = testEntry?.title || '(Untitled)';
+            const published = testEntry?.published || false;
+
+            if (action === 'edit')    editCbtTest(id);
+            if (action === 'results') viewCbtResults(id, title);
+            if (action === 'publish') togglePublish(id, published);
+            if (action === 'delete')  deleteCbtTest(id, title);
+        });
+    });
+
+    return card;
+}
+
+// Builds the cards for a group into `body`
+async function cbtFillGroup(body, items, isCurrent) {
+    body.innerHTML = '<p class="cbt-group__note">Loading tests…</p>';
+    try {
+        const cards = await Promise.all(items.map(item => cbtBuildTestCard(item, isCurrent)));
+        body.replaceChildren(...cards);
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+        return true;
+    } catch (err) {
+        console.error('Error loading CBT tests:', err);
+        body.innerHTML = '<p class="cbt-group__note cbt-group__note--error">Could not load these tests. Close this group and open it again.</p>';
+        return false;
+    }
+}
+
+// A fold-away group. `fill(body)` runs the first time it is opened.
+function cbtFoldGroup({ key, title, count, level, fill }) {
+    const group = document.createElement('div');
+    group.className = `cbt-group cbt-group--${level}`;
+    group.innerHTML = `
+        <button type="button" class="cbt-group__toggle" aria-expanded="false">
+            <i data-lucide="chevron-right" class="cbt-group__chevron" aria-hidden="true"></i>
+            <span class="cbt-group__name"></span>
+            <span class="cbt-group__count"></span>
+        </button>
+        <div class="cbt-group__body" hidden></div>`;
+    group.querySelector('.cbt-group__name').textContent  = title;
+    group.querySelector('.cbt-group__count').textContent = count;
+
+    const toggle = group.querySelector('.cbt-group__toggle');
+    const body   = group.querySelector('.cbt-group__body');
+    let filled = false;
+
+    const setOpen = async open => {
+        toggle.setAttribute('aria-expanded', String(open));
+        body.hidden = !open;
+        if (open) _cbtOpenGroups.add(key); else _cbtOpenGroups.delete(key);
+        if (open && !filled) {
+            filled = true;
+            if (await fill(body) === false) filled = false;
+        }
+    };
+    toggle.addEventListener('click', () => setOpen(body.hidden));
+    if (_cbtOpenGroups.has(key)) setOpen(true);
+    return group;
+}
+
+function cbtSectionLabel(text) {
+    const h = document.createElement('h4');
+    h.className = 'cbt-section-label';
+    h.textContent = text;
+    return h;
+}
+
 async function loadCbtTests(container) {
     if (!window.currentUser) return;
     const listEl = document.getElementById('cbt-tests-list');
@@ -75,9 +260,10 @@ async function loadCbtTests(container) {
     _cbtTestMap.clear();
 
     try {
-        const snap = await db.collection('cbt_tests')
-            .where('teacherId', '==', window.currentUser.uid)
-            .get();
+        const [snap, settings] = await Promise.all([
+            db.collection('cbt_tests').where('teacherId', '==', window.currentUser.uid).get(),
+            window.getCurrentSettings()
+        ]);
 
         if (snap.empty) {
             listEl.innerHTML = `
@@ -90,124 +276,93 @@ async function loadCbtTests(container) {
             return;
         }
 
-        const docs = snap.docs.slice().sort((a, b) => {
-            const ta = a.data().createdAt?.toMillis?.() || 0;
-            const tb = b.data().createdAt?.toMillis?.() || 0;
-            return tb - ta;
+        const curSession = cbtSessionName(settings.session);
+        const curTerm    = settings.term;
+
+        // Newest first inside every group
+        const items = snap.docs
+            .map(doc => ({ id: doc.id, data: doc.data() }))
+            .sort((a, b) => (b.data.createdAt?.toMillis?.() || 0) - (a.data.createdAt?.toMillis?.() || 0));
+        items.forEach(({ id, data }) => _cbtTestMap.set(id, { ...data, id }));
+
+        const sessions = new Map();
+        items.forEach(item => {
+            const name = cbtSessionName(item.data.session) || 'Session not recorded';
+            if (!sessions.has(name)) sessions.set(name, []);
+            sessions.get(name).push(item);
         });
+
+        const thisSession  = cbtByTerm(sessions.get(curSession) || []);
+        const currentItems = thisSession.get(curTerm) || [];
+        thisSession.delete(curTerm);
+        sessions.delete(curSession);
 
         listEl.innerHTML = '';
 
-        for (const doc of docs) {
-            const t   = doc.data();
-            const tid = doc.id;
-            const now = new Date();
+        // 1. Current term, laid out in full
+        const current = document.createElement('div');
+        current.className = 'cbt-current';
+        current.innerHTML = `
+            <div class="cbt-current__head">
+                <h4 class="cbt-current__title"></h4>
+                <span class="cbt-current__tag">Current term</span>
+            </div>
+            <p class="cbt-current__sub"></p>
+            <div class="cbt-current__body"></div>`;
+        current.querySelector('.cbt-current__title').textContent = `${curTerm}, ${curSession}`;
+        const drafts = currentItems.filter(i => !i.data.published).length;
+        current.querySelector('.cbt-current__sub').textContent = currentItems.length
+            ? `${cbtCountText(currentItems.length)}${drafts ? `, ${drafts} still in draft` : ''}`
+            : 'No tests for this term yet. Click "Create New Test" to set one.';
+        listEl.appendChild(current);
 
-            // Store in map for safe retrieval on button click
-            _cbtTestMap.set(tid, { ...t, id: tid });
+        // 2. Other terms of the current session
+        const termGroup = (session, term, list, level) => cbtFoldGroup({
+            key: cbtTermKey(session, term),
+            title: term,
+            count: cbtCountText(list.length),
+            level,
+            fill: body => cbtFillGroup(body, list, false)
+        });
 
-            let status = 'open';
-            let statusLabel = 'Open';
-            if (!t.published) { status = 'draft'; statusLabel = 'Draft'; }
-            else if (t.expiryDate && t.expiryDate.toDate() < now) { status = 'expired'; statusLabel = 'Expired'; }
-            else if (t.scheduledDate && t.scheduledDate.toDate() > now) { status = 'upcoming'; statusLabel = 'Scheduled'; }
+        if (thisSession.size) {
+            listEl.appendChild(cbtSectionLabel(`Other terms in ${curSession}`));
+            cbtSortedTerms(thisSession).forEach(term =>
+                listEl.appendChild(termGroup(curSession, term, thisSession.get(term), 'term')));
+        }
 
-            const qSnap = await db.collection('cbt_questions').where('testId', '==', tid).get();
-            const qCount = qSnap.size;
-
-            const aSnap = await db.collection('cbt_attempts')
-                .where('testId', '==', tid)
-                .where('status', '==', 'completed')
-                .get();
-            const attemptCount = aSnap.size;
-
-            const statusColors = {
-                open:     { bg: '#dbeafe', color: '#1e40af' },
-                draft:    { bg: '#f1f5f9', color: '#475569' },
-                upcoming: { bg: '#fef3c7', color: '#92400e' },
-                expired:  { bg: '#fee2e2', color: '#991b1b' }
-            };
-            const sc = statusColors[status] || statusColors.open;
-
-            const publishBtnStyle = t.published
-                ? 'background:#fef3c7;border:1px solid #f59e0b;color:#92400e;'
-                : 'background:#dcfce7;border:1px solid #16a34a;color:#14532d;';
-
-            const scheduleHTML = t.scheduledDate
-                ? `<div class="cbt-card-date">Opens: ${t.scheduledDate.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>`
-                : '';
-            const expiryHTML = t.expiryDate
-                ? `<div class="cbt-card-date">Closes: ${t.expiryDate.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>`
-                : '';
-
-            const card = document.createElement('div');
-            card.className = 'cbt-mgr-card';
-
-            // Title is set via textContent after creation — never via innerHTML
-            // so no character in the title can ever break the HTML structure
-            card.innerHTML = `
-                <div class="cbt-mgr-card__top">
-                    <div class="cbt-mgr-card__title-row">
-                        <span class="cbt-mgr-card__title" data-title-slot></span>
-                        <span class="cbt-mgr-status-pill" style="background:${sc.bg};color:${sc.color};">
-                            <span class="cbt-status-dot" aria-hidden="true"></span>${statusLabel}
-                        </span>
-                    </div>
-                    <div class="cbt-mgr-card__meta">
-                        <span><span data-subject-slot></span></span>
-                        <span><span data-class-slot></span></span>
-                        <span>${qCount} question${qCount !== 1 ? 's' : ''}</span>
-                        <span>${t.timerMinutes ? t.timerMinutes + ' min' : 'No timer'}</span>
-                        <span>${attemptCount} submitted</span>
-                    </div>
-                    ${scheduleHTML}${expiryHTML}
-                </div>
-                <div class="cbt-mgr-card__actions">
-                    <button class="cbt-mgr-btn cbt-mgr-btn--edit" data-tid="${tid}" data-action="edit">
-                        <i data-lucide="pencil" style="width:13px;height:13px;" aria-hidden="true"></i>
-                        Edit
-                    </button>
-                    <button class="cbt-mgr-btn cbt-mgr-btn--results" data-tid="${tid}" data-action="results">
-                        <i data-lucide="bar-chart-2" style="width:13px;height:13px;" aria-hidden="true"></i>
-                        Results
-                    </button>
-                    <button class="cbt-mgr-btn cbt-mgr-btn--publish" data-tid="${tid}" data-action="publish" style="${publishBtnStyle}">
-                        <i data-lucide="${t.published ? 'eye-off' : 'send'}" style="width:13px;height:13px;" aria-hidden="true"></i>
-                        ${t.published ? 'Unpublish' : 'Publish'}
-                    </button>
-                    <button class="cbt-mgr-btn cbt-mgr-btn--delete" data-tid="${tid}" data-action="delete">
-                        <i data-lucide="trash-2" style="width:13px;height:13px;" aria-hidden="true"></i>
-                        Delete
-                    </button>
-                </div>
-            `;
-
-            // Set text content safely — no HTML injection possible
-            card.querySelector('[data-title-slot]').textContent   = t.title   || '(Untitled)';
-            card.querySelector('[data-subject-slot]').textContent = t.subject || '—';
-            card.querySelector('[data-class-slot]').textContent   = t.className || '—';
-
-            // Attach events — title is read from the Map, never from the DOM
-            card.querySelectorAll('[data-action]').forEach(btn => {
-                btn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    const action    = this.dataset.action;
-                    const id        = this.dataset.tid;
-                    const testEntry = _cbtTestMap.get(id);
-                    const title     = testEntry?.title || '(Untitled)';
-                    const published = testEntry?.published || false;
-
-                    if (action === 'edit')    editCbtTest(id);
-                    if (action === 'results') viewCbtResults(id, title);
-                    if (action === 'publish') togglePublish(id, published);
-                    if (action === 'delete')  deleteCbtTest(id, title);
+        // 3. Every other session, newest first, at the bottom
+        if (sessions.size) {
+            listEl.appendChild(cbtSectionLabel('Other sessions'));
+            [...sessions.keys()]
+                .sort((a, b) => cbtSessionYear(b) - cbtSessionYear(a))
+                .forEach(name => {
+                    const terms = cbtByTerm(sessions.get(name));
+                    listEl.appendChild(cbtFoldGroup({
+                        key: name,
+                        title: name,
+                        count: cbtCountText(sessions.get(name).length),
+                        level: 'session',
+                        fill: body => {
+                            body.replaceChildren(...cbtSortedTerms(terms).map(term =>
+                                termGroup(name, term, terms.get(term), 'nested')));
+                            if (typeof lucide !== 'undefined') lucide.createIcons();
+                        }
+                    }));
                 });
-            });
+        }
 
-            listEl.appendChild(card);
+        if (thisSession.size || sessions.size) {
+            const note = document.createElement('p');
+            note.className = 'cbt-group__note';
+            note.textContent = 'Pupils only see tests from the current term.';
+            listEl.appendChild(note);
         }
 
         if (typeof lucide !== 'undefined') lucide.createIcons();
+
+        const body = current.querySelector('.cbt-current__body');
+        if (currentItems.length) await cbtFillGroup(body, currentItems, true);
 
     } catch (err) {
         console.error('Error loading CBT tests:', err);
@@ -1376,7 +1531,8 @@ async function saveCbtTest(publish = false) {
         totalMarks:  questions.reduce((t, q) => t + (Number(q.marks) || 1), 0),
         hasTheory:   questions.some(q => q.type === 'theory'),
         teacherId:   window.currentUser.uid,
-        session:     settings.session,
+        // An existing test keeps the session it was created in
+        session:     (cbtEditingTestId && _cbtTestMap.get(cbtEditingTestId)?.session) || settings.session,
         updatedAt:   firebase.firestore.FieldValue.serverTimestamp()
     };
 
@@ -1387,6 +1543,10 @@ async function saveCbtTest(publish = false) {
         window.showToast?.('Saving test…', 'info', 3000);
 
         let testDocId = cbtEditingTestId;
+
+        // Make sure the group holding this test is open when the list comes back
+        _cbtOpenGroups.add(cbtSessionName(testDocData.session));
+        _cbtOpenGroups.add(cbtTermKey(testDocData.session, term));
 
         if (testDocId) {
             // Update existing test
@@ -1738,7 +1898,7 @@ function renderCbtResultsTable(content) {
             <div class="stat-card stat-card-primary"><h3>Average</h3><div class="stat-number" style="color:#1a56db!important;-webkit-text-fill-color:#1a56db!important;">${avgPct}%</div></div>
             <div class="stat-card stat-card-primary"><h3>Highest</h3><div class="stat-number" style="color:#16a34a!important;-webkit-text-fill-color:#16a34a!important;">${highest}%</div></div>
             <div class="stat-card stat-card-orange"><h3>Lowest</h3><div class="stat-number">${lowest}%</div></div>
-            <div class="stat-card" style="border-left:3px solid #f59e0b;"><h3>Flagged</h3><div class="stat-number" style="color:#f59e0b!important;-webkit-text-fill-color:#f59e0b!important;">${flaggedSubmissions}</div></div>
+            <div class="stat-card"><h3>Flagged</h3><div class="stat-number" style="color:#f59e0b!important;-webkit-text-fill-color:#f59e0b!important;">${flaggedSubmissions}</div></div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
             <button type="button" class="btn tp-btn-primary" data-action="send-all" style="padding:9px 16px;font-size:13px;">
