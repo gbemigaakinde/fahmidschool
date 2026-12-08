@@ -2161,20 +2161,90 @@ function cbtDefaultComponent(type) {
     return 'assignment';
 }
 
+// Fresh copy of one test's results and retake permissions, used when several tests are combined.
+const _cbtPartCache = new Map();
+async function cbtLoadPart(tid, force) {
+    if (!force && _cbtPartCache.has(tid)) return _cbtPartCache.get(tid);
+    const t = _cbtTestMap.get(tid);
+    if (!t) throw new Error('One of the chosen tests could not be found. Please reopen the test list and try again.');
+    const label = t.title || 'a test';
+    let snap;
+    try { snap = await db.collection('cbt_results').where('testId', '==', tid).get(); }
+    catch (e) { throw new Error(`Could not read the results of "${label}". Please try again.`); }
+    const results = new Map();
+    snap.docs.forEach(d => { const r = { id: d.id, ...d.data() }; results.set(r.pupilId, r); });
+    const resits = new Map();
+    try {
+        const res = await cbtResitApi({ testId: tid, action: 'list' });
+        (res.resits || []).forEach(r => resits.set(r.pupilId, r));
+    } catch (e) {
+        throw new Error(`Could not check retakes for "${label}": ${e.message || 'the school server did not answer.'}`);
+    }
+    const first = [...results.values()].find(r => cbtNum(r.total) > 0);
+    const part = { testId: tid, test: t, results, resits, total: first ? cbtNum(first.total) : 0 };
+    _cbtPartCache.set(tid, part);
+    return part;
+}
+
+// Suggested marks for each test when several are combined: each test counts for its own marks when they fit
+// inside the limit, otherwise the limit is shared out in proportion to the test sizes.
+function cbtDefaultShares(totals, max) {
+    const n = totals.length;
+    const sum = totals.reduce((a, b) => a + b, 0);
+    let shares;
+    if (totals.every(t => t > 0) && sum <= max) shares = totals.slice();
+    else if (totals.every(t => t > 0)) shares = totals.map(t => Math.max(0.5, cbtRound5(max * t / sum)));
+    else shares = totals.map(() => Math.max(0.5, cbtRound5(max / n)));
+    let diff = cbtRound5(max - shares.reduce((a, b) => a + b, 0));
+    if (diff !== 0 && !(totals.every(t => t > 0) && sum <= max)) {
+        let big = 0; shares.forEach((v, i) => { if (v > shares[big]) big = i; });
+        shares[big] = Math.max(0.5, cbtRound5(shares[big] + diff));
+    }
+    return shares;
+}
+
 // Works out, pupil by pupil, what would happen. Writes nothing.
-async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overwrite, rows }) {
+// "combine" is null for one test, or a list of { testId, share } (this test first) to add several tests together.
+async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overwrite, rows, combine, missingAsZero, onlyPupilId, fresh }) {
     const comp = CBT_COMPONENTS.find(c => c.key === field);
     const settings = await window.getCurrentSettings();
     const session = settings.session || '';
     const encoded = session.replace(/\//g, '-');
+    const combined = !!(combine && combine.length > 1);
 
-    const plan = { blocked: '', items: [], session, settings, comp };
+    const plan = { blocked: '', info: '', items: [], session, settings, comp, combined };
 
     if (test.session && session && test.session !== session) {
         plan.blocked = `This test belongs to ${test.session}, but the current session is ${session}. Scores can only be sent to the current session's Results.`;
         return plan;
     }
     if (!term || !subject) { plan.blocked = 'Choose the term and subject first.'; return plan; }
+
+    // Which tests, and how many marks each one counts for
+    let parts;
+    if (combined) {
+        const seen = new Set();
+        for (const c of combine) {
+            const t = _cbtTestMap.get(c.testId);
+            if (!t) { plan.blocked = 'One of the chosen tests could not be found. Please reopen the test list and try again.'; return plan; }
+            if (seen.has(c.testId)) { plan.blocked = 'The same test was chosen twice.'; return plan; }
+            seen.add(c.testId);
+            if (t.classId !== cls.id) { plan.blocked = `"${t.title || 'A test'}" was set for a different class, so it cannot be combined here.`; return plan; }
+            if (t.session && session && t.session !== session) {
+                plan.blocked = `"${t.title || 'A test'}" belongs to ${t.session}, but the current session is ${session}.`; return plan;
+            }
+            const share = Number(c.share);
+            if (!isFinite(share) || share <= 0) { plan.blocked = `Enter how many marks "${t.title || 'each test'}" counts for. It must be more than 0.`; return plan; }
+        }
+        const sumShare = combine.reduce((a, c) => a + Number(c.share), 0);
+        if (sumShare > comp.max + 1e-9) {
+            plan.blocked = `These marks add up to ${cbtRound5(sumShare)}, which is more than the ${comp.label} limit of ${comp.max}. Lower one of them.`;
+            return plan;
+        }
+        plan.info = sumShare < comp.max - 1e-9
+            ? `Full marks on every test gives ${cbtRound5(sumShare)} out of ${comp.max}.`
+            : '';
+    }
 
     // Results already sent to the admin cannot be changed
     try {
@@ -2189,40 +2259,83 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
         if (lock && lock.locked) { plan.blocked = `${subject} results for ${term} are locked.`; return plan; }
     } catch (e) { /* same as the Results page */ }
 
+    // Gather each test's scores (one test: what is already on screen)
+    if (combined) {
+        parts = [];
+        try {
+            for (const c of combine) {
+                const p = await cbtLoadPart(c.testId, fresh);
+                if (!p.results.size) { plan.blocked = `Nobody has submitted "${p.test.title || 'a test'}" yet, so it cannot be combined.`; return plan; }
+                parts.push({ ...p, share: Number(c.share) });
+            }
+        } catch (e) { plan.blocked = e.message || 'Could not check the other tests.'; return plan; }
+    } else {
+        const m = new Map(); rows.forEach(r => m.set(r.pupilId, r));
+        parts = [{ testId, test, results: m, resits: _cbtResitMap, total: 0, share: comp.max }];
+    }
+    const selectedIds = parts.map(p => p.testId);
+    const titleOf = p => p.test.title || 'Test';
+
+    const ids = [];
+    parts.forEach(p => p.results.forEach((r, pid) => { if (!ids.includes(pid) && (!onlyPupilId || pid === onlyPupilId)) ids.push(pid); }));
+
     const working = window.cbtResultsBridge?.getWorkingScores(cls.id, term, subject) || {};
     const pupils = window.allPupils || [];
 
-    for (const r of rows) {
-        const item = { pupilId: r.pupilId, name: r.pupilName, result: r, action: 'skip', reason: '', value: 0, existing: 0, draft: null };
+    for (const pid of ids) {
+        const firstRow = parts.map(p => p.results.get(pid)).find(Boolean);
+        const name = (firstRow && firstRow.pupilName) || await cbtPupilName(pid);
+        const item = { pupilId: pid, name, display: '', action: 'skip', reason: '', value: 0, existing: 0, draft: null, source: null };
         plan.items.push(item);
 
-        const pupil = pupils.find(p => p.id === r.pupilId);
-        const g = _cbtResitMap.get(r.pupilId);
-        const total = cbtNum(r.total);
-
+        const pupil = pupils.find(p => p.id === pid);
         if (!pupil || (pupil.class && pupil.class.id && pupil.class.id !== cls.id)) { item.reason = 'No longer in this class'; continue; }
         if (typeof window.isSubjectApplicableToPupil === 'function' && !window.isSubjectApplicableToPupil(subject, pupil.religion)) { item.reason = 'Subject does not apply to this pupil'; continue; }
-        if (g && (g.status === 'open' || g.status === 'started')) { item.reason = 'Retake in progress, send after it'; continue; }
-        if (r.pendingReview) { item.reason = 'Written answers not marked yet'; continue; }
-        if (total <= 0) { item.reason = 'Test has no marks'; continue; }
+
+        // Every test must be ready for this pupil
+        let raw = 0, problem = '';
+        const shown = [], src = [];
+        for (const p of parts) {
+            const tag = combined ? `${titleOf(p)}: ` : '';
+            const g = p.resits.get(pid);
+            if (g && (g.status === 'open' || g.status === 'started')) { problem = combined ? `Retake in progress for ${titleOf(p)}, send after it` : 'Retake in progress, send after it'; break; }
+            const r = p.results.get(pid);
+            if (!r) {
+                if (missingAsZero && p.total > 0) { shown.push(`0/${p.total}`); src.push({ testId: p.testId, testTitle: titleOf(p), resultId: '', score: 0, total: p.total, share: p.share }); continue; }
+                problem = `No score for ${titleOf(p)}`; break;
+            }
+            if (r.pendingReview) { problem = combined ? `${titleOf(p)}: written answers not marked yet` : 'Written answers not marked yet'; break; }
+            const total = cbtNum(r.total);
+            if (total <= 0) { problem = combined ? `${tag}test has no marks` : 'Test has no marks'; break; }
+            raw += cbtNum(r.score) / total * p.share;
+            shown.push(`${cbtNum(r.score)}/${total}`);
+            src.push({ testId: p.testId, testTitle: titleOf(p), resultId: r.id || '', score: cbtNum(r.score), total, share: p.share });
+        }
+        item.display = shown.join(' + ');
+        if (problem) { item.reason = problem; continue; }
 
         let draft = null;
         try {
-            const d = await db.collection('results_draft').doc(`${r.pupilId}_${term}_${subject}`).get();
+            const d = await db.collection('results_draft').doc(`${pid}_${term}_${subject}`).get();
             if (d.exists) draft = d.data();
         } catch (e) { /* treated as no draft */ }
         item.draft = draft;
 
-        const fresh = draft && draft.session === session;    // a draft from an older session counts as empty
-        const w = working[r.pupilId];
-        const read = key => w ? cbtNum(w[key]) : (fresh ? cbtNum(key === 'exam' ? draft.examScore : draft[key]) : 0);
+        const fresher = draft && draft.session === session;    // a draft from an older session counts as empty
+        const w = working[pid];
+        const read = key => w ? cbtNum(w[key]) : (fresher ? cbtNum(key === 'exam' ? draft.examScore : draft[key]) : 0);
         item.existing = read(field);
 
-        item.value = Math.min(comp.max, Math.max(0, cbtRound5(cbtNum(r.score) / total * comp.max)));
+        item.value = Math.min(comp.max, Math.max(0, cbtRound5(raw)));
+        item.source = combined
+            ? { testId, testIds: selectedIds, combined: true, testTitle: parts.map(titleOf).join(' + '), parts: src }
+            : { testId, testTitle: test.title || '', resultId: src[0].resultId, score: src[0].score, total: src[0].total };
 
-        const src = fresh && draft.cbtSources ? draft.cbtSources[field] : null;
-        const fromThisTest = !!src && src.testId === testId && cbtNum(src.value) === item.existing;
-        if (item.existing > 0 && item.existing !== item.value && !fromThisTest && !overwrite) {
+        // A score that an earlier send put there, from tests that are all part of this send, can be updated safely
+        const old = fresher && draft.cbtSources ? draft.cbtSources[field] : null;
+        const oldIds = old ? (Array.isArray(old.testIds) && old.testIds.length ? old.testIds : [old.testId]) : [];
+        const fromThese = !!old && oldIds.length > 0 && oldIds.every(id => selectedIds.includes(id)) && cbtNum(old.value) === item.existing;
+        if (item.existing > 0 && item.existing !== item.value && !fromThese && !overwrite) {
             item.reason = `Already has ${item.existing}`;
             continue;
         }
@@ -2249,6 +2362,10 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
     const terms = ['First Term', 'Second Term', 'Third Term'];
     const subjects = cls.subjects || [];
     const matchSubject = subjects.find(s => String(s).toLowerCase() === String(test.subject || '').toLowerCase()) || '';
+    _cbtPartCache.clear();
+    const others = [..._cbtTestMap.values()]
+        .filter(t => t.id !== testId && t.classId === test.classId && (!t.session || !test.session || t.session === test.session))
+        .sort((a, b) => (String(b.subject) === String(test.subject)) - (String(a.subject) === String(test.subject)));
 
     const overlay = document.createElement('div');
     overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.7);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);';
@@ -2271,6 +2388,20 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
             <select id="cbt-send-term" style="${sel}">
               ${terms.map(t => `<option value="${t}" ${t === (test.term || settings.term) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         </div>
+        ${others.length ? `
+        <div style="border:1.5px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px;">
+          <div style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:2px;">Combine with other tests (optional)</div>
+          <div style="font-size:12px;color:#64748b;margin-bottom:8px;line-height:1.5;">Tick another test to add its marks to this one, for example an objective paper plus a theory paper that together make one Exam score.</div>
+          <div id="cbt-combine-list" style="display:grid;gap:4px;max-height:130px;overflow:auto;">
+            ${others.map(t => `<label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;cursor:pointer;">
+              <input type="checkbox" class="cbt-combine-cb" value="${escHtml(t.id)}">
+              <span>${escHtml(t.title || 'Test')} <span style="color:#94a3b8;">(${escHtml(t.subject || 'No subject')})</span></span></label>`).join('')}
+          </div>
+          <div id="cbt-shares" style="margin-top:10px;"></div>
+          <label id="cbt-zero-row" style="display:none;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-top:8px;cursor:pointer;">
+            <input type="checkbox" id="cbt-send-zero" style="margin-top:2px;">
+            <span>If a pupil did not take one of these tests, count it as 0 (otherwise that pupil is skipped)</span></label>
+        </div>` : ''}
         <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-bottom:14px;cursor:pointer;">
           <input type="checkbox" id="cbt-send-overwrite" style="margin-top:2px;">
           <span>Replace scores that are already entered for pupils (typed by you, or from another test)</span></label>
@@ -2284,11 +2415,46 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
     overlay.querySelector('#cbt-send-field').value = cbtDefaultComponent(test.type);
 
     const $ = id => overlay.querySelector(id);
+    const chosen = new Set();            // other tests ticked for combining
+    const shares = {};                   // testId -> marks it counts for
     const read = () => ({
         field: $('#cbt-send-field').value, subject: $('#cbt-send-subject').value,
-        term: $('#cbt-send-term').value, overwrite: $('#cbt-send-overwrite').checked
+        term: $('#cbt-send-term').value, overwrite: $('#cbt-send-overwrite').checked,
+        combine: chosen.size ? [testId, ...chosen].map(id => ({ testId: id, share: shares[id] })) : null,
+        missingAsZero: !!(overlay.querySelector('#cbt-send-zero') && overlay.querySelector('#cbt-send-zero').checked),
+        onlyPupilId: onlyPupilId || ''
     });
     let current = null, busy = false, token = 0;
+
+    // Shows the "counts for" boxes, with suggested marks
+    async function resetShares() {
+        const box = overlay.querySelector('#cbt-shares');
+        if (!box) return;
+        const zero = overlay.querySelector('#cbt-zero-row');
+        if (!chosen.size) { box.innerHTML = ''; if (zero) zero.style.display = 'none'; return; }
+        const max = CBT_COMPONENTS.find(c => c.key === $('#cbt-send-field').value).max;
+        const idList = [testId, ...chosen];
+        const totals = [];
+        for (const id of idList) {
+            if (id === testId) totals.push(cbtNum((allRows.find(r => cbtNum(r.total) > 0) || {}).total));
+            else totals.push((await cbtLoadPart(id)).total);
+        }
+        const sug = cbtDefaultShares(totals, max);
+        idList.forEach((id, i) => { shares[id] = sug[i]; });
+        if (zero) zero.style.display = 'flex';
+        box.innerHTML = `<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px;">Marks each test counts for (the total cannot go above ${max})</div>` +
+            idList.map(id => {
+                const t = _cbtTestMap.get(id);
+                return `<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:4px;">
+                  <span style="flex:1;min-width:0;">${escHtml((t && t.title) || 'Test')}</span>
+                  <input type="number" class="cbt-share-in" data-id="${escHtml(id)}" min="0.5" step="0.5" value="${sug[idList.indexOf(id)]}"
+                    style="width:80px;padding:6px 8px;border-radius:8px;border:1.5px solid #e2e8f0;font-size:13px;"></div>`;
+            }).join('');
+        box.querySelectorAll('.cbt-share-in').forEach(inp => inp.addEventListener('input', () => {
+            shares[inp.dataset.id] = inp.value === '' ? NaN : Number(inp.value);
+            refresh();
+        }));
+    }
 
     async function refresh() {
         const my = ++token;
@@ -2306,26 +2472,45 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
             $('#cbt-send-preview').innerHTML = `<div style="padding:12px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;">${escHtml(plan.blocked)}</div>`;
             return;
         }
-        const missing = Math.max(0, (window.allPupils || []).filter(p => p.class && p.class.id === cls.id).length - allRows.length);
+        const missing = Math.max(0, (window.allPupils || []).filter(p => p.class && p.class.id === cls.id).length - plan.items.length);
         $('#cbt-send-preview').innerHTML = `
           <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">
             <thead><tr style="text-align:left;color:#64748b;">
-              <th style="padding:6px 8px;">Pupil</th><th style="padding:6px 8px;">CBT score</th>
+              <th style="padding:6px 8px;">Pupil</th><th style="padding:6px 8px;">CBT score${plan.combined ? 's' : ''}</th>
               <th style="padding:6px 8px;">Becomes (/${plan.comp.max})</th><th style="padding:6px 8px;">Note</th></tr></thead>
             <tbody>${plan.items.map(i => `
               <tr style="border-top:1px solid #f1f5f9;${i.action === 'skip' ? 'opacity:.55;' : ''}">
                 <td style="padding:7px 8px;font-weight:600;">${escHtml(i.name)}</td>
-                <td style="padding:7px 8px;">${escHtml(String(i.result.score))}/${escHtml(String(i.result.total))}</td>
+                <td style="padding:7px 8px;">${escHtml(i.display || '')}</td>
                 <td style="padding:7px 8px;font-weight:700;">${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</td>
                 <td style="padding:7px 8px;color:#64748b;">${escHtml(i.reason)}</td></tr>`).join('')}
             </tbody></table></div>
-          ${missing > 0 && !onlyPupilId ? `<p style="font-size:12px;color:#b45309;margin:10px 0 0;">${missing} pupil(s) in this class have no result for this test, so nothing is sent for them.</p>` : ''}`;
+          ${plan.info ? `<p style="font-size:12px;color:#475569;margin:10px 0 0;">${escHtml(plan.info)}</p>` : ''}
+          ${missing > 0 && !onlyPupilId ? `<p style="font-size:12px;color:#b45309;margin:10px 0 0;">${missing} pupil(s) in this class have no result for ${plan.combined ? 'any of these tests' : 'this test'}, so nothing is sent for them.</p>` : ''}`;
         okBtn.textContent = toSend.length ? `Send ${toSend.length} score${toSend.length === 1 ? '' : 's'}` : 'Nothing to send';
         okBtn.disabled = !toSend.length; okBtn.style.opacity = toSend.length ? '1' : '.5';
     }
 
-    ['#cbt-send-field', '#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite']
+    ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite']
         .forEach(id => $(id).addEventListener('change', refresh));
+    $('#cbt-send-field').addEventListener('change', async () => {
+        if (chosen.size) { try { await resetShares(); } catch (e) { window.showToast?.(e.message, 'error', 6000); } }
+        refresh();
+    });
+    overlay.querySelectorAll('.cbt-combine-cb').forEach(cb => cb.addEventListener('change', async () => {
+        cb.disabled = true;
+        if (cb.checked) chosen.add(cb.value); else chosen.delete(cb.value);
+        try { await resetShares(); }
+        catch (e) {
+            chosen.delete(cb.value); cb.checked = false;
+            window.showToast?.(e.message || 'Could not load that test.', 'error', 7000);
+            try { await resetShares(); } catch (e2) { /* nothing more to do */ }
+        }
+        cb.disabled = false;
+        refresh();
+    }));
+    const zeroBox = overlay.querySelector('#cbt-send-zero');
+    if (zeroBox) zeroBox.addEventListener('change', refresh);
     const close = () => { if (!busy) overlay.remove(); };
     $('#cbt-send-cancel').addEventListener('click', close);
     overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
@@ -2338,7 +2523,7 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         try {
             // Check again right now, in case something changed while this window was open
             const v = read();
-            const plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows });
+            const plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows, fresh: true });
             if (plan.blocked) throw new Error(plan.blocked);
             const items = plan.items.filter(i => i.action === 'send');
             if (!items.length) throw new Error('There is nothing to send now.');
@@ -2389,11 +2574,7 @@ async function cbtWriteScoresToDraft({ test, testId, cls, plan, items, field, te
                 updatedAt: firebase.firestore.FieldValue.serverTimestamp(), updatedBy: user.uid,
                 // A note of where this score came from, so sending the same test again can update it safely
                 cbtSources: {
-                    [field]: {
-                        testId, testTitle: test.title || '', resultId: it.result.id || '',
-                        score: cbtNum(it.result.score), total: cbtNum(it.result.total),
-                        value: it.value, sentAt: now, session
-                    }
+                    [field]: { ...it.source, value: it.value, sentAt: now, session }
                 }
             }, { merge: true });
         });
