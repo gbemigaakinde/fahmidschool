@@ -5,6 +5,10 @@
       "destination": "/login.html"
     },
     {
+      "source": "/check-result",
+      "destination": "/check-result.html"
+    },
+    {
       "source": "/party/eosparty",
       "destination": "/party/eosparty.html"
     }
