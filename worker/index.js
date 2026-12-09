@@ -298,7 +298,7 @@ async function fsGet(env, path, txn) {
   return { id: path.split('/').pop(), data: fromFields(r.fields || {}), updateTime: r.updateTime };
 }
 
-async function fsQuery(env, collection, filters, limit, select) {
+async function fsQuery(env, collection, filters, limit, select, txn) {
   const fieldFilters = filters.map(([field, value]) => ({
     fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: toValue(value) }
   }));
@@ -307,7 +307,9 @@ async function fsQuery(env, collection, filters, limit, select) {
   const structuredQuery = { from: [{ collectionId: collection }], where };
   if (limit) structuredQuery.limit = limit;
   if (select) structuredQuery.select = { fields: select.map(f => ({ fieldPath: f })) };
-  const r = await fsFetch(env, docBase(env) + ':runQuery', { method: 'POST', body: JSON.stringify({ structuredQuery }) });
+  const reqBody = { structuredQuery };
+  if (txn) reqBody.transaction = txn;   // read inside a transaction, so the answer cannot change under us
+  const r = await fsFetch(env, docBase(env) + ':runQuery', { method: 'POST', body: JSON.stringify(reqBody) });
   return (Array.isArray(r) ? r : []).filter(x => x.document).map(x => ({
     id: x.document.name.split('/').pop(),
     data: fromFields(x.document.fields || {})
@@ -669,7 +671,10 @@ async function cbtSubmit(env, request, body) {
   const limitSec = (Number(test.timerMinutes) || 0) * 60;
   const late = !!(limitSec && timeTakenSec !== null && timeTakenSec > limitSec + LATE_GRACE_SECONDS);
 
-  const resultId = testId + '_' + user.uid;   // one result per pupil per test, enforced by the database
+  // One result per pupil per test. A retake replaces the pupil's EXISTING result record, wherever it
+  // lives: exams handed in before retakes existed were saved under random ids, not testId_pupilId.
+  const resultId = (resitStarted && grant.data.resultDocId) ? String(grant.data.resultDocId) : testId + '_' + user.uid;
+  const reviewId = (resitStarted && grant.data.reviewDocId) ? String(grant.data.reviewDocId) : resultId;
   const resultFields = {
     testId, testTitle: test.title || '', subject: test.subject || '', term: test.term || '',
     session: test.session || '', className: test.className || '', pupilId: user.uid,
@@ -687,10 +692,20 @@ async function cbtSubmit(env, request, body) {
   const writeRule = resitStarted ? undefined : { mustNotExist: true };
   const writes = [
     wSet(env, 'cbt_results/' + resultId, resultFields, writeRule),
-    wSet(env, 'cbt_reviews/' + resultId, {
+    wSet(env, 'cbt_reviews/' + reviewId, {
       testId, resultId, pupilId: user.uid, answers: review, createdAt: now
     }, writeRule)
   ];
+  // Old duplicate results for this pupil and test are removed (they were archived when the retake was allowed).
+  if (resitStarted && Array.isArray(grant.data.extraResultIds)) {
+    for (const xid of grant.data.extraResultIds) {
+      if (!xid || xid === resultId) continue;
+      writes.push(wDelete(env, 'cbt_results/' + xid));
+      const xr = await fsQuery(env, 'cbt_reviews', [['resultId', xid]]);
+      xr.forEach(r => { if (r.id !== reviewId) writes.push(wDelete(env, 'cbt_reviews/' + r.id)); });
+      if (!xr.length) writes.push(wDelete(env, 'cbt_reviews/' + xid));   // deleting a missing record is harmless
+    }
+  }
   const attemptFields = { status: 'completed', score: earnedMarks, total: totalMarks, percentage: pct, completedAt: now, tabSwitchCount: tabSwitches };
   writes.push(wUpdate(env, 'cbt_attempts/' + attempt.id, attemptFields));
   // The permission is marked used in the same write, and only if nobody changed it meanwhile.
@@ -712,14 +727,6 @@ async function cbtSubmit(env, request, body) {
 }
 
 /* ───────────────────────── CBT resits (teacher side) ───────────────────────── */
-
-// Which attempt record is the newest one for this pupil and test?
-function latestAttemptNo(grant) {
-  if (!grant) return 0;
-  const n = resitCountOf(grant);
-  const st = grant.data.status;
-  return (st === 'started' || st === 'used') ? n : Math.max(0, n - 1);
-}
 
 // Drops trailing "unfinished" notes. If the entry before them is a handed-in result, cancelling can go back to it.
 function cancelTrail(previous) {
@@ -801,6 +808,39 @@ async function cbtResit(env, request, body) {
   throw new HttpError(400, 'Unknown action.');
 }
 
+// Newest first, by a date field. Records without a usable date go last.
+const newestFirst = field => (x, y) => {
+  const dx = toDate(x.data[field]), dy = toDate(y.data[field]);
+  return (dy ? dy.getTime() : 0) - (dx ? dx.getTime() : 0);
+};
+
+// The review (question-by-question answers) that belongs to one result record.
+async function findReviewFor(env, txn, testId, pupilId, resultId, allowLooseMatch) {
+  let review = await fsGet(env, 'cbt_reviews/' + resultId, txn);
+  if (!review) review = (await fsQuery(env, 'cbt_reviews', [['resultId', resultId]], 1, null, txn))[0] || null;
+  if (!review && allowLooseMatch) review = (await fsQuery(env, 'cbt_reviews', [['testId', testId], ['pupilId', pupilId]], 1, null, txn))[0] || null;
+  return review;
+}
+
+// Finds a pupil's record for one test, whichever way it was saved: under the fixed id
+// (testId_pupilId, used now) or under a random id (exams handed in before retakes existed).
+async function findPupilDocs(env, txn, testId, pupilId) {
+  const gid = pairId(testId, pupilId);
+  const [directResult, resultRows, attemptRows] = await Promise.all([
+    fsGet(env, 'cbt_results/' + gid, txn),
+    fsQuery(env, 'cbt_results', [['testId', testId], ['pupilId', pupilId]], null, null, txn),
+    fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', pupilId]], null, null, txn)
+  ]);
+  const results = resultRows.slice();
+  if (directResult && !results.some(r => r.id === directResult.id)) results.push(directResult);
+  results.sort(newestFirst('submittedAt'));
+  const result = results[0] || null;
+  const extras = results.slice(1);   // duplicates from the old days: the newest one counts, the rest are tidied away
+
+  const review = result ? await findReviewFor(env, txn, testId, pupilId, result.id, true) : null;
+  return { result, review, extras, attempts: attemptRows };
+}
+
 async function grantResit(env, user, test, testId, pupilId, reason) {
   if (!test.published) throw new HttpError(409, 'Publish this test first, so the pupil can open it for the retake.');
   const gid = pairId(testId, pupilId);
@@ -813,44 +853,70 @@ async function grantResit(env, user, test, testId, pupilId, reason) {
       return { writes: [], value: { ok: true, already: true, status: 'open', resitCount: resitCountOf(grant) } };
     }
 
-    const aid = attemptIdFor(testId, pupilId, latestAttemptNo(grant));
-    const [attempt, result, review] = await Promise.all([
-      fsGet(env, 'cbt_attempts/' + aid, txn),
-      fsGet(env, 'cbt_results/' + gid, txn),
-      fsGet(env, 'cbt_reviews/' + gid, txn)
-    ]);
+    const { result, review, extras, attempts } = await findPupilDocs(env, txn, testId, pupilId);
+    const inProgress = attempts.filter(a => a.data.status === 'in_progress').sort(newestFirst('startedAt'));
+    const completed = attempts.filter(a => a.data.status === 'completed').sort(newestFirst('completedAt'));
 
-    const now = new Date();
-    const previous = grant && Array.isArray(grant.data.previous) ? grant.data.previous.slice() : [];
-    const writes = [];
-    let supersededAttemptId = null;
-
-    if (attempt && attempt.data.status === 'in_progress') {
-      // The pupil is in the middle of the test (or the device died and it was never handed in).
-      // Cut that attempt off so an old browser tab cannot hand it in later.
-      previous.push(summariseUnfinished(attempt.data));
-      supersededAttemptId = (grant && grant.data.supersededAttemptId) || null;
-      writes.push(wUpdate(env, 'cbt_attempts/' + aid, { status: 'reset', resetAt: now, resetBy: user.uid }, attempt.updateTime));
-    } else if (result) {
-      // A finished result exists. Keep it where it is until the new one replaces it, and file a full copy.
-      previous.push(summariseResult(result.data));
-      writes.push(wSet(env, 'cbt_resit_archive/' + gid + '_' + previous.length, {
-        testId, pupilId, resultId: gid, archivedAt: now, archivedBy: user.uid,
-        result: result.data, answers: review && Array.isArray(review.data.answers) ? review.data.answers : []
-      }));
-      if (attempt && attempt.data.status === 'completed') {
-        supersededAttemptId = aid;
-        writes.push(wUpdate(env, 'cbt_attempts/' + aid, { status: 'superseded', supersededAt: now }, attempt.updateTime));
-      }
-    } else {
+    // Nothing at all on record: the pupil really has not started, so there is nothing to reset.
+    if (!result && !inProgress.length && !completed.length) {
       throw new HttpError(409, 'This pupil has not started the test yet, so there is nothing to reset. They can simply open it.');
     }
+
+    const now = new Date();
+    const retakeRunning = !!grant && grant.data.status === 'started';
+    const previous = grant && Array.isArray(grant.data.previous) ? grant.data.previous.slice() : [];
+    const writes = [];
+
+    // A handed-in result that is not yet in the trail (not the old one of a retake that is still running).
+    if (!retakeRunning && (result || completed.length)) {
+      if (result) {
+        previous.push(summariseResult(result.data));
+        writes.push(wSet(env, 'cbt_resit_archive/' + gid + '_' + previous.length, {
+          testId, pupilId, resultId: result.id, archivedAt: now, archivedBy: user.uid,
+          result: result.data, answers: review && Array.isArray(review.data.answers) ? review.data.answers : []
+        }));
+      } else {
+        // The score record is missing but the attempt was completed: keep what the attempt says.
+        const c = completed[0].data;
+        previous.push(summariseResult({
+          score: c.score, total: c.total, percentage: c.percentage, grade: '',
+          submittedAt: c.completedAt, tabSwitches: c.tabSwitchCount
+        }));
+      }
+    }
+
+    // Duplicate old results: file a full copy of each now. They are removed when the retake is handed in.
+    for (const x of extras) {
+      const xr = await findReviewFor(env, txn, testId, pupilId, x.id, false);
+      writes.push(wSet(env, 'cbt_resit_archive/' + gid + '_dup_' + x.id, {
+        testId, pupilId, resultId: x.id, archivedAt: now, archivedBy: user.uid,
+        result: x.data, answers: xr && Array.isArray(xr.data.answers) ? xr.data.answers : []
+      }));
+    }
+
+    // Any attempt still open is cut off, so an old browser tab cannot hand it in later.
+    if (inProgress.length) {
+      previous.push(summariseUnfinished(inProgress[0].data));
+      inProgress.forEach(a => writes.push(wUpdate(env, 'cbt_attempts/' + a.id,
+        { status: 'reset', resetAt: now, resetBy: user.uid })));
+    }
+
+    // Handed-in attempts are marked as replaced. Cancelling the retake puts them back.
+    const supersededIds = retakeRunning && Array.isArray(grant.data.supersededAttemptIds) ? grant.data.supersededAttemptIds.slice() : [];
+    completed.forEach(a => {
+      writes.push(wUpdate(env, 'cbt_attempts/' + a.id, { status: 'superseded', supersededAt: now }));
+      if (!supersededIds.includes(a.id)) supersededIds.push(a.id);
+    });
 
     const count = resitCountOf(grant) + 1;
     writes.push(wSet(env, 'cbt_resits/' + gid, {
       testId, pupilId, classId: test.classId || '', status: 'open', resitCount: count,
       grantedBy: user.uid, grantedAt: now, reason: reason || '', previous,
-      supersededAttemptId, startedAt: null, usedAt: null
+      supersededAttemptIds: supersededIds,
+      resultDocId: result ? result.id : null,
+      reviewDocId: review ? review.id : null,
+      extraResultIds: extras.map(x => x.id),
+      startedAt: null, usedAt: null
     }));
     return { writes, value: { ok: true, status: 'open', resitCount: count } };
   });
@@ -866,7 +932,7 @@ async function cancelResit(env, user, testId, pupilId) {
         ? 'The pupil has already started the retake, so it cannot be cancelled now.'
         : 'There is no waiting retake to cancel for this pupil.');
     }
-    const result = await fsGet(env, 'cbt_results/' + gid, txn);
+    const result = await fsGet(env, 'cbt_results/' + (grant.data.resultDocId || gid), txn);
     const previous = cancelTrail(grant.data.previous);
     if (!result || !previous) {
       throw new HttpError(409, 'There is no earlier result to go back to, so this cannot be cancelled. The pupil can simply start the test.');
@@ -875,8 +941,9 @@ async function cancelResit(env, user, testId, pupilId) {
 
     const now = new Date();
     const writes = [];
-    const oldId = grant.data.supersededAttemptId;
-    if (oldId) {
+    const oldIds = Array.isArray(grant.data.supersededAttemptIds) ? grant.data.supersededAttemptIds.slice() : [];
+    if (grant.data.supersededAttemptId) oldIds.push(grant.data.supersededAttemptId);   // grants made by the earlier version
+    for (const oldId of new Set(oldIds)) {
       const old = await fsGet(env, 'cbt_attempts/' + oldId, txn);
       if (old && old.data.status === 'superseded') {
         writes.push(wUpdate(env, 'cbt_attempts/' + oldId, { status: 'completed' }, old.updateTime));
