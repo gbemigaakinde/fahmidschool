@@ -2706,8 +2706,14 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
             }
         } catch (e) { plan.blocked = e.message || 'Could not check the other tests.'; return plan; }
     } else {
-        const m = new Map(); rows.forEach(r => m.set(r.pupilId, r));
-        parts = [{ testId, test, results: m, resits: _cbtResitMap, total: 0, share: comp.max }];
+        // Same checks as when tests are combined: the retake permissions must be readable, and the final
+        // check (fresh) reads the scores again instead of trusting the list that was on screen.
+        try {
+            const p = await cbtLoadPart(testId, fresh);
+            const m = new Map();
+            p.results.forEach((r, pid) => { if (!onlyPupilId || pid === onlyPupilId) m.set(pid, r); });
+            parts = [{ ...p, results: m, share: comp.max }];
+        } catch (e) { plan.blocked = e.message || 'Could not check the scores.'; return plan; }
     }
     if (!combined && !scale) {
         const biggest = Math.max(0, ...[...parts[0].results.values()].map(r => cbtNum(r.total)));
@@ -2776,7 +2782,8 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
             : { testId, testTitle: test.title || '', resultId: src[0].resultId, score: src[0].score, total: src[0].total };
 
         // A score that an earlier send put there, from tests that are all part of this send, can be updated safely
-        const old = fresher && draft.cbtSources ? draft.cbtSources[field] : null;
+        const oldRaw = fresher && draft.cbtSources ? draft.cbtSources[field] : null;
+        const old = oldRaw && (!oldRaw.session || oldRaw.session === session) ? oldRaw : null;    // a note from an older session does not count
         const oldIds = old ? (Array.isArray(old.testIds) && old.testIds.length ? old.testIds : [old.testId]) : [];
         const fromThese = !!old && oldIds.length > 0 && oldIds.every(id => selectedIds.includes(id)) && cbtNum(old.value) === item.existing;
         if (item.existing > 0 && item.existing !== item.value && !fromThese && !overwrite) {
@@ -2875,10 +2882,11 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         onlyPupilId: onlyPupilId || '',
         scale: !!(overlay.querySelector('#cbt-send-scale') && overlay.querySelector('#cbt-send-scale').value === 'scale')
     });
-    let current = null, busy = false, token = 0;
+    let current = null, busy = false, token = 0, shareToken = 0;
 
     // Shows the "counts for" boxes, with suggested marks
     async function resetShares() {
+        const mine = ++shareToken;
         const box = overlay.querySelector('#cbt-shares');
         if (!box) return;
         const zero = overlay.querySelector('#cbt-zero-row');
@@ -2892,6 +2900,7 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
             if (id === testId) totals.push(cbtNum((allRows.find(r => cbtNum(r.total) > 0) || {}).total));
             else totals.push((await cbtLoadPart(id)).total);
         }
+        if (mine !== shareToken) return;       // another tick or change came in while the totals were loading
         const sug = cbtDefaultShares(totals, max);
         idList.forEach((id, i) => { shares[id] = sug[i]; });
         if (zero) zero.style.display = 'flex';
