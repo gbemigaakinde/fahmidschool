@@ -13,7 +13,7 @@
 
     <link rel="stylesheet" href="css/portal-base.css?v=20261129">
     <link rel="stylesheet" href="css/attendance-styles.css?v=20261129">
-    <link rel="stylesheet" href="css/teacher-ui.css?v=20261213">
+    <link rel="stylesheet" href="css/teacher-ui.css?v=20261221">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -35,7 +35,7 @@
 <script src="vendor/firebase-9.23.0/firebase-firestore-compat.js"></script>
     <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
     <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
-    <script src="js/remark-templates.js?v=20261129"></script>
+    <script src="js/remark-templates.js?v=20261221"></script>
 </head>
 <body class="portal-body">
 
@@ -392,103 +392,96 @@
                     </div>
                 </div>
 
-                <div class="tp-filter-bar">
+                <div class="tp-filter-bar tp-filter-bar--remarks">
                     <div class="tp-filter-group">
                         <label class="tp-filter-label" for="remarks-term">Term</label>
-                        <select id="remarks-term" class="tp-select" onchange="loadRemarksData()">
+                        <select id="remarks-term" class="tp-select">
                             <option value="First Term">First Term</option>
                             <option value="Second Term">Second Term</option>
                             <option value="Third Term">Third Term</option>
                         </select>
                     </div>
                     <div class="tp-filter-group">
-                        <label class="tp-filter-label" for="remarks-pupil">Pupil</label>
-                        <select id="remarks-pupil" class="tp-select" onchange="loadRemarksData()">
-                            <option value="">— Select Pupil —</option>
-                        </select>
+                        <span class="tp-filter-label" id="remarks-session-label">Session</span>
+                        <div class="tp-readonly-field" id="remarks-session" aria-labelledby="remarks-session-label">&nbsp;</div>
+                    </div>
+                    <div class="tp-filter-group tp-filter-group--wide">
+                        <label class="tp-filter-label" id="remarks-pupil-label" for="remarks-pupil-trigger">Pupil</label>
+                        <div class="tp-picker" id="remarks-pupil-picker">
+                            <!-- Kept as the source of truth for the selected pupil; the picker below drives it -->
+                            <select id="remarks-pupil" class="tp-picker__native" hidden aria-hidden="true" tabindex="-1">
+                                <option value="">Select a pupil</option>
+                            </select>
+                            <button type="button" id="remarks-pupil-trigger" class="tp-select tp-picker__trigger"
+                                    aria-haspopup="listbox" aria-expanded="false" aria-controls="remarks-pupil-panel">
+                                <span class="tp-picker__value" id="remarks-pupil-value">Select a pupil</span>
+                                <span class="tp-picker__tag" id="remarks-pupil-tag" hidden>
+                                    <i data-lucide="circle-check"></i>Saved
+                                </span>
+                            </button>
+                            <div class="tp-picker__panel" id="remarks-pupil-panel" hidden>
+                                <div class="tp-picker__search">
+                                    <i data-lucide="search"></i>
+                                    <input type="search" id="remarks-pupil-search" placeholder="Search pupils"
+                                           autocomplete="off" autocapitalize="off" spellcheck="false"
+                                           role="combobox" aria-expanded="true" aria-controls="remarks-pupil-list"
+                                           aria-label="Search pupils">
+                                </div>
+                                <div class="tp-picker__summary" id="remarks-pupil-summary" aria-live="polite"></div>
+                                <ul class="tp-picker__list" id="remarks-pupil-list" role="listbox" aria-labelledby="remarks-pupil-label"></ul>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
                 <div id="remarks-form-container" class="remarks-form tp-remarks-form" hidden>
-
-                    <!-- Both suggestion panels sit side by side, above the two textareas -->
-                    <div class="tp-suggestions-row">
-                        <div id="remark-suggestions" class="tp-suggestions-panel" style="display:none;">
-                            <div class="tp-suggestions-header">
-                                <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
-                                <div>
-                                    <div class="tp-suggestions-title">Suggested Remarks</div>
-                                    <div id="suggestion-info" class="tp-suggestions-meta"></div>
-                                </div>
-                                <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions">
-                                    <i data-lucide="refresh-cw"></i>
-                                </button>
-                            </div>
-                            <div id="suggestion-buttons" class="tp-suggestion-chips"></div>
-                        </div>
-
-                        <div id="head-remark-suggestions" class="tp-suggestions-panel" style="display:none;">
-                            <div class="tp-suggestions-header">
-                                <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
-                                <div>
-                                    <div class="tp-suggestions-title">Suggested Remarks</div>
-                                    <div id="head-suggestion-info" class="tp-suggestions-meta"></div>
-                                </div>
-                            </div>
-                            <div id="head-suggestion-buttons" class="tp-suggestion-chips"></div>
-                        </div>
-                    </div>
-
-                    <!-- Each suggestion box now lives with its own textarea, so mobile stacks them as matched pairs -->
                     <div class="tp-remarks-grid">
-                        <div class="tp-remark-block">
-                            <div id="remark-suggestions" class="tp-suggestions-panel" style="display:none;">
+
+                        <section class="tp-remark-block">
+                            <label class="tp-field-label" for="teacher-remark">
+                                <i data-lucide="pen-line"></i>
+                                Teacher's remark
+                            </label>
+                            <div id="remark-suggestions" class="tp-suggestions-panel" hidden>
                                 <div class="tp-suggestions-header">
                                     <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
-                                    <div>
-                                        <div class="tp-suggestions-title">Suggested Remarks</div>
-                                        <div id="suggestion-info" class="tp-suggestions-meta"></div>
-                                    </div>
-                                    <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions">
+                                    <div class="tp-suggestions-title">Suggested remarks</div>
+                                    <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions" aria-label="Refresh suggestions">
                                         <i data-lucide="refresh-cw"></i>
                                     </button>
                                 </div>
+                                <div id="suggestion-info" class="tp-suggestions-meta"></div>
                                 <div id="suggestion-buttons" class="tp-suggestion-chips"></div>
                             </div>
-
-                            <label class="tp-field-label" for="teacher-remark">
-                                <i data-lucide="pen-line"></i>
-                                Teacher's Remark
-                            </label>
                             <textarea id="teacher-remark" class="tp-textarea" rows="5"
-                                placeholder="Write your remark, or click a suggestion above…"></textarea>
-                        </div>
+                                placeholder="Write your remark, or pick a suggestion above"></textarea>
+                        </section>
 
-                        <div class="tp-remark-block">
-                            <div id="head-remark-suggestions" class="tp-suggestions-panel" style="display:none;">
-                                <div class="tp-suggestions-header">
-                                    <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
-                                    <div>
-                                        <div class="tp-suggestions-title">Suggested Remarks</div>
-                                        <div id="head-suggestion-info" class="tp-suggestions-meta"></div>
-                                    </div>
-                                </div>
-                                <div id="head-suggestion-buttons" class="tp-suggestion-chips"></div>
-                            </div>
-
+                        <section class="tp-remark-block">
                             <label class="tp-field-label" for="head-remark">
                                 <i data-lucide="briefcase"></i>
-                                Headteacher's Remark
+                                Headteacher's remark
                             </label>
+                            <div id="head-remark-suggestions" class="tp-suggestions-panel" hidden>
+                                <div class="tp-suggestions-header">
+                                    <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
+                                    <div class="tp-suggestions-title">Suggested remarks</div>
+                                    <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions" aria-label="Refresh suggestions">
+                                        <i data-lucide="refresh-cw"></i>
+                                    </button>
+                                </div>
+                                <div id="head-suggestion-info" class="tp-suggestions-meta"></div>
+                                <div id="head-suggestion-buttons" class="tp-suggestion-chips"></div>
+                            </div>
                             <textarea id="head-remark" class="tp-textarea" rows="5"
-                                placeholder="Write the headteacher's remark, or a suggestion will be auto-filled…"></textarea>
-                        </div>
+                                placeholder="Write the headteacher's remark, or pick a suggestion above"></textarea>
+                        </section>
                     </div>
 
                     <div class="tp-action-bar">
-                        <button class="btn tp-btn-primary" onclick="saveRemarks()">
+                        <button class="btn tp-btn-primary" id="remarks-save-btn" onclick="saveRemarks()">
                             <i data-lucide="save"></i>
-                            Save Remarks
+                            Save remarks
                         </button>
                     </div>
                 </div>
@@ -624,7 +617,7 @@
     <script src="js/attendance-daily.js?v=20261129"></script>
     <script src="js/attendance-teacher-ui.js?v=20261129"></script>
     <script src="js/announcements.js?v=20261213"></script>
-    <script src="js/teacher.js?v=20261207"></script>
+    <script src="js/teacher.js?v=20261221"></script>
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     
