@@ -49,10 +49,18 @@ const remarkTemplates = {
    * Replace {name}, {pronoun}, {possessive} in a template string.
    */
   inject(template, tokens) {
-    return template
-      .replace(/\{name\}/g,       tokens.firstName  || 'This pupil')
-      .replace(/\{pronoun\}/g,    tokens.pronoun    || 'They')
-      .replace(/\{possessive\}/g, tokens.possessive || 'Their');
+    const words = {
+      name:       tokens.firstName  || 'This pupil',
+      pronoun:    tokens.pronoun    || 'They',
+      possessive: tokens.possessive || 'Their'
+    };
+    // One pass over the original text, so positions stay correct.
+    // Pronouns are capitalised only at the start of a sentence.
+    return template.replace(/\{(name|pronoun|possessive)\}/g, (match, key, at) => {
+      if (key === 'name') return words.name;
+      const startsSentence = at === 0 || /[.!?]\s$/.test(template.slice(Math.max(0, at - 2), at));
+      return startsSentence ? words[key] : words[key].toLowerCase();
+    });
   },
 
   /**
@@ -194,6 +202,7 @@ const remarkTemplates = {
         .where('pupilId',  '==', pupilId)
         .where('term',     '==', term)
         .where('session',  '==', session)
+        .where('status',   '==', 'approved')
         .get();
 
       if (resultsSnap.empty) return { average: 0, subjectCount: 0 };
@@ -214,7 +223,43 @@ const remarkTemplates = {
 
     } catch (error) {
       console.error('Error calculating average:', error);
-      return { average: 0, subjectCount: 0 };
+      return { average: 0, subjectCount: 0, failed: true };
+    }
+  },
+
+  /**
+   * Get teacher AND headteacher suggestions in one go (one results query,
+   * one pupil lookup) so both panels always agree with each other.
+   */
+  async getAllSuggestions(pupilId, term) {
+    try {
+      const [calc, tokens] = await Promise.all([
+        this.calculatePupilAverage(pupilId, term),
+        this.getPupilTokens(pupilId)
+      ]);
+
+      if (calc.failed) {
+        return { success: false, failed: true, message: 'Suggestions could not be loaded. Try refreshing.' };
+      }
+      if (calc.subjectCount === 0) {
+        return { success: false, message: 'No approved results for this pupil in the selected term.' };
+      }
+
+      const category = this.getCategoryFromScore(calc.average);
+      const build    = list => (list[category] || []).map(t => this.inject(t, tokens));
+      const head     = build(this.headTemplates);
+
+      return {
+        success: true,
+        average: calc.average.toFixed(1),
+        category,
+        teacher: build(this.templates),
+        head,
+        autoSelectedHead: head.length ? head[0] : null
+      };
+    } catch (error) {
+      console.error('Error getting suggestions:', error);
+      return { success: false, failed: true, message: 'Suggestions could not be loaded. Try refreshing.' };
     }
   },
 

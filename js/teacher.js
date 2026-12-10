@@ -697,12 +697,7 @@ function setupAllEventListeners() {
   const traitsPupil = document.getElementById('traits-pupil');
   if (traitsPupil) traitsPupil.closest('.form-group')?.remove();
 
-  const remarksPupil = document.getElementById('remarks-pupil');
-  const remarksTerm  = document.getElementById('remarks-term');
-  if (remarksPupil) remarksPupil.addEventListener('change', loadRemarksData);
-  if (remarksTerm)  remarksTerm.addEventListener('change', () => {
-    if (remarksPupil?.value) loadRemarksData();
-  });
+  initRemarksControls(); // Remarks pupil/term wiring lives in one place now
 
   const attendanceTerm = document.getElementById('attendance-term');
   if (attendanceTerm) attendanceTerm.addEventListener('change', () => {
@@ -2540,200 +2535,429 @@ window.saveBulkTraitsAndSkills = saveBulkTraitsAndSkills;
 
 /* ======================================== 
    REMARKS 
+   One document per pupil, per session, per term:
+   remarks/{pupilId}_{session with "/" as "-"}_{term}
 ======================================== */
 
-function loadRemarksSection() {
-  const pupilSelect = document.getElementById('remarks-pupil');
-  const container = document.getElementById('remarks-form-container');
-  
-  if (!pupilSelect || !container) return;
-  
-  pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
-  
-  if (allPupils.length === 0) {
-    container.hidden = true;
-    return;
+const REMARK_CATEGORY_LABELS = {
+  excellent: 'Excellent',
+  veryGood:  'Very good',
+  good:      'Good',
+  average:   'Average',
+  poor:      'Needs improvement'
+};
+
+const REMARK_PANELS = {
+  teacher: { panel: 'remark-suggestions',      info: 'suggestion-info',      chips: 'suggestion-buttons',      field: 'teacher-remark' },
+  head:    { panel: 'head-remark-suggestions', info: 'head-suggestion-info', chips: 'head-suggestion-buttons', field: 'head-remark' }
+};
+
+const remarksState = {
+  wired: false,
+  token: 0,            // bumped on every pupil/term change so late replies are ignored
+  statusToken: 0,
+  statusReady: false,
+  statuses: new Map(), // pupilId -> true (a remark is saved) / false (none yet)
+  picker: null
+};
+
+/** The one place that decides which session a remark belongs to. */
+async function getRemarkContext() {
+  const settings = await window.getCurrentSettings();
+  const session  = String(settings?.session || '').trim();
+  if (!session) throw new Error('The current session is not set. Please ask the admin to set it.');
+  return { settings, session, encodedSession: session.replace(/\//g, '-') };
+}
+
+function remarkDocId(pupilId, encodedSession, term) {
+  return `${pupilId}_${encodedSession}_${term}`;
+}
+
+function remarkHasText(data) {
+  return !!(String(data?.teacherRemark || '').trim() || String(data?.headRemark || '').trim());
+}
+
+function remarkIcons(root) {
+  try {
+    const nodes = Array.from(root.querySelectorAll('[data-lucide]'));
+    if (nodes.length && window.lucide) window.lucide.createIcons({ nodes });
+  } catch (_) { /* icons are decoration only */ }
+}
+
+function remarkEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function remarkIconEl(name) {
+  const i = document.createElement('i');
+  i.setAttribute('data-lucide', name);
+  return i;
+}
+
+/* ---------- Saved-remark status (drives the pupil dropdown) ---------- */
+
+async function loadRemarkStatuses() {
+  const term = document.getElementById('remarks-term')?.value;
+  const myToken = ++remarksState.statusToken;
+  remarksState.statusReady = false;
+  remarksState.statuses = new Map();
+  remarksState.picker?.render();
+  if (!term || !allPupils.length) { remarksState.statusReady = true; remarksState.picker?.render(); return; }
+
+  let ctx;
+  try { ctx = await getRemarkContext(); } catch (_) { return; }
+
+  const rows = await Promise.all(allPupils.map(p =>
+    db.collection('remarks').doc(remarkDocId(p.id, ctx.encodedSession, term)).get()
+      .then(snap => [p.id, snap])
+      .catch(() => [p.id, null])
+  ));
+  if (myToken !== remarksState.statusToken) return;
+
+  rows.forEach(([id, snap]) => {
+    if (snap) remarksState.statuses.set(id, snap.exists && remarkHasText(snap.data()));
+  });
+  remarksState.statusReady = true;
+  remarksState.picker?.render();
+}
+
+/* ---------- Pupil picker (searchable list with a "Saved" marker) ---------- */
+
+function initRemarksPicker() {
+  const native  = document.getElementById('remarks-pupil');
+  const trigger = document.getElementById('remarks-pupil-trigger');
+  const valueEl = document.getElementById('remarks-pupil-value');
+  const tagEl   = document.getElementById('remarks-pupil-tag');
+  const panel   = document.getElementById('remarks-pupil-panel');
+  const search  = document.getElementById('remarks-pupil-search');
+  const summary = document.getElementById('remarks-pupil-summary');
+  const list    = document.getElementById('remarks-pupil-list');
+  if (!native || !trigger || !panel || !search || !list) return null;
+
+  let isOpen = false;
+  let active = -1;
+  let visible = [];
+
+  function paintTrigger() {
+    const id = native.value;
+    const pupil = allPupils.find(p => p.id === id);
+    valueEl.textContent = pupil ? (pupil.name || 'Unnamed pupil') : 'Select a pupil';
+    trigger.classList.toggle('is-placeholder', !pupil);
+    tagEl.hidden = !(pupil && remarksState.statuses.get(id) === true);
   }
-  
+
+  function render() {
+    const q = search.value.trim().toLowerCase();
+    visible = allPupils.filter(p => (p.name || '').toLowerCase().includes(q));
+    list.replaceChildren();
+
+    visible.forEach((p, i) => {
+      const li = remarkEl('li', 'tp-picker__option');
+      li.id = `remarks-opt-${i}`;
+      li.setAttribute('role', 'option');
+      li.dataset.id = p.id;
+      li.setAttribute('aria-selected', String(p.id === native.value));
+      li.appendChild(remarkEl('span', 'tp-picker__name', p.name || 'Unnamed pupil'));
+      if (remarksState.statuses.get(p.id) === true) {
+        const tag = remarkEl('span', 'tp-picker__tag');
+        tag.appendChild(remarkIconEl('circle-check'));
+        tag.appendChild(document.createTextNode('Saved'));
+        li.appendChild(tag);
+      }
+      list.appendChild(li);
+    });
+
+    if (!visible.length) {
+      const empty = remarkEl('li', 'tp-picker__empty', allPupils.length ? 'No pupil matches that search.' : 'No pupils in your classes yet.');
+      empty.setAttribute('role', 'presentation');
+      list.appendChild(empty);
+    }
+
+    const term = document.getElementById('remarks-term')?.value || 'this term';
+    if (!allPupils.length) summary.textContent = '';
+    else if (!remarksState.statusReady) summary.textContent = 'Checking saved remarks…';
+    else {
+      const saved = allPupils.filter(p => remarksState.statuses.get(p.id) === true).length;
+      summary.textContent = `${saved} of ${allPupils.length} pupils have remarks saved for ${term}`;
+    }
+
+    remarkIcons(list);
+    paintTrigger();
+    setActive(Math.min(active, visible.length - 1), false);
+  }
+
+  function setActive(i, scroll = true) {
+    active = i;
+    const opts = list.querySelectorAll('.tp-picker__option');
+    opts.forEach((el, idx) => el.classList.toggle('is-active', idx === i));
+    if (i >= 0 && opts[i]) {
+      search.setAttribute('aria-activedescendant', opts[i].id);
+      if (scroll) opts[i].scrollIntoView({ block: 'nearest' });
+    } else {
+      search.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function openPanel() {
+    if (isOpen) return;
+    isOpen = true;
+    search.value = '';
+    render();
+    panel.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    const selectedIdx = visible.findIndex(p => p.id === native.value);
+    setActive(selectedIdx >= 0 ? selectedIdx : 0);
+    // Don't pop the on-screen keyboard over the list on touch devices
+    if (!window.matchMedia('(pointer: coarse)').matches) search.focus();
+  }
+
+  function closePanel(returnFocus) {
+    if (!isOpen) return;
+    isOpen = false;
+    panel.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  }
+
+  function choose(id) {
+    if (!id) return;
+    native.value = id;
+    closePanel(true);
+    paintTrigger();
+    native.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  native.addEventListener('change', paintTrigger);
+  trigger.addEventListener('click', () => (isOpen ? closePanel(false) : openPanel()));
+  trigger.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openPanel(); }
+  });
+
+  search.addEventListener('input', () => { render(); setActive(visible.length ? 0 : -1); });
+  search.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (visible.length) setActive((active + 1) % visible.length); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (visible.length) setActive((active - 1 + visible.length) % visible.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (visible[active]) choose(visible[active].id); }
+    else if (e.key === 'Escape') { e.preventDefault(); closePanel(true); }
+    else if (e.key === 'Tab') { closePanel(false); }
+  });
+
+  // Keep focus in the search box while pointing at the list
+  list.addEventListener('mousedown', e => e.preventDefault());
+  list.addEventListener('click', e => {
+    const li = e.target.closest('.tp-picker__option');
+    if (li) choose(li.dataset.id);
+  });
+  document.addEventListener('click', e => {
+    if (isOpen && !e.target.closest('#remarks-pupil-picker')) closePanel(false);
+  });
+
+  return {
+    render,
+    close: () => closePanel(false),
+    reset() { native.value = ''; search.value = ''; closePanel(false); render(); }
+  };
+}
+
+function initRemarksControls() {
+  if (remarksState.wired) return;
+  const pupilSelect = document.getElementById('remarks-pupil');
+  const termSelect  = document.getElementById('remarks-term');
+  if (!pupilSelect || !termSelect) return;
+  remarksState.wired  = true;
+  remarksState.picker = initRemarksPicker();
+
+  // Wired once, here only. (The HTML no longer has inline onchange handlers.)
+  pupilSelect.addEventListener('change', loadRemarksData);
+  termSelect.addEventListener('change', () => {
+    loadRemarkStatuses();
+    if (pupilSelect.value) loadRemarksData();
+  });
+}
+
+function loadRemarksSection() {
+  initRemarksControls();
+
+  const pupilSelect = document.getElementById('remarks-pupil');
+  const container   = document.getElementById('remarks-form-container');
+  const sessionEl   = document.getElementById('remarks-session');
+  if (!pupilSelect || !container) return;
+
+  remarksState.token++; // drop any load still in flight
+  pupilSelect.innerHTML = '<option value="">Select a pupil</option>';
   allPupils.forEach(pupil => {
     const opt = document.createElement('option');
     opt.value = pupil.id;
     opt.textContent = pupil.name;
     pupilSelect.appendChild(opt);
   });
-  
+
   container.hidden = true;
+  remarksState.picker?.reset();
+
+  if (sessionEl) {
+    getRemarkContext()
+      .then(ctx => { sessionEl.textContent = ctx.session; })
+      .catch(() => { sessionEl.textContent = 'Not set'; });
+  }
+  loadRemarkStatuses();
+}
+
+/* ---------- Loading state: the real form, with the content shimmering ---------- */
+
+function setSuggestionsLoading(key) {
+  const cfg   = REMARK_PANELS[key];
+  const panel = document.getElementById(cfg.panel);
+  const info  = document.getElementById(cfg.info);
+  const chips = document.getElementById(cfg.chips);
+  if (!panel || !info || !chips) return;
+
+  panel.hidden = false;
+  panel.dataset.state = 'loading';
+  info.replaceChildren(remarkEl('span', 'tp-skeleton tp-skeleton--meta'));
+  chips.replaceChildren();
+  [92, 100, 84, 96].forEach(w => {
+    const bar = remarkEl('span', 'tp-skeleton tp-skeleton--chip');
+    bar.style.width = w + '%';
+    chips.appendChild(bar);
+  });
+}
+
+function setRemarksLoading(on) {
+  const container = document.getElementById('remarks-form-container');
+  const saveBtn   = document.getElementById('remarks-save-btn');
+  if (!container) return;
+
+  container.hidden = false;
+  container.classList.toggle('is-loading', on);
+  container.setAttribute('aria-busy', String(on));
+  if (saveBtn) saveBtn.disabled = on;
+
+  Object.values(REMARK_PANELS).forEach(cfg => {
+    const field = document.getElementById(cfg.field);
+    if (!field) return;
+    field.readOnly = on;
+    if (on) field.value = '';
+  });
+  if (on) { setSuggestionsLoading('teacher'); setSuggestionsLoading('head'); }
+}
+
+/* ---------- Suggestions ---------- */
+
+function renderSuggestions(key, result, templates, note) {
+  const cfg   = REMARK_PANELS[key];
+  const panel = document.getElementById(cfg.panel);
+  const info  = document.getElementById(cfg.info);
+  const chips = document.getElementById(cfg.chips);
+  if (!panel || !info || !chips) return;
+
+  panel.hidden = false;
+  info.replaceChildren();
+  chips.replaceChildren();
+
+  if (!result.success) {
+    panel.dataset.state = result.failed ? 'error' : 'empty';
+    info.appendChild(remarkIconEl('triangle-alert'));
+    info.appendChild(remarkEl('span', '', result.message || 'No suggestions available.'));
+    remarkIcons(info);
+    return;
+  }
+
+  panel.dataset.state = 'ready';
+  const stat = remarkEl('span', 'tp-suggestions-stat');
+  stat.appendChild(document.createTextNode('Average '));
+  stat.appendChild(remarkEl('strong', '', `${result.average}%`));
+  info.appendChild(stat);
+  info.appendChild(remarkEl('span', `tp-suggestions-category tp-suggestions-category--${result.category}`,
+    REMARK_CATEGORY_LABELS[result.category] || result.category));
+  if (note) info.appendChild(remarkEl('span', 'tp-suggestions-note', note));
+
+  if (!templates.length) {
+    chips.appendChild(remarkEl('p', 'tp-suggestions-none', 'No templates available.'));
+    return;
+  }
+  templates.forEach(template => {
+    const btn = remarkEl('button', 'tp-chip', template);
+    btn.type = 'button';
+    btn.addEventListener('click', () => (key === 'head' ? useHeadRemarkTemplate : useRemarkTemplate)(template));
+    chips.appendChild(btn);
+  });
+}
+
+async function fetchRemarkSuggestions(pupilId, term) {
+  try {
+    return await window.remarkTemplates.getAllSuggestions(pupilId, term);
+  } catch (err) {
+    console.error('Error loading suggestions:', err);
+    return { success: false, failed: true, message: 'Suggestions could not be loaded. Try refreshing.' };
+  }
+}
+
+function applyRemarkSuggestions(result) {
+  const headField = document.getElementById('head-remark');
+  let filled = false;
+  if (result.success && headField && !headField.value.trim() && result.autoSelectedHead) {
+    headField.value = result.autoSelectedHead;
+    filled = true;
+  }
+  renderSuggestions('teacher', result, result.teacher || []);
+  renderSuggestions('head', result, result.head || [],
+    filled ? 'Pre-filled below' : '');
 }
 
 async function loadRemarksData() {
   const pupilId   = document.getElementById('remarks-pupil')?.value;
   const term      = document.getElementById('remarks-term')?.value;
   const container = document.getElementById('remarks-form-container');
+  if (!container) return;
 
-  if (!container || !pupilId || !term) {
-    if (container) container.hidden = true;
-    return;
-  }
+  const token = ++remarksState.token;
+
+  if (!pupilId || !term) { container.hidden = true; return; }
+
+  setRemarksLoading(true);
 
   try {
-    const settings        = await window.getCurrentSettings();
-    const encodedSession  = settings.session.replace(/\//g, '-');
+    const ctx = await getRemarkContext();
+    const [docSnap, suggestions] = await Promise.all([
+      db.collection('remarks').doc(remarkDocId(pupilId, ctx.encodedSession, term)).get(),
+      fetchRemarkSuggestions(pupilId, term)
+    ]);
+    if (token !== remarksState.token) return; // pupil or term changed meanwhile
 
-    const docSnap = await db.collection('remarks')
-      .doc(`${pupilId}_${encodedSession}_${term}`).get();
     const data = docSnap.exists ? docSnap.data() : {};
-
     document.getElementById('teacher-remark').value = data.teacherRemark || '';
     document.getElementById('head-remark').value    = data.headRemark    || '';
-
-    container.hidden = false;
+    setRemarksLoading(false);
+    applyRemarkSuggestions(suggestions);
   } catch (err) {
-    window.handleError(err, 'Failed to load remarks');
+    if (token !== remarksState.token) return;
+    window.handleError?.(err, 'Failed to load remarks');
+    setRemarksLoading(false);
     container.hidden = true;
   }
-
-  await loadRemarkSuggestions();
-  await loadHeadRemarkSuggestions();
 }
 
-/**
- * Load remark suggestions based on pupil's performance
- */
-async function loadRemarkSuggestions() {
-  const pupilId        = document.getElementById('remarks-pupil')?.value;
-  const term           = document.getElementById('remarks-term')?.value;
-  const suggestionsDiv = document.getElementById('remark-suggestions');
-  const infoDiv        = document.getElementById('suggestion-info');
-  const buttonsDiv     = document.getElementById('suggestion-buttons');
+async function refreshRemarkSuggestions() {
+  const pupilId = document.getElementById('remarks-pupil')?.value;
+  const term    = document.getElementById('remarks-term')?.value;
+  if (!pupilId || !term) return;
 
-  if (!pupilId || !term || !suggestionsDiv) {
-    if (suggestionsDiv) suggestionsDiv.style.display = 'none';
-    return;
-  }
-
-  suggestionsDiv.style.display = 'block';
-  infoDiv.innerHTML    = '<span class="spinner" style="width:14px;height:14px;border-width:2px;display:inline-block;"></span> Loading suggestions...';
-  buttonsDiv.innerHTML = '';
-
-  try {
-    const result = await window.remarkTemplates.getRemarkSuggestions(pupilId, term);
-
-    if (!result.success) {
-      infoDiv.innerHTML    = `<span style="color:var(--color-warning);">⚠️ ${result.message}</span>`;
-      buttonsDiv.innerHTML = '';
-      return;
-    }
-
-    const categoryLabels = {
-      excellent: '🌟 Excellent',
-      veryGood:  '✨ Very Good',
-      good:      '👍 Good',
-      average:   '📊 Average',
-      poor:      '⚠️ Needs Improvement'
-    };
-
-    infoDiv.innerHTML = `
-      Average: <strong>${result.average}%</strong> &bull;
-      Category: <strong style="color:var(--color-primary);">
-        ${categoryLabels[result.category] || result.category}
-      </strong>
-    `;
-
-    if (result.templates.length === 0) {
-      buttonsDiv.innerHTML = '<p style="color:var(--color-gray-600);margin:0;">No templates available</p>';
-      return;
-    }
-
-    buttonsDiv.innerHTML = '';
-    result.templates.forEach(template => {
-      const btn         = document.createElement('button');
-      btn.type          = 'button';
-      btn.className     = 'btn-small btn-secondary';
-      btn.style.cssText = 'text-align:left;white-space:normal;max-width:100%;';
-      btn.textContent   = template;
-      btn.onclick       = () => useRemarkTemplate(template);
-      buttonsDiv.appendChild(btn);
-    });
-
-  } catch (error) {
-    console.error('Error loading suggestions:', error);
-    infoDiv.innerHTML    = '<span style="color:var(--color-danger);">❌ Failed to load suggestions</span>';
-    buttonsDiv.innerHTML = '';
-  }
+  const token = remarksState.token;
+  setSuggestionsLoading('teacher');
+  setSuggestionsLoading('head');
+  const result = await fetchRemarkSuggestions(pupilId, term);
+  if (token !== remarksState.token) return;
+  applyRemarkSuggestions(result);
 }
 
-async function loadHeadRemarkSuggestions() {
-  const pupilId         = document.getElementById('remarks-pupil')?.value;
-  const term            = document.getElementById('remarks-term')?.value;
-  const suggestionsDiv  = document.getElementById('head-remark-suggestions');
-  const infoDiv         = document.getElementById('head-suggestion-info');
-  const buttonsDiv      = document.getElementById('head-suggestion-buttons');
-  const headRemarkField = document.getElementById('head-remark');
+// Kept so anything still calling the old names keeps working
+async function loadRemarkSuggestions()     { return refreshRemarkSuggestions(); }
+async function loadHeadRemarkSuggestions() { return refreshRemarkSuggestions(); }
 
-  if (!pupilId || !term || !suggestionsDiv) {
-    if (suggestionsDiv) suggestionsDiv.style.display = 'none';
-    return;
-  }
-
-  suggestionsDiv.style.display = 'block';
-  infoDiv.innerHTML    = '<span class="spinner" style="width:14px;height:14px;border-width:2px;display:inline-block;"></span> Loading suggestions...';
-  buttonsDiv.innerHTML = '';
-
-  try {
-    const result = await window.remarkTemplates.getHeadRemarkSuggestions(pupilId, term);
-
-    if (!result.success) {
-      infoDiv.innerHTML    = `<span style="color:var(--color-warning);">⚠️ ${result.message}</span>`;
-      buttonsDiv.innerHTML = '';
-      return;
-    }
-
-    const categoryLabels = {
-      excellent: '🌟 Excellent',
-      veryGood:  '✨ Very Good',
-      good:      '👍 Good',
-      average:   '📊 Average',
-      poor:      '⚠️ Needs Improvement'
-    };
-
-    infoDiv.innerHTML = `
-      Average: <strong>${result.average}%</strong> &bull;
-      Category: <strong style="color:var(--color-primary);">
-        ${categoryLabels[result.category] || result.category}
-      </strong>
-      <span style="margin-left:8px;font-size:0.8em;color:var(--color-gray-500);">(auto-filled below)</span>
-    `;
-
-    if (headRemarkField && !headRemarkField.value.trim() && result.autoSelected) {
-      headRemarkField.value = result.autoSelected;
-    }
-
-    if (result.templates.length === 0) {
-      buttonsDiv.innerHTML = '<p style="color:var(--color-gray-600);margin:0;">No templates available</p>';
-      return;
-    }
-
-    buttonsDiv.innerHTML = '';
-    result.templates.forEach(template => {
-      const btn         = document.createElement('button');
-      btn.type          = 'button';
-      btn.className     = 'btn-small btn-secondary';
-      btn.style.cssText = 'text-align:left;white-space:normal;max-width:100%;';
-      btn.textContent   = template;
-      btn.onclick       = () => useHeadRemarkTemplate(template);
-      buttonsDiv.appendChild(btn);
-    });
-
-  } catch (error) {
-    console.error('Error loading head remark suggestions:', error);
-    infoDiv.innerHTML    = '<span style="color:var(--color-danger);">❌ Failed to load suggestions</span>';
-    buttonsDiv.innerHTML = '';
-  }
-}
-
-/**
- * Use selected remark template
- */
 function useRemarkTemplate(template) {
   const remarkTextarea = document.getElementById('teacher-remark');
   if (!remarkTextarea) return;
@@ -2747,15 +2971,7 @@ function useHeadRemarkTemplate(template) {
   if (!headRemarkTextarea) return;
   headRemarkTextarea.value = template;
   headRemarkTextarea.focus();
-  window.showToast?.('Head teacher template applied. You can edit it before saving.', 'success', 3000);
-}
-
-/**
- * Refresh remark suggestions
- */
-async function refreshRemarkSuggestions() {
-  await loadRemarkSuggestions();
-  await loadHeadRemarkSuggestions();
+  window.showToast?.('Headteacher template applied. You can edit it before saving.', 'success', 3000);
 }
 
 // Make functions globally available
@@ -2781,13 +2997,13 @@ async function saveRemarks() {
     return;
   }
 
-  const settings = await window.getCurrentSettings();
-  const currentSession = settings.session || 'Unknown';
-  // BUG 1 FIX: Encode session for document ID
-  const encodedSession = currentSession.replace(/\//g, '-');
-  const sessionStartYear = settings.currentSession?.startYear;
-  const sessionEndYear = settings.currentSession?.endYear;
-  const sessionTerm = `${currentSession}_${term}`;
+  let ctx;
+  try {
+    ctx = await getRemarkContext();
+  } catch (err) {
+    window.handleError?.(err, 'Failed to save remarks');
+    return;
+  }
 
   const data = {
     pupilId,
@@ -2795,17 +3011,18 @@ async function saveRemarks() {
     teacherId: currentUser.uid,
     teacherRemark,
     headRemark,
-    session: currentSession,
-    sessionStartYear: sessionStartYear,
-    sessionEndYear: sessionEndYear,
-    sessionTerm: sessionTerm,
+    session: ctx.session,
+    sessionStartYear: ctx.settings.currentSession?.startYear,
+    sessionEndYear: ctx.settings.currentSession?.endYear,
+    sessionTerm: `${ctx.session}_${term}`,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp()
   };
 
   try {
-    // BUG 1 FIX: Document ID now includes encodedSession
-    await db.collection('remarks').doc(`${pupilId}_${encodedSession}_${term}`).set(data, { merge: true });
-    window.showToast?.('✓ Remarks saved successfully', 'success');
+    await db.collection('remarks').doc(remarkDocId(pupilId, ctx.encodedSession, term)).set(data, { merge: true });
+    remarksState.statuses.set(pupilId, true);
+    remarksState.picker?.render();
+    window.showToast?.('Remarks saved', 'success');
   } catch (err) {
     console.error('Error saving remarks:', err);
     window.handleError?.(err, 'Failed to save remarks');
