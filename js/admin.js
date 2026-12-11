@@ -517,6 +517,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const oldSession   = oldSettings.session;
       const session      = `${startYear}/${endYear}`;
 
+      // Lock the outgoing term's report cards BEFORE the term/session changes,
+      // while their data and "next term begins" date are still in place.
+      if (window.ReportFreeze) {
+        const frz = await window.ReportFreeze.freezeBeforeTransition(session, newTerm);
+        if (!frz.ok) {
+          window.showToast?.('Settings were not saved because the report cards could not be locked.', 'warning', 8000);
+          return;
+        }
+      }
+
       // Save new settings
       await db.collection('settings').doc('current').set({
         currentSession: {
@@ -1584,6 +1594,20 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       return { 'assignedTeacher.id': classData.teacherId, 'assignedTeacher.name': name };
     }
     const toClassTeacherFields = await teacherFieldsFor(toClassDetails);
+
+    // Safety net: before pupils change class or become alumni, make sure every report card
+    // of the session they are leaving is locked (covers data older than the locking feature).
+    if (window.ReportFreeze) {
+      try {
+        const movingIds = promotedList.concat(Array.from(overrideMap.keys()));
+        const lock = await window.ReportFreeze.ensureSessionFrozen(movingIds, data.fromSession);
+        if (lock.failed > 0) {
+          window.showToast?.(`${lock.failed} old report card(s) could not be locked before promotion. They will still show the right class.`, 'warning', 8000);
+        }
+      } catch (lockErr) {
+        console.warn('Report lock before promotion failed:', lockErr);
+      }
+    }
 
     // Step 3: write in safe batches. Each pupil is stamped with lastPromotionId, so if a run
     // dies half way, a retry skips pupils that were already handled instead of duplicating them.
@@ -10463,6 +10487,15 @@ async function updateSessionSettings() {
       updateData.resumptionDate = firebase.firestore.Timestamp.fromDate(new Date(resumptionVal));
     }
 
+    // Lock the outgoing term's report cards BEFORE the term/session changes.
+    if (window.ReportFreeze) {
+      const frz = await window.ReportFreeze.freezeBeforeTransition(sessionName, currentTerm);
+      if (!frz.ok) {
+        window.showToast?.('Settings were not saved because the report cards could not be locked.', 'warning', 8000);
+        return;
+      }
+    }
+
     await db.collection('settings').doc('current').set(updateData, { merge: true });
 
     // ── Audit log ────────────────────────────────────────────────────────────
@@ -10691,6 +10724,16 @@ async function startNewSession() {
       return;
     }
     
+    // Lock every report card of the session that is ending (Third Term) before anything changes.
+    if (window.ReportFreeze) {
+      const frz = await window.ReportFreeze.freezeBeforeTransition(
+        `${currentSession.endYear}/${currentSession.endYear + 1}`, 'First Term');
+      if (!frz.ok) {
+        window.showToast?.('New session not started because the report cards could not be locked.', 'warning', 8000);
+        return;
+      }
+    }
+
     // Archive current session
     const archiveId = `${currentSession.startYear}-${currentSession.endYear}`;
     await db.collection('sessions').doc(archiveId).set({

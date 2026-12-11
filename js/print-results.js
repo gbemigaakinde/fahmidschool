@@ -2,13 +2,17 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Print Results JavaScript
  *
- * Version: 8.6.0
+ * Version: 9.0.0
  * Date: 2026-12-11
  * (8.4.0: A4-landscape report-card layout — row markup now uses classes
  *  and grade chips; subject-name limit raised; names HTML-escaped.)
  * (8.5.0: third-term cumulative performance sheet.)
  * (8.6.0: signatures are trimmed, enlarged, thickened and darkened so they
  *  print clearly; they are no longer cleared on every term reload.)
+ * (9.0.0: LOCKED RECORDS. Only the current term is live; every earlier term
+ *  is read from a frozen snapshot (scores, class, teacher, remarks, next-term
+ *  date, signatures) made by js/report-freeze.js when the term changed.
+ *  Alumni keep their last class, teacher and signature.)
  */
 'use strict';
 
@@ -30,19 +34,7 @@ function getSessionFromUrl() {
 }
 
 function formatResumptionDate(date) {
-    if (!date || !(date instanceof Date) || isNaN(date)) return '-';
-    const day   = date.getDate();
-    const year  = date.getFullYear();
-    const monthNames = [
-        'January','February','March','April','May','June',
-        'July','August','September','October','November','December'
-    ];
-    const month = monthNames[date.getMonth()];
-    const suffix =
-        day === 1 || day === 21 || day === 31 ? 'st' :
-        day === 2 || day === 22               ? 'nd' :
-        day === 3 || day === 23               ? 'rd' : 'th';
-    return `${day}${suffix} ${month}, ${year}`;
+    return window.ReportFreeze ? window.ReportFreeze.formatResumption(date) : '-';
 }
 
 function abbreviateSubject(name) {
@@ -210,22 +202,54 @@ function loadSignatureImage(imgId, src) {
     });
 }
 
-function loadSignatures(className) {
-    const slug = classNameToSlug(className);
-    if (slug) {
-        ['teacher-sig-img', 'cum-teacher-sig-img'].forEach(id =>
-            loadSignatureImage(id, `images/teacher-signature/${slug}.png`));
-    }
-    ['headteacher-sig-img', 'cum-headteacher-sig-img'].forEach(id =>
-        loadSignatureImage(id, 'images/headteacher-signature/signature.png'));
-}
+
+const SIG_IDS = {
+    teacher: ['teacher-sig-img', 'cum-teacher-sig-img'],
+    head:    ['headteacher-sig-img', 'cum-headteacher-sig-img']
+};
 
 function clearSignatures() {
-    ['teacher-sig-img', 'headteacher-sig-img', 'cum-teacher-sig-img', 'cum-headteacher-sig-img'].forEach(id => {
+    SIG_IDS.teacher.concat(SIG_IDS.head).forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.src = ''; el.classList.add('sig-img--hidden'); }
     });
 }
+
+/* A LOCKED report shows exactly the signature images archived when it was
+   locked (report_signatures/{hash}); it never looks at today's signature files.
+   Only a LIVE report reads the current files. */
+async function showSignatures(model, frozen, token) {
+    let teacherSrc = null, headSrc = null;
+    if (frozen) {
+        const h = model.sigHash || {};
+        [teacherSrc, headSrc] = await Promise.all([
+            ReportFreeze.loadSignatureByHash(h.teacher),
+            ReportFreeze.loadSignatureByHash(h.head)
+        ]);
+    } else {
+        const urls = ReportFreeze.signatureUrls(model.student && model.student.className);
+        const [t, h] = await Promise.all([
+            urls.teacher ? ReportFreeze.fetchSignatureAsset(urls.teacher) : null,
+            ReportFreeze.fetchSignatureAsset(urls.head)
+        ]);
+        teacherSrc = t ? t.dataUrl : null;
+        headSrc    = h ? h.dataUrl : null;
+    }
+    if (token !== reportToken) return;
+    SIG_IDS.teacher.forEach(id => teacherSrc ? loadSignatureImage(id, teacherSrc) : hideSig(id));
+    SIG_IDS.head.forEach(id => headSrc ? loadSignatureImage(id, headSrc) : hideSig(id));
+}
+function hideSig(id) {
+    const el = document.getElementById(id);
+    if (el) { el.src = ''; el.classList.add('sig-img--hidden'); }
+}
+
+
+let schoolNow = { term: '', session: '', resumptionDate: '-' };   // what the school is on TODAY
+let reportToken = 0;          // newest load wins when the term is switched quickly
+let activeModel = null;       // the report currently on screen
+let activeFrozen = false;
+let isAdminUser = false;
 
 async function initPrintResultsWrapper() {
     firebase.auth().onAuthStateChanged(async user => {
@@ -242,6 +266,7 @@ async function initPrintResultsWrapper() {
             }
 
             const isAdmin   = userRole === 'admin';
+            isAdminUser     = isAdmin;
             const urlParams = new URLSearchParams(window.location.search);
             let   resolvedPupilId = null;
 
@@ -292,16 +317,19 @@ async function initPrintResultsWrapper() {
                 bar.style.cssText =
                     'position:fixed;top:0;left:0;right:0;z-index:9999;' +
                     'background:#1e40af;color:white;padding:10px 20px;' +
-                    'display:flex;align-items:center;justify-content:space-between;' +
+                    'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;' +
                     'font-family:sans-serif;font-size:14px;font-weight:600;' +
                     'box-shadow:0 2px 8px rgba(0,0,0,.25);';
+                const btn = 'background:rgba(255,255,255,.2);border:none;color:white;' +
+                    'padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:600;font-size:13px;';
                 bar.innerHTML = `
                     <span>🔐 Admin View</span>
-                    <div style="display:flex;gap:12px;align-items:center;">
-                        <button onclick="window.print()"
-                            style="background:rgba(255,255,255,.2);border:none;color:white;
-                                   padding:6px 14px;border-radius:4px;cursor:pointer;
-                                   font-weight:600;font-size:13px;">🖨️ Print</button>
+                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                        <span id="admin-lock-tools" style="display:none;gap:10px;">
+                            <button id="btn-edit-resume" style="${btn}" title="Correct the 'Next Term Resumes' date on this locked report">✎ Next-term date</button>
+                            <button id="btn-relock" style="${btn}" title="Rebuild this locked report from today's data">♻ Re-lock</button>
+                        </span>
+                        <button onclick="window.print()" style="${btn}">🖨️ Print</button>
                         <a href="admin.html"
                             style="background:rgba(255,255,255,.2);color:white;
                                    padding:6px 14px;border-radius:4px;text-decoration:none;
@@ -312,6 +340,8 @@ async function initPrintResultsWrapper() {
                 const ps = document.createElement('style');
                 ps.textContent = '@media print{#admin-view-bar{display:none!important}body{padding-top:0!important}}';
                 document.head.appendChild(ps);
+                document.getElementById('btn-relock').addEventListener('click', adminRelock);
+                document.getElementById('btn-edit-resume').addEventListener('click', adminEditResumption);
             }
 
             await fetchSchoolSettings();
@@ -319,13 +349,14 @@ async function initPrintResultsWrapper() {
             const sessionOverride = getSessionFromUrl();
             if (sessionOverride) currentSettings.session = sessionOverride;
 
-            await fetchPupilProfile(currentPupilId);
+            await verifyPupil(currentPupilId);
             await setupTermSelector();
             updateReportHeader();
             isInitialized = true;
             await loadReportData();
 
         } catch (err) {
+            console.error('Print results could not start:', err);
             window.location.href = 'index.html';
         }
     });
@@ -341,88 +372,36 @@ async function fetchSchoolSettings() {
         currentSettings.term           = data.term           || currentSettings.term;
         currentSettings.session        = data.session        || '';
         currentSettings.resumptionDate = data.resumptionDate || '-';
+        schoolNow = {
+            term:           currentSettings.term,
+            session:        currentSettings.session,
+            resumptionDate: currentSettings.resumptionDate
+        };
     } catch (error) {
         throw error;
     }
 }
 
-async function fetchPupilProfile(uid) {
-    try {
-        const doc = await db.collection('pupils').doc(uid).get();
-        if (!doc.exists) throw new Error('Pupil record not found');
-
-        pupilProfile   = doc.data();
-        currentPupilId = doc.id;
-
-        setText('student-name',   pupilProfile.name        || '-');
-        setText('student-gender', pupilProfile.gender      || '-');
-        setText('admission-no',   pupilProfile.admissionNo || '-');
-
-        let classId   = null;
-        let className = '-';
-
-        if (pupilProfile.class) {
-            if (typeof pupilProfile.class === 'object') {
-                classId   = pupilProfile.class.id   || null;
-                className = pupilProfile.class.name || '-';
-            } else if (typeof pupilProfile.class === 'string') {
-                className = pupilProfile.class;
-                try {
-                    const classSnap = await db.collection('classes')
-                        .where('name', '==', className).limit(1).get();
-                    if (!classSnap.empty) {
-                        classId   = classSnap.docs[0].id;
-                        className = classSnap.docs[0].data().name || className;
-                    }
-                } catch (e) {
-                }
-            }
-        }
-
-        pupilProfile._resolvedClassId   = classId;
-        pupilProfile._resolvedClassName = className;
-
-        setText('student-class', className);
-
-        let teacherName = '-';
-        if (classId) {
-            try {
-                const classDoc = await db.collection('classes').doc(classId).get();
-                if (classDoc.exists) {
-                    const cd = classDoc.data();
-                    if (cd.teacherName) {
-                        teacherName = cd.teacherName;
-                    } else if (cd.teacherId) {
-                        const td = await db.collection('teachers').doc(cd.teacherId).get();
-                        if (td.exists) teacherName = td.data().name || '-';
-                    }
-                }
-            } catch (e) {
-            }
-        }
-
-        setText('class-teacher', teacherName);
-        loadSignatures(className);
-
-    } catch (error) {
-        throw error;
-    }
+async function verifyPupil(uid) {
+    const doc = await db.collection('pupils').doc(uid).get();
+    if (!doc.exists) throw new Error('Pupil record not found');
+    pupilProfile   = doc.data();
+    currentPupilId = doc.id;
 }
 
 async function setupTermSelector() {
     const select = document.getElementById('print-term');
     if (!select) { return; }
 
-    const urlSession = getSessionFromUrl();
-    const isHistoricalSession = !!urlSession;
+    // Default term: the school's current term when viewing the current session,
+    // otherwise the first term of that session that has approved results.
+    let termToSelect = schoolNow.term || currentSettings.term;
 
-    let termToSelect = currentSettings.term;
-
-    if (isHistoricalSession) {
+    if (currentSettings.session && currentSettings.session !== schoolNow.session) {
         try {
             const snap = await db.collection('results')
                 .where('pupilId', '==', currentPupilId)
-                .where('session', '==', urlSession)
+                .where('session', '==', currentSettings.session)
                 .where('status',  '==', 'approved')
                 .get();
 
@@ -435,7 +414,6 @@ async function setupTermSelector() {
             const termOrder = ['First Term', 'Second Term', 'Third Term'];
             const firstAvailable = termOrder.find(t => termsWithResults.has(t));
             if (firstAvailable) termToSelect = firstAvailable;
-
         } catch (e) {
         }
     }
@@ -461,38 +439,47 @@ function updateReportHeader() {
 
     setText('header-term-badge', term    || 'Termly Report');
     setText('header-session',    session ? `Session: ${session}` : 'Session –');
+}
 
-    const urlSession = getSessionFromUrl();
-    if (urlSession) {
-        setText('resumption-date', '-');
-    } else if (currentSettings.resumptionDate?.toDate) {
-        setText('resumption-date',
-            formatResumptionDate(currentSettings.resumptionDate.toDate()));
-    } else if (currentSettings.resumptionDate instanceof Date) {
-        setText('resumption-date',
-            formatResumptionDate(currentSettings.resumptionDate));
-    } else {
-        setText('resumption-date', currentSettings.resumptionDate || '-');
+/* ══════════════════════════════════════════════════════════════════
+   LOADING A REPORT — live for the current term, locked for any other
+   ══════════════════════════════════════════════════════════════════ */
+function lockedOn(model) {
+    const t = model && model.frozenAt;
+    const d = t && typeof t.toDate === 'function' ? t.toDate() : null;
+    return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+}
+
+function setLockNote(kind, model) {
+    const el = document.getElementById('lock-note');
+    const tools = document.getElementById('admin-lock-tools');
+    if (tools) tools.style.display = (kind === 'locked' && isAdminUser) ? 'inline-flex' : 'none';
+    if (!el) return;
+    let text = '', cls = '';
+    if (kind === 'locked') {
+        const when = lockedOn(model);
+        text = '🔒 Locked record' + (when ? ' · saved ' + when : '') +
+               ' — this report can no longer change, whatever happens to the class, teacher or signatures.';
+        cls = 'is-locked';
+    } else if (kind === 'live' && isAdminUser) {
+        text = "✏️ Live report — it follows teachers' edits and locks automatically when the term changes.";
+        cls = 'is-live';
+    } else if (kind === 'lockfail' && isAdminUser) {
+        text = '⚠️ This past report could not be locked (check the Firestore rules for report_snapshots). Showing current data.';
+        cls = 'is-warn';
     }
+    el.hidden = !text;
+    el.textContent = text;
+    el.className = 'lock-note no-print ' + cls;
 }
 
 async function loadReportData() {
+    const token = ++reportToken;
     resetTraitsAndRemarks();
-    try {
-        await Promise.all([
-            loadAcademicResults(),
-            loadAttendance(),
-            loadBehavioralTraits(),
-            loadPsychomotorSkills(),
-            loadRemarks()
-        ]);
-        // Third term only: whole-session summary (second sheet).
-        await loadCumulativeReport();
-    } catch (error) {
-    }
-}
+    clearSignatures();
+    setLockNote('none');
+    activeModel = null; activeFrozen = false;
 
-async function loadAcademicResults() {
     const tbody = document.getElementById('academic-tbody');
     if (!tbody) return;
 
@@ -504,77 +491,138 @@ async function loadAcademicResults() {
             if (isInitialized && currentPupilId && currentSettings.session && currentSettings.term) break;
             tries++;
         }
+        if (token !== reportToken) return;
         if (tries >= 100) {
             tbody.innerHTML = errorRow('Unable to load results. Reload page.');
-            clearPerformanceSummary();
             return;
         }
     }
-
     tbody.innerHTML = loadingRow();
-    clearPerformanceSummary();
 
+    const session = currentSettings.session;
+    const term    = currentSettings.term;
+    const isCurrent = session === schoolNow.session && term === schoolNow.term;
+
+    let model = null, frozen = false, note = 'none';
     try {
-        const TARGET_TERM    = currentSettings.term;
-        const TARGET_SESSION = currentSettings.session;
-
-        const mySnap = await db.collection('results')
-            .where('pupilId', '==', currentPupilId)
-            .where('term',    '==', TARGET_TERM)
-            .where('session', '==', TARGET_SESSION)
-            .where('status',  '==', 'approved')
-            .get();
-
-        if (mySnap.empty) {
-            tbody.innerHTML = emptyRow(
-                `No approved results for ${TARGET_TERM}, ${TARGET_SESSION} session`
-            );
-            clearPerformanceSummary();
-            return;
+        // 1. A past term is read from its locked snapshot.
+        if (!isCurrent) {
+            try {
+                const snap = await ReportFreeze.getSnapshot(currentPupilId, session, term);
+                if (snap) { model = snap; frozen = true; note = 'locked'; }
+            } catch (e) {
+                console.warn('Could not read locked report:', e && e.message);
+            }
         }
 
-        const myResults = [];
-        mySnap.forEach(doc => {
-            const d = doc.data();
-            myResults.push({
-                subject:    d.subject    || 'Unknown Subject',
-                assignment: typeof d.assignment === 'number' ? d.assignment : null,
-                midterm:    typeof d.midterm    === 'number' ? d.midterm    : null,
-                project:    typeof d.project    === 'number' ? d.project    : null,
-                caScore:    typeof d.caScore    === 'number' ? d.caScore    : 0,
-                examScore:  typeof d.examScore  === 'number' ? d.examScore  : 0,
-                _classId:   d.classId || null,
-            });
-        });
+        // 2. Otherwise build it from live data.
+        if (!model) {
+            model = await ReportFreeze.buildModel(currentPupilId, session, term);
+            note = isCurrent ? 'live' : 'none';
 
-        // Class average and position are worked out on the school server,
-        // so no pupil's browser ever downloads classmates' scores.
-        let classStats = {};
-        try {
-            const res = await window.FahmidAPI.post('/results/class-stats', {
-                pupilId: currentPupilId,
-                session: TARGET_SESSION,
-                term:    TARGET_TERM
-            });
-            classStats = res.stats || {};
-        } catch (statsError) {
-            classStats = {};
+            // 3. Past term that was never locked (older data): the first time an
+            //    admin opens it, lock it so it can never drift again.
+            if (!isCurrent && isAdminUser && model.rows.length) {
+                try {
+                    await ReportFreeze.freezePupil(currentPupilId, session, term, { force: false, source: 'first-view' });
+                    const snap = await ReportFreeze.getSnapshot(currentPupilId, session, term);
+                    if (snap) { model = snap; frozen = true; note = 'locked'; }
+                } catch (e) {
+                    console.warn('Could not lock past report:', e && e.message);
+                    note = 'lockfail';
+                }
+            }
         }
-
-        const enrichedResults = myResults.map(r => {
-            const st = classStats[normaliseSubject(r.subject)];
-            return st
-                ? { ...r, classAverage: st.classAverage, position: st.position, classSize: st.classSize }
-                : { ...r, classAverage: null, position: null, classSize: null };
-        });
-
-        renderResults(enrichedResults, tbody);
-
     } catch (err) {
+        if (token !== reportToken) return;
         tbody.innerHTML = errorRow('Error loading results. Reload page.');
         clearPerformanceSummary();
+        return;
     }
+    if (token !== reportToken) return;
+
+    activeModel = model; activeFrozen = frozen;
+    renderModel(model, frozen, isCurrent);
+    setLockNote(note, model);
+    showSignatures(model, frozen, token);
 }
+
+function renderModel(model, frozen, isCurrent) {
+    const st = model.student || {};
+    setText('student-name',   st.name        || '-');
+    setText('student-gender', st.gender      || '-');
+    setText('admission-no',   st.admissionNo || '-');
+    setText('student-class',  st.className   || '-');
+    setText('class-teacher',  st.teacherName || '-');
+
+    // "Next Term Resumes": the live date belongs to the current term only.
+    // A past term shows the date that was in force when it ended (or "-" if unknown).
+    setText('resumption-date', isCurrent
+        ? ReportFreeze.formatResumption(schoolNow.resumptionDate)
+        : (model.resumption || '-'));
+
+    const tbody = document.getElementById('academic-tbody');
+    if (!model.rows || !model.rows.length) {
+        tbody.innerHTML = emptyRow(`No approved results for ${model.term}, ${model.session} session`);
+        clearPerformanceSummary();
+    } else {
+        renderResults(model.rows.map(r => ({ ...r })), tbody);
+    }
+
+    const a = model.attendance || {};
+    setText('times-opened',  typeof a.timesOpened  === 'number' ? a.timesOpened  : '-');
+    setText('times-present', typeof a.timesPresent === 'number' ? a.timesPresent : '-');
+    setText('times-absent',  typeof a.timesAbsent  === 'number' ? a.timesAbsent  : '-');
+
+    Object.entries(model.traits || {}).forEach(([k, v]) =>
+        setText('trait-' + k.toLowerCase(), v !== null && v !== undefined ? v : '-'));
+    Object.entries(model.skills || {}).forEach(([k, v]) =>
+        setText('skill-' + k.toLowerCase(), v !== null && v !== undefined ? v : '-'));
+
+    const rm = model.remarks || {};
+    setText('teacher-remark', rm.teacher || '-');
+    setText('head-remark',    rm.head    || '-');
+
+    renderCumulativeFromModel(model);
+}
+
+/* ── Admin tools for locked reports ─────────────────────────────── */
+async function adminAudit(action, extra) {
+    try {
+        await db.collection('audit_log').add({
+            action, collection: 'report_snapshots',
+            documentId: ReportFreeze.snapshotId(currentPupilId, currentSettings.session, currentSettings.term),
+            changes: extra || {},
+            timestamp: firebase.firestore.FieldValue.serverTimestamp(),
+            userId: firebase.auth().currentUser ? firebase.auth().currentUser.uid : null
+        });
+    } catch (e) { /* bonus */ }
+}
+
+async function adminRelock() {
+    if (!activeFrozen) return;
+    if (!confirm('Re-lock this report from TODAY\'s data?\n\n' +
+                 'Use this only to correct a mistake in a past report. Scores, remarks, attendance and the class ' +
+                 'will be re-read now (the recorded signatures and next-term date are kept).')) return;
+    try {
+        await ReportFreeze.refreeze(currentPupilId, currentSettings.session, currentSettings.term);
+        await adminAudit('relock_report', { reason: 'admin re-lock' });
+        await loadReportData();
+    } catch (e) { alert('Could not re-lock: ' + (e && e.message ? e.message : e)); }
+}
+
+async function adminEditResumption() {
+    if (!activeFrozen) return;
+    const cur = (activeModel && activeModel.resumption) || '';
+    const v = prompt('"Next Term Resumes" as it should print on this locked report\n(e.g. 8th January, 2027):', cur === '-' ? '' : cur);
+    if (v === null) return;
+    try {
+        await ReportFreeze.setResumption(currentPupilId, currentSettings.session, currentSettings.term, v);
+        await adminAudit('edit_locked_resumption', { from: cur, to: v });
+        await loadReportData();
+    } catch (e) { alert('Could not save: ' + (e && e.message ? e.message : e)); }
+}
+
 
 function normaliseSubject(name) {
     return (name || '').trim().toLowerCase();
@@ -658,54 +706,6 @@ function getModalClassSize(results) {
     if (entries.length === 0) return null;
     entries.sort((a, b) => b[1] - a[1]);
     return Number(entries[0][0]);
-}
-
-async function loadAttendance() {
-    if (!currentPupilId || !currentSettings.term || !currentSettings.session) return;
-    const encodedSession = currentSettings.session.replace(/\//g, '-');
-    const docId = `${currentPupilId}_${encodedSession}_${currentSettings.term}`;
-    try {
-        const doc = await db.collection('attendance').doc(docId).get();
-        const d   = doc.exists ? doc.data() : {};
-        setText('times-opened',  typeof d.timesOpened  === 'number' ? d.timesOpened  : '-');
-        setText('times-present', typeof d.timesPresent === 'number' ? d.timesPresent : '-');
-        setText('times-absent',  typeof d.timesAbsent  === 'number' ? d.timesAbsent  : '-');
-    } catch (e) {
-    }
-}
-
-async function loadBehavioralTraits()  { await loadKeyedCollection('behavioral_traits',  'trait-'); }
-async function loadPsychomotorSkills() { await loadKeyedCollection('psychomotor_skills', 'skill-'); }
-
-async function loadKeyedCollection(collection, prefix) {
-    if (!currentPupilId || !currentSettings.term || !currentSettings.session) return;
-    const encodedSession = currentSettings.session.replace(/\//g, '-');
-    const docId = `${currentPupilId}_${encodedSession}_${currentSettings.term}`;
-    try {
-        const doc = await db.collection(collection).doc(docId).get();
-        if (!doc.exists) return;
-        const data = doc.data();
-        const skip = new Set(['pupilId','term','teacherId','updatedAt','session',
-                              'sessionStartYear','sessionEndYear','sessionTerm']);
-        Object.entries(data).forEach(([k, v]) => {
-            if (skip.has(k)) return;
-            setText(prefix + k.toLowerCase(), v !== null && v !== undefined ? v : '-');
-        });
-    } catch (e) {
-    }
-}
-
-async function loadRemarks() {
-    if (!currentPupilId || !currentSettings.term || !currentSettings.session) return;
-    const encodedSession = currentSettings.session.replace(/\//g, '-');
-    const docId = `${currentPupilId}_${encodedSession}_${currentSettings.term}`;
-    try {
-        const doc  = await db.collection('remarks').doc(docId).get();
-        const data = doc.exists ? doc.data() : {};
-        setText('teacher-remark', typeof data.teacherRemark === 'string' ? data.teacherRemark : '-');
-        setText('head-remark',    typeof data.headRemark    === 'string' ? data.headRemark    : '-');
-    } catch (e) {
-    }
 }
 
 function clearPerformanceSummary() {
@@ -801,49 +801,20 @@ function signed(n) {
     return '0';
 }
 
-async function loadCumulativeReport() {
+
+function renderCumulativeFromModel(model) {
     const wrap = document.getElementById('cum-page-fit');
     if (!wrap) return;
-
-    const token = ++cumToken;
-
-    if (currentSettings.term !== 'Third Term' || !currentPupilId || !currentSettings.session) {
+    cumToken++;
+    const c = model.cumulative;
+    if (model.term !== 'Third Term' || !c || !c.byTerm || !(c.byTerm['Third Term'] || []).length) {
         wrap.hidden = true;
         return;
     }
-
     try {
-        const snap = await db.collection('results')
-            .where('pupilId', '==', currentPupilId)
-            .where('session', '==', currentSettings.session)
-            .where('status',  '==', 'approved')
-            .get();
-
-        const encodedSession = currentSettings.session.replace(/\//g, '-');
-        const attDocs = await Promise.all(TERM_LIST.map(t =>
-            db.collection('attendance')
-                .doc(`${currentPupilId}_${encodedSession}_${t}`)
-                .get()
-                .catch(() => null)
-        ));
-
-        // A newer request (term switched meanwhile) supersedes this one.
-        if (token !== cumToken) return;
-
-        const byTerm = { 'First Term': [], 'Second Term': [], 'Third Term': [] };
-        snap.forEach(doc => {
-            const d = doc.data();
-            if (!byTerm[d.term]) return;
-            const ca   = typeof d.caScore   === 'number' ? d.caScore   : 0;
-            const exam = typeof d.examScore === 'number' ? d.examScore : 0;
-            byTerm[d.term].push({ subject: d.subject || 'Unknown Subject', total: ca + exam });
-        });
-
-        // Third-term results must exist, otherwise there is nothing to sum up.
-        const model = byTerm['Third Term'].length ? buildCumulativeModel(byTerm, attDocs) : null;
-        if (!model) { wrap.hidden = true; return; }
-
-        renderCumulative(model);
+        const m = buildCumulativeModel(c.byTerm, c.attendance || []);
+        if (!m) { wrap.hidden = true; return; }
+        renderCumulative(m);
         wrap.hidden = false;
     } catch (err) {
         wrap.hidden = true;
@@ -913,9 +884,8 @@ function buildCumulativeModel(byTerm, attDocs) {
 
     // --- session attendance --------------------------------------
     let opened = 0, present = 0, absent = 0, attSeen = false;
-    attDocs.forEach(doc => {
-        if (!doc || !doc.exists) return;
-        const d = doc.data() || {};
+    attDocs.forEach(d => {
+        if (!d) return;
         if (typeof d.timesOpened  === 'number') { opened  += d.timesOpened;  attSeen = true; }
         if (typeof d.timesPresent === 'number') { present += d.timesPresent; attSeen = true; }
         if (typeof d.timesAbsent  === 'number') { absent  += d.timesAbsent;  attSeen = true; }
