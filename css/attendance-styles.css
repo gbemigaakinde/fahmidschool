@@ -572,53 +572,25 @@ td.att-cell--busy .att-cell-btn { opacity: .45; }
   .att-register-table td.att-td-stat { min-width: 60px; }
 }
 
-/* Phone: compact layout that fits without sideways scrolling */
-@media (max-width: 600px) {
+/* Phone: keep the table at a comfortable size and scroll sideways.
+   The pupil name column stays pinned so you always know whose row it is. */
+@media (max-width: 767px) {
   .att-register-table thead .att-th-name,
   .att-register-table tbody th.att-td-name,
   .att-register-table tfoot th.att-td-name {
-    min-width: 0;
-    width: auto;
-    max-width: 92px;
-    padding: 6px 4px 6px 8px;
+    min-width: 136px;
+    max-width: 150px;
+    padding: 8px 10px;
   }
-  .att-register-table tbody th.att-td-name { font-size: .75rem; }
-  .att-register-table tbody th.att-td-name .att-name-text { overflow-wrap: anywhere; hyphens: auto; }
-  .att-th-day { width: 36px; min-width: 34px; }
-  .att-register-table tbody th.att-td-name .att-gen { margin-top: 3px; display: flex; width: fit-content; }
+  .att-register-table tbody th.att-td-name { font-size: .8125rem; }
+  .att-register-table tbody th.att-td-name .att-gen { display: flex; width: fit-content; margin-top: 3px; }
   .att-name-text { display: block; margin: 0; }
 
-  .att-register-table .att-th-stat--pres,
-  .att-register-table .att-th-stat--abs,
-  .att-register-table td.att-td-stat--pres,
-  .att-register-table td.att-td-stat--abs { display: none; }
-
-  .att-cell { min-width: 0; }
-  .att-day-btn, .att-day-inner { padding: 8px 1px; min-height: 58px; }
-  .att-day-name { font-size: .6875rem; }
-  .att-day-num  { font-size: .5625rem; }
-  .att-day-mark { top: 2px; right: 2px; width: 12px; height: 12px; }
-  .att-today-chip { font-size: .4375rem; padding: 1px 3px; }
-  .att-off-chip { font-size: 0; width: 7px; height: 7px; padding: 0; border-radius: 50%; background: #fbbf24; }
-  .att-cell-btn .att-ico { width: 18px; height: 18px; }
-
-  .att-register-table .att-th-stat--pct { min-width: 46px; padding: 10px 2px; }
-  .att-register-table td.att-td-stat--pct { min-width: 46px; padding: 2px; }
-  .att-pct-main { font-size: .8125rem; }
-  .att-pct-sub  { display: block; }
-
-  .att-row-totals th.att-td-name { font-size: .5625rem; white-space: normal; }
-  .att-row-totals td { font-size: .6875rem; }
-}
-
-@media (max-width: 380px) {
-  .att-register-table thead .att-th-name,
-  .att-register-table tbody th.att-td-name,
-  .att-register-table tfoot th.att-td-name { max-width: 82px; }
-  .att-register-table tbody th.att-td-name { font-size: .71875rem; }
-  .att-th-day { width: 30px; min-width: 30px; }
-  .att-register-table .att-th-stat--pct,
-  .att-register-table td.att-td-stat--pct { min-width: 42px; }
+  .att-cell { min-width: 56px; }
+  .att-th-day { min-width: 56px; }
+  .att-register-table .att-th-stat,
+  .att-register-table td.att-td-stat { min-width: 52px; }
+  .att-row-totals th.att-td-name { white-space: normal; }
 }
 
 /* Legend */
@@ -854,7 +826,7 @@ td.att-cell--busy .att-cell-btn { opacity: .45; }
 .att-modal-cancel-btn:focus-visible { outline: 2px solid var(--att-blue); outline-offset: 2px; }
 
 /* Date field */
-.att-field { margin-bottom: .875rem; }
+.att-field { margin-bottom: .875rem; min-width: 0; max-width: 100%; }
 .att-field label {
   display: block;
   margin-bottom: .375rem;
@@ -865,7 +837,13 @@ td.att-cell--busy .att-cell-btn { opacity: .45; }
   color: var(--att-blue);
 }
 .att-field input[type="date"] {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
   min-height: 48px;
   box-sizing: border-box;
   padding: .625rem .875rem;
@@ -876,6 +854,7 @@ td.att-cell--busy .att-cell-btn { opacity: .45; }
   border: 1.5px solid var(--att-slate-200);
   border-radius: var(--att-r-md);
 }
+.att-field input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; }
 .att-field input[type="date"]:focus { outline: none; border-color: var(--att-blue); box-shadow: 0 0 0 3px rgba(25,118,210,.16); }
 
 /* Notices */
