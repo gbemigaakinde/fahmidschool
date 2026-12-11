@@ -187,6 +187,16 @@ body { padding: 14px 8px 40px; }
 }
 .doc > *:not(.watermark) { position: relative; z-index: 1; }
 
+/* ── Locked / live record note (screen only) ─────────────────────── */
+.lock-note {
+    margin: 6px auto 8px; max-width: 284mm; padding: 6px 12px; border-radius: 6px;
+    font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.35;
+}
+.lock-note[hidden] { display: none; }
+.lock-note.is-locked { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+.lock-note.is-live   { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+.lock-note.is-warn   { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+
 /* ── Header ─────────────────────────────────────────────────────── */
 .doc-hd {
     flex: none;
@@ -754,6 +764,7 @@ body { padding: 14px 8px 40px; }
         <button class="btn btn-primary" id="print-btn" onclick="handlePrint()">🖨 Print Report Card</button>
     </div>
 </div>
+<div class="lock-note no-print" id="lock-note" hidden></div>
 
 <div class="page-fit" id="page-fit">
 <div class="doc" id="report-doc">
@@ -1168,7 +1179,8 @@ body { padding: 14px 8px 40px; }
 <script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129"></script>
-<script src="js/print-results.js?v=20261212"></script>
+<script src="js/report-freeze.js?v=20261213"></script>
+<script src="js/print-results.js?v=20261213"></script>
 
 <script>
 /* ════════════════════════════════════════════════════════════════════
@@ -1297,14 +1309,14 @@ body { padding: 14px 8px 40px; }
 (function () {
     var marks = document.querySelectorAll('.watermark');
     if (!marks.length) return;
-    Array.prototype.forEach.call(marks, function (m) { m.style.opacity = '0.09'; }); // fallback
+    Array.prototype.forEach.call(marks, function (m) { m.style.opacity = '0.07'; }); // fallback
     var img = new Image();
     img.onload = function () {
         try {
             var c = document.createElement('canvas');
             c.width = 600; c.height = 600;
             var ctx = c.getContext('2d');
-            ctx.globalAlpha = 0.10;
+            ctx.globalAlpha = 0.075;
             ctx.drawImage(img, 0, 0, 600, 600);
             var url = c.toDataURL('image/png');
             Array.prototype.forEach.call(marks, function (m) { m.src = url; m.style.opacity = '1'; });
