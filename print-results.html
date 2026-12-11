@@ -3,17 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <script src="browser-check.js?v=20261130"></script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, user-scalable=yes">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.25, user-scalable=yes">
+    <meta name="color-scheme" content="light">
     <title>Termly Report Card – Fahmid Nursery & Primary School</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
-  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap" rel="stylesheet"></noscript>
+    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Serif+Display&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Serif+Display&display=swap" rel="stylesheet"></noscript>
 
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#1565C0">
+    <meta name="theme-color" content="#16306B">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Fahmid School">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,68 +27,89 @@
     <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 
     <style>
-:root {
-    --blue-deep:   #1565C0;
-    --blue-mid:    #1976D2;
-    --blue-soft:   #E3F0FB;
-    --blue-border: #BBDEFB;
+/* ══════════════════════════════════════════════════════════════════════
+   REPORT CARD — A4 LANDSCAPE
 
-    --ink:         #111827;
-    --ink-2:       #374151;
-    --ink-3:       #6B7280;
-    --ink-4:       #9CA3AF;
+   Colour system (taken from the school crest):
+     Navy   – trust, authority, seriousness   → header, titles, key numbers
+     Sky    – calm, clarity (easy on the eye) → section tints, zebra rows
+     Red    – the crest's stars; used only for the tagline text
+     Green / Blue / Amber / Red – used ONLY for grades, so colour = meaning
+   Ink is a soft near-black, never pure #000, to reduce glare.
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+    --navy:        #16306B;
+    --navy-2:      #2B4F9E;
+    --navy-deep:   #0F2150;
+    --sky:         #EEF3FB;
+    --sky-2:       #DDE8F7;
+    --line:        #C6D3E7;
+    --line-soft:   #E1E8F3;
+    --accent:      #C23B32;
+
+    --ink:         #18202E;
+    --ink-2:       #364255;
+    --ink-3:       #586478;
 
     --paper:       #FFFFFF;
-    --paper-alt:   #F8F9FB;
-    --rule:        #E5E7EB;
 
-    --gold:        #C9A227;
-    --gold-light:  #F0D060;
+    --grade-a:     #146C3B;  --grade-a-bg: #E2F3E8;
+    --grade-b:     #1D4FB8;  --grade-b-bg: #E3ECFB;
+    --grade-c:     #92550A;  --grade-c-bg: #FBEFD9;
+    --grade-d:     #B2301D;  --grade-d-bg: #FBE4DF;
+    --grade-f:     #8E1B1B;  --grade-f-bg: #F6D9D9;
 
-    --grade-a:     #15803D;
-    --grade-b:     #1D4ED8;
-    --grade-c:     #B45309;
-    --grade-d:     #B91C1C;
-    --grade-f:     #991B1B;
+    /* Names still referenced by inline styles in js/print-results.js */
+    --blue-deep:   var(--navy);
+    --blue-mid:    var(--navy-2);
+    --blue-soft:   var(--sky);
+    --blue-border: var(--line);
+    --rule:        var(--line-soft);
+    --ink-4:       #7A8599;
+    --paper-alt:   var(--sky);
 
-    --font:         'DM Sans', system-ui, sans-serif;
-    --font-display: 'DM Serif Display', Georgia, serif;
+    --font:         'DM Sans', 'Helvetica Neue', Arial, system-ui, sans-serif;
+    --font-display: 'DM Serif Display', Georgia, 'Times New Roman', serif;
 
-    --radius: 4px;
-    --base-font: 9pt;
+    /* Printable area of A4 landscape (297 × 210) minus 6 mm margins,
+       with 1 mm safety so a rounding error can never spill a 2nd page. */
+    --page-w: 284mm;
+    --page-h: 196mm;
+
+    --fit:  1;   /* last-resort shrink, set by the fitting script   */
+    --view: 1;   /* on-screen zoom to suit the viewport (not printed) */
 }
 
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
 html, body {
-    background: #DDE3ED;
+    background: #E8ECF3;
     font-family: var(--font);
     color: var(--ink);
-    line-height: 1.45;
+    line-height: 1.35;
     -webkit-font-smoothing: antialiased;
 }
+body { padding: 14px 8px 40px; }
 
-body {
-    padding: 16px 10px 48px;
-    min-width: 760px;
-}
-
+/* ── Screen toolbar ─────────────────────────────────────────────── */
 .ctrl {
-    width: 740px;
+    width: var(--page-w);
+    max-width: 100%;
     margin: 0 auto 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    flex-wrap: wrap;
 }
 .btn {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    padding: 7px 14px;
-    border-radius: var(--radius);
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: 6px;
     font-family: var(--font);
-    font-size: 7.5pt;
+    font-size: 10pt;
     font-weight: 600;
     border: none;
     cursor: pointer;
@@ -96,22 +118,22 @@ body {
     white-space: nowrap;
 }
 .btn:active { transform: scale(0.98); }
-.btn-primary { background: var(--blue-deep); color: #fff; }
-.btn-primary:hover { background: var(--blue-mid); }
-.btn-ghost { background: rgba(21,101,192,0.09); color: var(--blue-deep); }
-.btn-ghost:hover { background: rgba(21,101,192,0.15); }
+.btn-primary { background: var(--navy); color: #fff; }
+.btn-primary:hover { background: var(--navy-2); }
+.btn-ghost { background: rgba(22,48,107,0.09); color: var(--navy); }
+.btn-ghost:hover { background: rgba(22,48,107,0.16); }
 
 .term-pill {
     display: flex;
     align-items: center;
     gap: 8px;
     background: #fff;
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
-    padding: 5px 12px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 12px;
 }
 .term-pill label {
-    font-size: 6.5pt;
+    font-size: 8.5pt;
     font-weight: 600;
     color: var(--ink-3);
     text-transform: uppercase;
@@ -121,515 +143,590 @@ body {
     border: none;
     outline: none;
     font-family: var(--font);
-    font-size: 7.5pt;
+    font-size: 10pt;
     font-weight: 600;
-    color: var(--blue-deep);
+    color: var(--navy);
     background: transparent;
     cursor: pointer;
     appearance: none;
     -webkit-appearance: none;
     padding-right: 18px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%231565C0' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2316306B' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0 center;
 }
 
-.page-fit {
-    width: 100%;
-}
+/* ── The sheet ──────────────────────────────────────────────────── */
+.page-fit { width: var(--page-w); margin: 0 auto; }
 
 .doc {
-    width: 740px;
-    margin: 0 auto;
+    width: calc(var(--page-w) / var(--fit));
+    height: calc(var(--page-h) / var(--fit));
     background: var(--paper);
-    border-radius: var(--radius);
+    border-radius: 3px;
     box-shadow: 0 1px 4px rgba(0,0,0,0.08), 0 8px 24px rgba(0,0,0,0.07);
     position: relative;
     overflow: hidden;
-    font-size: var(--base-font);
+    display: flex;
+    flex-direction: column;
+    font-size: 9.5pt;
+    transform-origin: top left;
+    transform: scale(calc(var(--view) * var(--fit)));
 }
 
 .watermark {
     position: absolute;
     top: 50%; left: 50%;
     transform: translate(-50%, -50%);
-    width: 60%;
-    aspect-ratio: 1 / 1;
-    object-fit: contain;
-    opacity: 0.04;
+    height: 80%;
+    width: auto;
+    opacity: 1;
     pointer-events: none;
     user-select: none;
     z-index: 0;
 }
 .doc > *:not(.watermark) { position: relative; z-index: 1; }
 
+/* ── Header ─────────────────────────────────────────────────────── */
 .doc-hd {
-    background: var(--blue-deep);
-    padding: 12px 18px 10px;
+    flex: none;
     display: grid;
-    grid-template-columns: 50px 1fr;
-    gap: 12px;
+    grid-template-columns: 24mm 1fr auto;
     align-items: center;
-    position: relative;
-}
-.doc-hd::after {
-    content: '';
-    position: absolute;
-    bottom: 0; left: 0; right: 0;
-    height: 2px;
-    background: linear-gradient(90deg, #C9A227 0%, #F0D060 50%, #C9A227 100%);
+    column-gap: 5mm;
+    padding: 2.4mm 6mm 2.6mm 4.5mm;
+    background: linear-gradient(180deg, #F6F9FE 0%, var(--sky) 100%);
+    border-bottom: 0.7mm solid var(--navy);
 }
 .doc-hd__logo {
-    width: 50px; height: 50px;
-    border-radius: 50%;
+    width: 23mm; height: 25mm;
     overflow: hidden;
-    border: 2px solid rgba(255,255,255,0.22);
-    background: #fff;
-    flex-shrink: 0;
-    display: flex; align-items: center; justify-content: center;
+    position: relative;
 }
-.doc-hd__logo img { width: 100%; height: 100%; object-fit: contain; }
-.doc-hd__info {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
+/* The crest PNG carries a lot of empty margin; crop to the shield with
+   breathing room on every side so nothing touches the header rule. */
+.doc-hd__logo img {
+    position: absolute;
+    width: 33mm; height: 33mm;
+    left: -5mm; top: -3mm;
+    max-width: none;
 }
 .doc-hd__name {
     font-family: var(--font-display);
-    font-size: 12pt;
-    color: #fff;
-    line-height: 1.2;
-    letter-spacing: 0.02em;
+    font-weight: 400;
+    font-size: 22pt;
+    color: var(--navy);
+    line-height: 1.1;
+    letter-spacing: 0.015em;
     text-transform: uppercase;
-    margin-bottom: 2px;
 }
 .doc-hd__tagline {
-    font-size: 7pt;
-    color: rgba(255,255,255,0.60);
+    margin-top: 0.6mm;
+    font-size: 10pt;
     font-style: italic;
-    margin-bottom: 2px;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.02em;
 }
-.doc-hd__contact { font-size: 6pt; color: rgba(255,255,255,0.45); }
-.doc-hd__right { text-align: right; flex-shrink: 0; }
-.doc-hd__badge {
+.doc-hd__contact {
+    margin-top: 1mm;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 4mm;
+    font-size: 8.8pt;
+    font-weight: 500;
+    color: var(--ink-2);
+}
+.doc-hd__contact span + span::before {
+    content: '';
     display: inline-block;
-    background: rgba(201,162,39,0.18);
-    border: 1px solid rgba(201,162,39,0.40);
-    border-radius: 3px;
-    padding: 2px 7px;
-    font-size: 6pt;
-    font-weight: 600;
-    color: var(--gold-light);
+    width: 1.2mm; height: 1.2mm;
+    border-radius: 50%;
+    background: var(--navy-2);
+    opacity: .55;
+    margin-right: 4mm;
+    vertical-align: middle;
+}
+.doc-hd__right { text-align: center; min-width: 58mm; }
+.doc-hd__doctitle {
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: var(--navy);
     text-transform: uppercase;
-    letter-spacing: 0.08em;
-    margin-bottom: 2px;
+    letter-spacing: 0.16em;
+    margin-bottom: 1mm;
 }
-.doc-hd__session { font-size: 7pt; color: rgba(255,255,255,0.45); }
-
-.doc-title {
-    background: var(--paper-alt);
-    border-bottom: 1px solid var(--rule);
-    padding: 5px 18px;
-    text-align: center;
+.doc-hd__badge {
+    display: block;
+    background: var(--navy);
+    color: #fff;
+    border-radius: 1.6mm;
+    padding: 1.2mm 4mm;
+    font-size: 13pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1.15;
 }
-.doc-title__text {
-    font-size: 7.5pt;
+.doc-hd__session {
+    margin-top: 1mm;
+    font-size: 10.5pt;
     font-weight: 600;
     color: var(--ink-2);
-    text-transform: uppercase;
-    letter-spacing: 0.12em;
 }
 
+/* ── Body ───────────────────────────────────────────────────────── */
 .doc-body {
-    padding: 10px 13px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 2.4mm 5mm 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 2.2mm;
 }
 
 .section {
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    border-radius: 1.4mm;
     overflow: hidden;
+    background: transparent;
 }
 .section__hd {
-    background: var(--blue-deep);
-    padding: 4px 10px;
+    background: var(--sky);
+    border-bottom: 1px solid var(--line);
+    padding: 0.9mm 3mm;
     display: flex;
     align-items: center;
-    gap: 7px;
-}
-.section__hd::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: rgba(255,255,255,0.15);
+    justify-content: space-between;
+    gap: 3mm;
 }
 .section__title {
-    font-size: 6pt;
-    font-weight: 600;
-    color: rgba(255,255,255,0.92);
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: var(--navy);
     text-transform: uppercase;
-    letter-spacing: 0.10em;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
+}
+.section__note {
+    font-size: 7.5pt;
+    font-weight: 500;
+    color: var(--ink-3);
     white-space: nowrap;
 }
 
-.id-grid { display: grid; grid-template-columns: 2fr 1.3fr 1fr 0.8fr; }
-.id-cell {
-    padding: 5px 9px;
-    border-right: 1px solid var(--rule);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+/* Profile + attendance band */
+.profile {
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr 108mm;
+    border: 1px solid var(--line);
+    border-radius: 1.4mm;
+    overflow: hidden;
+}
+.pf-main {
+    display: grid;
+    grid-template-columns: 2.2fr 1.7fr 1fr 0.8fr;
     min-width: 0;
 }
-.id-cell:last-child { border-right: none; }
-.id-cell__lbl {
-    font-size: 5.5pt;
-    font-weight: 600;
-    color: var(--ink-3);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+.pf-cell {
+    padding: 1.4mm 3mm 1.5mm;
+    border-right: 1px solid var(--line-soft);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.6mm;
+    min-width: 0;
 }
-.id-cell__val {
+.pf-main .pf-cell:last-child { border-right: none; }
+.pf-cell__lbl {
     font-size: 7.5pt;
     font-weight: 600;
-    color: var(--ink);
-    white-space: normal;
-    overflow-wrap: break-word;
-    word-break: break-word;
-    line-height: 1.25;
-}
-
-/* --- Attendance: compact strip, not oversized cards --- */
-.att-row { display: grid; grid-template-columns: repeat(3, 1fr); }
-.att-card {
-    padding: 4px 6px;
-    text-align: center;
-    border-right: 1px solid var(--rule);
-}
-.att-card:last-child { border-right: none; }
-.att-card__n {
-    font-size: 10pt;
-    font-weight: 700;
-    color: var(--blue-deep);
-    line-height: 1;
-    margin-bottom: 1px;
-}
-.att-card__lbl {
-    font-size: 5.5pt;
     color: var(--ink-3);
-    font-weight: 500;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
 }
-
-.row-ac {
-    display: grid;
-    grid-template-columns: 1fr 150px;
-    gap: 8px;
-    align-items: start;
+.pf-cell__val {
+    font-size: 11.5pt;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
 }
+.pf-main .pf-cell:nth-child(2) .pf-cell__val { white-space: nowrap; }
 
-.section--academic { overflow: hidden; min-width: 0; }
-.ac-table-wrap { overflow: visible; min-width: 0; }
-
-/* table-layout:fixed + colgroup below means this table can never force
-   the row wider than its grid column, regardless of subject count or
-   long subject names/positions — that was the page-overflow cause. */
-.ac-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 7.5pt; }
-.ac-table thead { position: static; }
-.ac-table thead tr { background: var(--paper-alt); border-bottom: 1.5px solid var(--blue-deep); }
-.ac-table th {
-    padding: 5px 4px;
+.pf-att { border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--sky); }
+.pf-att__hd {
+    padding: 0.7mm 3mm;
+    font-size: 8pt;
+    font-weight: 700;
+    color: var(--navy);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
     text-align: center;
-    font-size: 6pt;
-    font-weight: 600;
-    color: var(--ink-2);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    background: var(--paper-alt);
+    border-bottom: 1px solid var(--line);
 }
-.ac-table th:first-child { text-align: left; padding-left: 9px; }
-.ac-table tbody tr { border-bottom: 1px solid var(--rule); height: 20px; }
-.ac-table tbody tr:nth-child(even) { background: rgba(0,0,0,0.012); }
+.pf-att__cells { display: grid; grid-template-columns: repeat(3, 1fr); flex: 1; }
+.pf-att .pf-cell { align-items: center; text-align: center; padding: 1mm 1mm; }
+.pf-att .pf-cell__lbl { font-size: 7pt; letter-spacing: 0.04em; }
+.pf-att .pf-cell:last-child { border-right: none; }
+.pf-att .pf-cell__val { font-size: 13pt; color: var(--navy); }
+
+/* Main two-column area */
+.doc-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 100mm;
+    gap: 3mm;
+}
+.col-main, .col-side { min-height: 0; display: flex; flex-direction: column; gap: 2.4mm; }
+
+/* Academic table */
+.section--academic { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+.ac-table-wrap { flex: 1 1 auto; min-width: 0; }
+
+.ac-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.ac-table thead tr { background: var(--sky); }
+.ac-table th {
+    padding: 0.6mm 0.8mm;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 8.5pt;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1.1;
+    background: var(--sky);
+    border-bottom: 1.5px solid var(--navy);
+}
+.ac-table th .th-max { display: block; font-weight: 500; color: var(--ink-3); font-size: 7.5pt; line-height: 1.05; }
+.ac-table th.th-group { border-bottom: 1px solid var(--line); font-size: 8pt; letter-spacing: 0.02em; }
+.ac-table thead tr:first-child th:first-child { text-align: left; padding-left: 3mm; }
+.ac-table thead tr.th-sub th { border-bottom: 1.5px solid var(--navy); white-space: nowrap; font-size: 8pt; padding-left: 0.4mm; padding-right: 0.4mm; }
+
+.ac-table tbody tr {
+    height: var(--row-h, 7mm);
+    border-bottom: 1px solid var(--line-soft);
+}
+.ac-table tbody tr:nth-child(even) { background: rgba(238,243,251,0.72); }
 .ac-table tbody tr:last-child { border-bottom: none; }
-.ac-table td { padding: 3px 4px; text-align: center; color: var(--ink); font-size: 7.5pt; overflow-wrap: break-word; }
+.ac-table td {
+    padding: 0 0.8mm;
+    text-align: center;
+    vertical-align: middle;
+    color: var(--ink);
+    font-size: 10pt;
+    line-height: 1.1;
+    overflow: hidden;
+}
 .ac-table td:first-child {
     text-align: left;
-    padding-left: 9px;
-    font-weight: 500;
-    word-break: break-word;
-    hyphens: auto;
+    padding-left: 3mm;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
-.ac-table td.col-total { font-weight: 700; color: var(--blue-deep); }
+.ac-table td.col-ca    { font-weight: 700; color: var(--navy-2); }
+.ac-table td.col-total { font-weight: 700; color: var(--navy); background: rgba(221,232,247,0.55); }
+.ac-table td.col-pos   { font-size: 9.5pt; color: var(--ink-2); }
+.ac-table td.col-rmk   { font-size: 9pt; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
 
+.gchip {
+    display: inline-block;
+    min-width: 8mm;
+    font-weight: 700;
+    font-size: 10pt;
+    line-height: 1.15;
+}
 .grade-A1            { color: var(--grade-a); font-weight: 700; }
 .grade-B2,.grade-B3  { color: var(--grade-b); font-weight: 700; }
 .grade-C4,.grade-C5,.grade-C6 { color: var(--grade-c); font-weight: 700; }
 .grade-D7,.grade-D8  { color: var(--grade-d); font-weight: 700; }
 .grade-F9            { color: var(--grade-f); font-weight: 700; }
 
-/* --- Performance summary: it's a side-note, not a major section --- */
-.perf-body { padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+/* Performance summary tiles */
+.sum-grid { display: grid; grid-template-columns: repeat(6, 1fr); }
 .perf-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding-bottom: 3px;
-    border-bottom: 1px solid var(--rule);
-}
-.perf-row:last-child { border-bottom: none; padding-bottom: 0; }
-.perf-row__lbl {
-    font-size: 5.5pt;
-    font-weight: 600;
-    color: var(--ink-3);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.perf-row__val { font-size: 8pt; font-weight: 700; color: var(--blue-deep); }
-#perf-grade { font-size: 9pt; }
-
-.ac-table th, .ac-table td { vertical-align: middle; }
-.ac-table thead tr:first-child th { border-bottom: 1px solid var(--rule); }
-
-/* --- Grading key: must stay on one line, chips sized to their own
-   content (not forced to equal widths — that's what pushed the last
-   chip past the box edge before) --- */
-.key {
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
-    padding: 4px 8px;
-    background: var(--paper-alt);
-}
-.key__title {
-    font-size: 5.5pt;
-    font-weight: 600;
-    color: var(--ink-3);
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    margin-bottom: 3px;
-}
-.key__items { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 2px; }
-.key__item {
-    font-size: 5pt;
-    padding: 1px 3px;
-    border-radius: 2px;
-    border: 1px solid var(--rule);
-    background: var(--paper);
-    color: var(--ink-2);
-    white-space: nowrap;
-}
-
-.row-traits {
-    display: grid;
-    grid-template-columns: 1fr 200px;
-    gap: 8px;
-    align-items: start;
-}
-
-.scale-note {
-    background: var(--paper-alt);
-    border-bottom: 1px solid var(--rule);
-    padding: 3px 10px;
-    font-size: 5.5pt;
-    font-style: italic;
-    color: var(--ink-3);
+    padding: 1.2mm 1mm 1.4mm;
     text-align: center;
-}
-
-.tr-grid { display: grid; }
-.tr-grid--3col { grid-template-columns: repeat(3, 1fr); }
-.tr-grid--2col { grid-template-columns: repeat(2, 1fr); }
-
-.tr-item {
-    padding: 4px 8px;
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+    border-right: 1px solid var(--line-soft);
+    display: flex; flex-direction: column; justify-content: center; gap: 0.6mm;
     min-width: 0;
 }
+.perf-row:last-child { border-right: none; }
+.perf-row--wide { grid-column: span 2; }
+.perf-row__lbl {
+    font-size: 7.5pt;
+    font-weight: 600;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+}
+.perf-row__val { font-size: 12pt; font-weight: 700; color: var(--navy); line-height: 1.1; white-space: nowrap; }
+#perf-grade { font-size: 13pt; }
+.perf-row--wide .perf-row__val { font-size: 13pt; }
 
-.tr-grid--3col .tr-item:nth-child(3n)        { border-right: none; }
-.tr-grid--3col .tr-item:nth-last-child(-n+3) { border-bottom: none; }
-.tr-grid--3col .tr-item:last-child           { border-bottom: none; }
-
-.tr-grid--2col .tr-item:nth-child(2n)        { border-right: none; }
-.tr-grid--2col .tr-item:nth-last-child(-n+2) { border-bottom: none; }
-.tr-grid--2col .tr-item:last-child           { border-bottom: none; }
-
+/* Traits & psychomotor */
+.section--grow { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.tr-grid {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    grid-auto-rows: 1fr;
+}
+.tr-item {
+    padding: 0.3mm 3mm;
+    border-right: 1px solid var(--line-soft);
+    border-bottom: 1px solid var(--line-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2mm;
+    min-width: 0;
+}
+.tr-grid .tr-item:nth-child(2n)        { border-right: none; }
+.tr-grid .tr-item:nth-last-child(-n+2) { border-bottom: none; }
 .tr-item__lbl {
-    font-size: 6.5pt;
-    color: var(--ink-2);
+    font-size: 9.5pt;
+    color: var(--ink);
     font-weight: 500;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .trait-value {
-    font-size: 8pt;
+    font-size: 9.5pt;
     font-weight: 700;
-    color: var(--blue-deep);
-    min-width: 12px;
-    text-align: right;
+    color: var(--navy);
+    background: var(--sky);
+    border: 1px solid var(--line);
+    border-radius: 1.2mm;
+    min-width: 7mm;
+    padding: 0.1mm 1.2mm;
+    text-align: center;
     flex-shrink: 0;
+    line-height: 1.1;
 }
 
+/* Grading key: deliberately small, one line */
+.key {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2mm;
+    padding: 0.9mm 3mm;
+    border: 1px solid var(--line-soft);
+    border-radius: 1.2mm;
+    font-size: 7.5pt;
+    color: var(--ink-3);
+    white-space: nowrap;
+}
+.key__title {
+    font-weight: 700;
+    color: var(--navy);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 7.5pt;
+}
+.key__item strong { font-size: 8pt; margin-right: 0.8mm; }
+.key__item .rng { font-weight: 600; color: var(--ink-2); margin-right: 0.8mm; }
+.key__item .lbl { font-weight: 500; }
+
+/* Remarks + resumption */
 .bottom-strip {
+    flex: none;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
-    overflow: hidden;
+    grid-template-columns: 1fr 1fr 56mm;
+    gap: 3mm;
 }
 .remark-blk {
-    border-right: 1px solid var(--rule);
+    border: 1px solid var(--line);
+    border-radius: 1.4mm;
     display: flex;
     flex-direction: column;
+    background: transparent;
+    overflow: hidden;
 }
-.remark-blk:last-child { border-right: none; }
+.remark-blk__body { padding: 1.4mm 3mm 0.6mm; flex: 1; }
 .remark-blk__lbl {
-    font-size: 5.5pt;
+    font-size: 8pt;
+    font-weight: 700;
+    color: var(--navy);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 1mm;
+}
+.remark-blk__txt {
+    font-size: 10pt;
+    color: var(--ink);
+    line-height: 1.35;
+    min-height: 8mm;
+}
+.remark-blk__sig {
+    padding: 0 3mm 1.2mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 16mm;
+}
+.sig-img {
+    display: block;
+    height: 12.5mm;
+    max-width: 62mm;
+    width: auto;
+    object-fit: contain;
+    align-self: center;
+    margin-bottom: -0.8mm;   /* ink touches the line, like a real signature */
+}
+.sig-img--hidden { display: none; }
+.sig-blk__line {
+    border-top: 1px solid var(--ink-2);
+    padding-top: 0.8mm;
+    font-size: 8pt;
     font-weight: 600;
     color: var(--ink-3);
     text-transform: uppercase;
     letter-spacing: 0.07em;
-    margin-bottom: 3px;
-}
-.remark-blk__body {
-    padding: 7px 10px;
-    flex: 1;
-}
-.remark-blk__txt {
-    font-size: 7pt;
-    color: var(--ink);
-    line-height: 1.5;
-    min-height: 20px;
-}
-/* --- Signature area: was reserving far more height than a signature
-   image needs; tightened min-height and image cap below --- */
-.remark-blk__sig {
-    padding: 6px 12px 6px;
-    border-top: 1px solid var(--rule);
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-height: 42px;
-    justify-content: flex-end;
-}
-.sig-img {
-    display: block;
-    height: 30px;
-    max-width: 130px;
-    object-fit: contain;
-    object-position: left bottom;
-    margin-bottom: 2px;
-}
-.sig-img--hidden { display: none; }
-.sig-blk__line {
-    border-top: 1.5px solid var(--ink-2);
-    padding-top: 4px;
-    margin-top: 0;
-    font-size: 6pt;
-    font-weight: 600;
-    color: var(--ink-3);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
     white-space: nowrap;
 }
 
 .resumption-bar {
-    background: var(--blue-soft);
-    border-top: 1px solid var(--blue-border);
-    padding: 5px 14px;
+    border: 1px solid var(--line);
+    border-radius: 1.4mm;
+    background: var(--sky);
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 1mm;
+    padding: 1.5mm 3mm;
+    text-align: center;
 }
 .resumption-bar__lbl {
-    font-size: 6.5pt;
-    font-weight: 600;
+    font-size: 8.5pt;
+    font-weight: 700;
     color: var(--ink-3);
     text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.09em;
 }
-.resumption-bar__val { font-size: 9pt; font-weight: 700; color: var(--blue-deep); }
+.resumption-bar__val { font-size: 14pt; font-weight: 700; color: var(--navy); line-height: 1.2; }
 
+/* Footer */
 .doc-ft {
-    border-top: 1px solid var(--rule);
-    padding: 5px 18px;
+    flex: none;
+    margin-top: 2mm;
+    border-top: 1px solid var(--line);
+    padding: 1mm 5mm;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: var(--paper-alt);
+    background: var(--sky);
 }
-.doc-ft__txt { font-size: 5.5pt; color: var(--ink-4); font-style: italic; }
-.doc-ft__badge { display: flex; align-items: center; gap: 4px; }
-.doc-ft__dot { width: 4px; height: 4px; border-radius: 50%; background: var(--blue-deep); opacity: 0.5; }
-.doc-ft__badge-txt { font-size: 5.5pt; color: var(--ink-4); text-transform: uppercase; letter-spacing: 0.08em; }
+.doc-ft__txt { font-size: 8pt; color: var(--ink-3); font-style: italic; }
+.doc-ft__badge { display: flex; align-items: center; gap: 1.5mm; }
+.doc-ft__dot { width: 1.6mm; height: 1.6mm; border-radius: 50%; background: var(--grade-a); }
+.doc-ft__badge-txt { font-size: 8pt; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.08em; }
 
+/* ── Cumulative (third-term) page ───────────────────────────────── */
+[hidden] { display: none !important; }
+.page-fit + .page-fit { margin-top: 16px; }
+
+.sum-grid--4 { grid-template-columns: repeat(4, 1fr); }
+.sum-grid--4 .perf-row { padding: 1.1mm 1mm 1.3mm; }
+.sum-grid--4 .perf-row__val { font-size: 13pt; }
+.sum-grid--4 .perf-row__sub { font-size: 7.5pt; font-weight: 500; color: var(--ink-3); line-height: 1.1; }
+
+.cum-table td.col-chg { font-size: 9.5pt; font-weight: 600; color: var(--ink-2); }
+
+.bars {
+    flex: 1 1 auto;
+    min-height: 24mm;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-around;
+    gap: 4mm;
+    padding: 1.8mm 6mm 1.2mm;
+}
+.bar { flex: 1; max-width: 24mm; display: flex; flex-direction: column; align-items: center; min-height: 0; }
+.bar__val { font-size: 10pt; font-weight: 700; color: var(--navy); line-height: 1.2; }
+.bar__track {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 9mm;
+    display: flex;
+    align-items: flex-end;
+    border-bottom: 1px solid var(--ink-3);
+}
+.bar__fill { width: 100%; background: #A9BBDC; border-radius: 0.8mm 0.8mm 0 0; }
+.bar.is-best .bar__fill { background: var(--navy); }
+.bar__lbl { margin-top: 0.8mm; font-size: 8.5pt; font-weight: 600; color: var(--ink-2); line-height: 1.2; white-space: nowrap; }
+.bar__tag { font-size: 7.5pt; font-weight: 700; color: var(--navy); text-transform: uppercase; letter-spacing: 0.06em; line-height: 1.2; min-height: 3mm; }
+
+.hl-list { display: flex; flex-direction: column; flex: 1 1 auto; }
+.hl-row {
+    flex: 1 1 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3mm;
+    padding: 0.5mm 3mm;
+    border-bottom: 1px solid var(--line-soft);
+}
+.hl-row:last-child { border-bottom: none; }
+.hl-row__lbl {
+    font-size: 8pt;
+    font-weight: 600;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+}
+.hl-row__val { font-size: 10pt; font-weight: 700; color: var(--navy); text-align: right; line-height: 1.2; }
+.hl-row__sub { display: inline; margin-left: 1.2mm; font-size: 8.5pt; font-weight: 500; color: var(--ink-3); }
+
+.sign-strip { flex: none; display: grid; grid-template-columns: 1fr 1fr 56mm; gap: 3mm; }
+.sign-strip .remark-blk__sig { height: 20mm; }
+
+/* ── Print ──────────────────────────────────────────────────────── */
 @media print {
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
-    html { font-size: 11.5pt; }
-
     html, body {
         background: #fff;
-        padding: 0;
-        margin: 0;
+        padding: 0 !important;
+        margin: 0 !important;
         width: 100%;
-        min-width: 0 !important;
+        height: auto;
     }
-
-    body { padding: 0 !important; }
 
     .ctrl, .no-print { display: none !important; }
 
     .page-fit {
-        width: 100%;
-        height: 282mm;
+        width: var(--page-w) !important;
+        height: var(--page-h) !important;
+        margin: 0 auto !important;
         overflow: hidden;
-        position: relative;
+        break-inside: avoid;
+        page-break-inside: avoid;
     }
 
     .doc {
-        width: 100% !important;
-        max-width: 100% !important;
-        margin: 0 !important;
         box-shadow: none !important;
         border-radius: 0 !important;
-        overflow: visible !important;
-        font-size: 8.5pt;
-        transform-origin: top center;
+        transform-origin: top left;
+        transform: scale(var(--fit)) !important;
     }
 
-    .watermark { display: none !important; }
+    .page-fit + .page-fit { margin-top: 0 !important; break-before: page; page-break-before: always; }
 
-    .ac-table thead { display: table-header-group; position: static; }
-    .ac-table tbody tr { page-break-inside: avoid; break-inside: avoid; }
-
-    .doc-hd, .doc-title, .doc-body,
-    .section:not(.section--academic), .key,
-    .row-ac, .row-traits,
-    .bottom-strip, .resumption-bar, .doc-ft {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-    }
-
-    .section--academic {
-        page-break-inside: auto !important;
-        break-inside: auto !important;
-        overflow: visible !important;
-    }
+    .ac-table tbody tr { break-inside: avoid; page-break-inside: avoid; }
 
     @page {
-        size: A4 portrait;
-        margin: 6mm 8mm;
+        size: A4 landscape;
+        margin: 6mm;
     }
 }
 
@@ -658,199 +755,197 @@ body {
     </div>
 </div>
 
-<div class="page-fit">
-<div class="doc">
+<div class="page-fit" id="page-fit">
+<div class="doc" id="report-doc">
 
-    <img class="watermark" src="IMG_4629.png" alt="" aria-hidden="true">
+    <img class="watermark" id="report-watermark" src="IMG_4629.png" alt="" aria-hidden="true">
 
-    <div class="doc-hd">
+    <header class="doc-hd">
         <div class="doc-hd__logo">
             <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
         </div>
-        <div class="doc-hd__info">
-            <div>
-                <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
-                <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
-                <div class="doc-hd__contact">18 Shittu Street, Adura Bus Stop, Lagos &nbsp;·&nbsp; +2348061427297 &nbsp;·&nbsp; fahmidschool@gmail.com</div>
-            </div>
-            <div class="doc-hd__right">
-                <div class="doc-hd__badge" id="header-term-badge">Termly Report</div>
-                <div class="doc-hd__session" id="header-session">Session –</div>
+        <div class="doc-hd__id">
+            <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
+            <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
+            <div class="doc-hd__contact">
+                <span>18 Shittu Street, Adura Bus Stop, Lagos</span>
+                <span>+2348061427297</span>
+                <span>info@fahmidschool.com.ng</span>
             </div>
         </div>
-    </div>
-
-    <div class="doc-title">
-        <div class="doc-title__text" id="report-title">Academic Report Card</div>
-    </div>
+        <div class="doc-hd__right">
+            <div class="doc-hd__doctitle" id="report-title">Academic Report Card</div>
+            <div class="doc-hd__badge" id="header-term-badge">Termly Report</div>
+            <div class="doc-hd__session" id="header-session">Session –</div>
+        </div>
+    </header>
 
     <div class="doc-body">
 
-        <div class="section">
-            <div class="section__hd"><span class="section__title">Pupil Profile</span></div>
-            <div class="id-grid">
-                <div class="id-cell">
-                    <span class="id-cell__lbl">Pupil Name</span>
-                    <span class="id-cell__val" id="student-name">Loading…</span>
+        <div class="profile">
+            <div class="pf-main">
+                <div class="pf-cell">
+                    <span class="pf-cell__lbl">Pupil Name</span>
+                    <span class="pf-cell__val" id="student-name">Loading…</span>
                 </div>
-                <div class="id-cell">
-                    <span class="id-cell__lbl">Admission No.</span>
-                    <span class="id-cell__val" id="admission-no">Loading…</span>
+                <div class="pf-cell">
+                    <span class="pf-cell__lbl">Admission No.</span>
+                    <span class="pf-cell__val" id="admission-no">Loading…</span>
                 </div>
-                <div class="id-cell">
-                    <span class="id-cell__lbl">Class</span>
-                    <span class="id-cell__val" id="student-class">Loading…</span>
+                <div class="pf-cell">
+                    <span class="pf-cell__lbl">Class</span>
+                    <span class="pf-cell__val" id="student-class">Loading…</span>
                 </div>
-                <div class="id-cell">
-                    <span class="id-cell__lbl">Gender</span>
-                    <span class="id-cell__val" id="student-gender">Loading…</span>
+                <div class="pf-cell">
+                    <span class="pf-cell__lbl">Gender</span>
+                    <span class="pf-cell__val" id="student-gender">Loading…</span>
+                </div>
+            </div>
+            <div class="pf-att">
+                <div class="pf-att__hd">Attendance</div>
+                <div class="pf-att__cells">
+                    <div class="pf-cell">
+                        <span class="pf-cell__lbl">Times School Opened</span>
+                        <span class="pf-cell__val" id="times-opened">–</span>
+                    </div>
+                    <div class="pf-cell">
+                        <span class="pf-cell__lbl">Times Present</span>
+                        <span class="pf-cell__val" id="times-present">–</span>
+                    </div>
+                    <div class="pf-cell">
+                        <span class="pf-cell__lbl">Times Absent</span>
+                        <span class="pf-cell__val" id="times-absent">–</span>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <div class="section">
-            <div class="section__hd"><span class="section__title">Attendance</span></div>
-            <div class="att-row">
-                <div class="att-card">
-                    <div class="att-card__n" id="times-opened">–</div>
-                    <div class="att-card__lbl">Days School Opened</div>
-                </div>
-                <div class="att-card">
-                    <div class="att-card__n" id="times-present">–</div>
-                    <div class="att-card__lbl">Days Present</div>
-                </div>
-                <div class="att-card">
-                    <div class="att-card__n" id="times-absent">–</div>
-                    <div class="att-card__lbl">Days Absent</div>
-                </div>
-            </div>
-        </div>
+        <div class="doc-main">
 
-        <div class="row-ac">
-
-            <div class="section section--academic">
-                <div class="section__hd"><span class="section__title">Academic Performance</span></div>
-                <div class="ac-table-wrap">
-                    <table class="ac-table">
-                        <colgroup>
-                            <col style="width:20%;">
-                            <col style="width:8%;">
-                            <col style="width:9%;">
-                            <col style="width:8%;">
-                            <col style="width:9%;">
-                            <col style="width:7%;">
-                            <col style="width:7%;">
-                            <col style="width:8%;">
-                            <col style="width:8%;">
-                            <col style="width:6%;">
-                            <col style="width:10%;">
-                        </colgroup>
-                        <thead>
-                            <tr>
-                                <th rowspan="2">Subject</th>
-                                <th colspan="4" style="text-align:center; border-bottom:1px solid var(--rule);">
-                                    Continuous Assessment
-                                </th>
-                                <th rowspan="2">Exam<br><span style="font-weight:400;opacity:0.6;">(60)</span></th>
-                                <th rowspan="2">Total<br><span style="font-weight:400;opacity:0.6;">(100)</span></th>
-                                <th rowspan="2">Class<br>Avg</th>
-                                <th rowspan="2">Pos.</th>
-                                <th rowspan="2">Grade</th>
-                                <th rowspan="2">Remark</th>
-                            </tr>
-                            <tr>
-                                <th style="font-size:5.5pt; font-weight:500; opacity:0.75;">Assign<br><span style="opacity:0.6;">(10)</span></th>
-                                <th style="font-size:5.5pt; font-weight:500; opacity:0.75;">Mid-term<br><span style="opacity:0.6;">(20)</span></th>
-                                <th style="font-size:5.5pt; font-weight:500; opacity:0.75;">Project<br><span style="opacity:0.6;">(10)</span></th>
-                                <th style="font-size:5.5pt; font-weight:600; color:var(--blue-mid);">CA Total<br><span style="opacity:0.6;">(40)</span></th>
-                            </tr>
-                        </thead>
-                        <tbody id="academic-tbody">
-                            <tr>
-                                <td colspan="11" style="text-align:center;padding:12px;color:var(--ink-3);">
-                                    Loading results…
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div class="section">
-                <div class="section__hd"><span class="section__title">Performance Summary</span></div>
-                <div class="perf-body">
-                    <div class="perf-row">
-                        <span class="perf-row__lbl">Total Score</span>
-                        <span class="perf-row__val" id="perf-total">–</span>
-                    </div>
-                    <div class="perf-row">
-                        <span class="perf-row__lbl">No. of Subjects</span>
-                        <span class="perf-row__val" id="perf-subjects">–</span>
-                    </div>
-                    <div class="perf-row">
-                        <span class="perf-row__lbl">Average Score</span>
-                        <span class="perf-row__val" id="perf-avg">–</span>
-                    </div>
-                    <div class="perf-row">
-                        <span class="perf-row__lbl">Overall Grade</span>
-                        <span class="perf-row__val" id="perf-grade">–</span>
-                    </div>
-                    <div class="perf-row">
-                        <span class="perf-row__lbl">Class Size</span>
-                        <span class="perf-row__val" id="perf-class-size">–</span>
+            <div class="col-main">
+                <div class="section section--academic">
+                    <div class="section__hd"><span class="section__title">Academic Performance</span></div>
+                    <div class="ac-table-wrap">
+                        <table class="ac-table">
+                            <colgroup>
+                                <col style="width:21%;">
+                                <col style="width:8%;">
+                                <col style="width:9.5%;">
+                                <col style="width:9%;">
+                                <col style="width:7.5%;">
+                                <col style="width:6.5%;">
+                                <col style="width:7%;">
+                                <col style="width:7%;">
+                                <col style="width:8.5%;">
+                                <col style="width:6%;">
+                                <col style="width:10%;">
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th rowspan="2">Subject</th>
+                                    <th colspan="4" class="th-group">Continuous Assessment</th>
+                                    <th rowspan="2">Exam<span class="th-max">(60)</span></th>
+                                    <th rowspan="2">Total<span class="th-max">(100)</span></th>
+                                    <th rowspan="2">Class<br>Avg</th>
+                                    <th rowspan="2">Pos.</th>
+                                    <th rowspan="2">Grade</th>
+                                    <th rowspan="2">Remark</th>
+                                </tr>
+                                <tr class="th-sub">
+                                    <th>Assign<span class="th-max">(10)</span></th>
+                                    <th>Mid-term<span class="th-max">(20)</span></th>
+                                    <th>Project<span class="th-max">(10)</span></th>
+                                    <th>CA<span class="th-max">(40)</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="academic-tbody">
+                                <tr>
+                                    <td colspan="11" style="text-align:center;padding:12px;color:var(--ink-3);">
+                                        Loading results…
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
 
+            <aside class="col-side">
+
+                <div class="section">
+                    <div class="section__hd"><span class="section__title">Performance Summary</span></div>
+                    <div class="sum-grid">
+                        <div class="perf-row perf-row--wide">
+                            <span class="perf-row__lbl">Total Score</span>
+                            <span class="perf-row__val" id="perf-total">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Subjects</span>
+                            <span class="perf-row__val" id="perf-subjects">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Average</span>
+                            <span class="perf-row__val" id="perf-avg">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Grade</span>
+                            <span class="perf-row__val" id="perf-grade">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Class Size</span>
+                            <span class="perf-row__val" id="perf-class-size">–</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section section--grow">
+                    <div class="section__hd">
+                        <span class="section__title">Behavioral &amp; Affective Traits</span>
+                        <span class="section__note">1 Poor · 5 Excellent</span>
+                    </div>
+                    <div class="tr-grid">
+                        <div class="tr-item"><span class="tr-item__lbl">Punctuality</span><span class="trait-value" id="trait-punctuality">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Neatness</span><span class="trait-value" id="trait-neatness">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Politeness</span><span class="trait-value" id="trait-politeness">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Honesty</span><span class="trait-value" id="trait-honesty">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Obedience</span><span class="trait-value" id="trait-obedience">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Cooperation</span><span class="trait-value" id="trait-cooperation">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Attentiveness</span><span class="trait-value" id="trait-attentiveness">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Leadership</span><span class="trait-value" id="trait-leadership">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Self Control</span><span class="trait-value" id="trait-selfcontrol">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Creativity</span><span class="trait-value" id="trait-creativity">–</span></div>
+                    </div>
+                </div>
+
+                <div class="section section--grow">
+                    <div class="section__hd">
+                        <span class="section__title">Psychomotor Skills</span>
+                        <span class="section__note">1 Poor · 5 Excellent</span>
+                    </div>
+                    <div class="tr-grid">
+                        <div class="tr-item"><span class="tr-item__lbl">Handwriting</span><span class="trait-value" id="skill-handwriting">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Drawing</span><span class="trait-value" id="skill-drawing">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Sports</span><span class="trait-value" id="skill-sports">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Craft Work</span><span class="trait-value" id="skill-craft">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Verbal</span><span class="trait-value" id="skill-verbal">–</span></div>
+                        <div class="tr-item"><span class="tr-item__lbl">Coordination</span><span class="trait-value" id="skill-coordination">–</span></div>
+                    </div>
+                </div>
+
+            </aside>
         </div>
 
         <div class="key">
-            <div class="key__title">Grading System</div>
-            <div class="key__items">
-                <div class="key__item"><strong class="grade-A1">A1</strong>&nbsp;75–100&nbsp;Excellent</div>
-                <div class="key__item"><strong class="grade-B2">B2</strong>&nbsp;70–74&nbsp;Very Good</div>
-                <div class="key__item"><strong class="grade-B3">B3</strong>&nbsp;65–69&nbsp;Good</div>
-                <div class="key__item"><strong class="grade-C4">C4</strong>&nbsp;60–64&nbsp;Credit</div>
-                <div class="key__item"><strong class="grade-C5">C5</strong>&nbsp;55–59&nbsp;Credit</div>
-                <div class="key__item"><strong class="grade-C6">C6</strong>&nbsp;50–54&nbsp;Credit</div>
-                <div class="key__item"><strong class="grade-D7">D7</strong>&nbsp;45–49&nbsp;Pass</div>
-                <div class="key__item"><strong class="grade-D8">D8</strong>&nbsp;40–44&nbsp;Pass</div>
-                <div class="key__item"><strong class="grade-F9">F9</strong>&nbsp;0–39&nbsp;Fail</div>
-            </div>
-        </div>
-
-        <div class="row-traits">
-
-            <div class="section">
-                <div class="section__hd"><span class="section__title">Behavioral &amp; Affective Traits</span></div>
-                <div class="scale-note">5-pt scale &nbsp;·&nbsp; 1 = Poor &nbsp;·&nbsp; 5 = Excellent</div>
-                <div class="tr-grid tr-grid--3col">
-                    <div class="tr-item"><span class="tr-item__lbl">Punctuality</span><span class="trait-value" id="trait-punctuality">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Neatness</span><span class="trait-value" id="trait-neatness">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Politeness</span><span class="trait-value" id="trait-politeness">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Honesty</span><span class="trait-value" id="trait-honesty">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Obedience</span><span class="trait-value" id="trait-obedience">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Cooperation</span><span class="trait-value" id="trait-cooperation">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Attentiveness</span><span class="trait-value" id="trait-attentiveness">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Leadership</span><span class="trait-value" id="trait-leadership">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Self Control</span><span class="trait-value" id="trait-selfcontrol">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Creativity</span><span class="trait-value" id="trait-creativity">–</span></div>
-                </div>
-            </div>
-
-            <div class="section">
-                <div class="section__hd"><span class="section__title">Psychomotor Skills</span></div>
-                <div class="scale-note">5-pt &nbsp;·&nbsp; 1 = Poor &nbsp;·&nbsp; 5 = Excellent</div>
-                <div class="tr-grid tr-grid--2col">
-                    <div class="tr-item"><span class="tr-item__lbl">Handwriting</span><span class="trait-value" id="skill-handwriting">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Drawing</span><span class="trait-value" id="skill-drawing">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Sports</span><span class="trait-value" id="skill-sports">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Craft Work</span><span class="trait-value" id="skill-craft">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Verbal</span><span class="trait-value" id="skill-verbal">–</span></div>
-                    <div class="tr-item"><span class="tr-item__lbl">Coordination</span><span class="trait-value" id="skill-coordination">–</span></div>
-                </div>
-            </div>
-
+            <span class="key__title">Grading System</span>
+            <span class="key__item"><strong class="grade-A1">A1</strong><span class="rng">75–100</span><span class="lbl">Excellent</span></span>
+            <span class="key__item"><strong class="grade-B2">B2</strong><span class="rng">70–74</span><span class="lbl">Very Good</span></span>
+            <span class="key__item"><strong class="grade-B3">B3</strong><span class="rng">65–69</span><span class="lbl">Good</span></span>
+            <span class="key__item"><strong class="grade-C4">C4</strong><span class="rng">60–64</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-C5">C5</strong><span class="rng">55–59</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-C6">C6</strong><span class="rng">50–54</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-D7">D7</strong><span class="rng">45–49</span><span class="lbl">Pass</span></span>
+            <span class="key__item"><strong class="grade-D8">D8</strong><span class="rng">40–44</span><span class="lbl">Pass</span></span>
+            <span class="key__item"><strong class="grade-F9">F9</strong><span class="rng">0–39</span><span class="lbl">Fail</span></span>
         </div>
 
         <div class="bottom-strip">
@@ -874,17 +969,190 @@ body {
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
+            <div class="resumption-bar">
+                <span class="resumption-bar__lbl">Next Term Resumes</span>
+                <span class="resumption-bar__val" id="resumption-date">–</span>
+            </div>
         </div>
 
     </div>
 
-    <div class="resumption-bar">
-        <span class="resumption-bar__lbl">Next Term Resumes</span>
-        <span class="resumption-bar__val" id="resumption-date">–</span>
+    <div class="doc-ft">
+        <span class="doc-ft__txt">Official academic document — Fahmid Nursery &amp; Primary School</span>
+        <div class="doc-ft__badge">
+            <span class="doc-ft__dot"></span>
+            <span class="doc-ft__badge-txt">Verified &amp; Approved</span>
+        </div>
+    </div>
+
+</div>
+</div>
+
+<div class="page-fit" id="cum-page-fit" hidden>
+<div class="doc" id="cum-doc">
+
+    <img class="watermark" src="IMG_4629.png" alt="" aria-hidden="true">
+
+    <header class="doc-hd">
+        <div class="doc-hd__logo">
+            <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
+        </div>
+        <div class="doc-hd__id">
+            <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
+            <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
+            <div class="doc-hd__contact">
+                <span>18 Shittu Street, Adura Bus Stop, Lagos</span>
+                <span>+2348061427297</span>
+                <span>info@fahmidschool.com.ng</span>
+            </div>
+        </div>
+        <div class="doc-hd__right">
+            <div class="doc-hd__doctitle">Cumulative Performance Report</div>
+            <div class="doc-hd__badge">Whole Session</div>
+            <div class="doc-hd__session" id="cum-session">Session –</div>
+        </div>
+    </header>
+
+    <div class="doc-body">
+
+        <div class="profile">
+            <div class="pf-main">
+                <div class="pf-cell"><span class="pf-cell__lbl">Pupil Name</span><span class="pf-cell__val" id="cum-name">–</span></div>
+                <div class="pf-cell"><span class="pf-cell__lbl">Admission No.</span><span class="pf-cell__val" id="cum-adm">–</span></div>
+                <div class="pf-cell"><span class="pf-cell__lbl">Class</span><span class="pf-cell__val" id="cum-class">–</span></div>
+                <div class="pf-cell"><span class="pf-cell__lbl">Gender</span><span class="pf-cell__val" id="cum-gender">–</span></div>
+            </div>
+            <div class="pf-att">
+                <div class="pf-att__hd">Session Attendance</div>
+                <div class="pf-att__cells">
+                    <div class="pf-cell"><span class="pf-cell__lbl">Times School Opened</span><span class="pf-cell__val" id="cum-opened">–</span></div>
+                    <div class="pf-cell"><span class="pf-cell__lbl">Times Present</span><span class="pf-cell__val" id="cum-present">–</span></div>
+                    <div class="pf-cell"><span class="pf-cell__lbl">Times Absent</span><span class="pf-cell__val" id="cum-absent">–</span></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="doc-main">
+
+            <div class="col-main">
+                <div class="section section--academic">
+                    <div class="section__hd">
+                        <span class="section__title">Subject-by-Subject Performance Across the Session</span>
+                        <span class="section__note" id="cum-basis"></span>
+                    </div>
+                    <div class="ac-table-wrap">
+                        <table class="ac-table cum-table">
+                            <colgroup>
+                                <col style="width:24%;">
+                                <col style="width:10%;">
+                                <col style="width:10%;">
+                                <col style="width:10%;">
+                                <col style="width:13%;">
+                                <col style="width:9%;">
+                                <col style="width:14%;">
+                                <col style="width:10%;">
+                            </colgroup>
+                            <thead>
+                                <tr>
+                                    <th style="text-align:left;padding-left:3mm;">Subject</th>
+                                    <th>1st Term<span class="th-max">(100)</span></th>
+                                    <th>2nd Term<span class="th-max">(100)</span></th>
+                                    <th>3rd Term<span class="th-max">(100)</span></th>
+                                    <th>Session Avg<span class="th-max">(100)</span></th>
+                                    <th>Grade</th>
+                                    <th>Remark</th>
+                                    <th>Change<span class="th-max">(1st → 3rd)</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="cum-tbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <aside class="col-side">
+
+                <div class="section">
+                    <div class="section__hd"><span class="section__title">Session Summary</span></div>
+                    <div class="sum-grid sum-grid--4">
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Session Avg</span>
+                            <span class="perf-row__val" id="cum-avg">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Grade</span>
+                            <span class="perf-row__val" id="cum-grade">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Subjects</span>
+                            <span class="perf-row__val" id="cum-subjects">–</span>
+                        </div>
+                        <div class="perf-row">
+                            <span class="perf-row__lbl">Attendance</span>
+                            <span class="perf-row__val" id="cum-att-pct">–</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="section section--grow">
+                    <div class="section__hd">
+                        <span class="section__title">Average by Term</span>
+                        <span class="section__note">out of 100</span>
+                    </div>
+                    <div class="bars" id="cum-bars"></div>
+                </div>
+
+                <div class="section section--grow">
+                    <div class="section__hd"><span class="section__title">Highlights of the Session</span></div>
+                    <div class="hl-list">
+                        <div class="hl-row"><span class="hl-row__lbl">Strongest Term</span><span class="hl-row__val" id="cum-strongest">–</span></div>
+                        <div class="hl-row"><span class="hl-row__lbl">Weakest Term</span><span class="hl-row__val" id="cum-weakest">–</span></div>
+                        <div class="hl-row"><span class="hl-row__lbl">Overall Progress</span><span class="hl-row__val" id="cum-progress">–</span></div>
+                        <div class="hl-row"><span class="hl-row__lbl">Best Subject</span><span class="hl-row__val" id="cum-best">–</span></div>
+                        <div class="hl-row"><span class="hl-row__lbl">Most Improved</span><span class="hl-row__val" id="cum-improved">–</span></div>
+                        <div class="hl-row"><span class="hl-row__lbl">Needs Attention</span><span class="hl-row__val" id="cum-weak">–</span></div>
+                    </div>
+                </div>
+
+            </aside>
+        </div>
+
+        <div class="key">
+            <span class="key__title">Grading System</span>
+            <span class="key__item"><strong class="grade-A1">A1</strong><span class="rng">75–100</span><span class="lbl">Excellent</span></span>
+            <span class="key__item"><strong class="grade-B2">B2</strong><span class="rng">70–74</span><span class="lbl">Very Good</span></span>
+            <span class="key__item"><strong class="grade-B3">B3</strong><span class="rng">65–69</span><span class="lbl">Good</span></span>
+            <span class="key__item"><strong class="grade-C4">C4</strong><span class="rng">60–64</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-C5">C5</strong><span class="rng">55–59</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-C6">C6</strong><span class="rng">50–54</span><span class="lbl">Credit</span></span>
+            <span class="key__item"><strong class="grade-D7">D7</strong><span class="rng">45–49</span><span class="lbl">Pass</span></span>
+            <span class="key__item"><strong class="grade-D8">D8</strong><span class="rng">40–44</span><span class="lbl">Pass</span></span>
+            <span class="key__item"><strong class="grade-F9">F9</strong><span class="rng">0–39</span><span class="lbl">Fail</span></span>
+        </div>
+
+        <div class="sign-strip">
+            <div class="remark-blk">
+                <div class="remark-blk__sig">
+                    <img id="cum-teacher-sig-img" class="sig-img sig-img--hidden" alt="Class Teacher's Signature">
+                    <div class="sig-blk__line">Class Teacher's Signature</div>
+                </div>
+            </div>
+            <div class="remark-blk">
+                <div class="remark-blk__sig">
+                    <img id="cum-headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
+                    <div class="sig-blk__line">Head Teacher's Signature</div>
+                </div>
+            </div>
+            <div class="resumption-bar">
+                <span class="resumption-bar__lbl">Next Term Resumes</span>
+                <span class="resumption-bar__val" id="cum-resumption">–</span>
+            </div>
+        </div>
+
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Official academic document — Fahmid Nursery &amp; Primary School</span>
+        <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery &amp; Primary School</span>
         <div class="doc-ft__badge">
             <span class="doc-ft__dot"></span>
             <span class="doc-ft__badge-txt">Verified &amp; Approved</span>
@@ -900,112 +1168,149 @@ body {
 <script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129"></script>
-<script src="js/print-results.js?v=20261206"></script>
+<script src="js/print-results.js?v=20261212"></script>
 
 <script>
+/* ════════════════════════════════════════════════════════════════════
+   ONE-PAGE FIT + ON-SCREEN ZOOM  (applied to every sheet on the page)
+
+   Each sheet is a fixed-size A4-landscape box. Whatever the number of
+   subjects, it is made to fit its single page in two steps:
+     1. Tune the table row height (4.2 mm – 11 mm) to use the page.
+     2. Only if even the tightest rows overflow, lay the sheet out on a
+        proportionally larger virtual page and scale it back down (--fit).
+   Everything is synchronous and driven by CSS variables, so it is
+   already in place when the browser opens the print dialog.
+   ════════════════════════════════════════════════════════════════════ */
 (function () {
-    let wmOverlay = null;
+    'use strict';
 
-    function buildWatermarkOverlay() {
-        if (wmOverlay) return Promise.resolve(wmOverlay);
-        return new Promise(resolve => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.src = 'IMG_4629.png';
-            img.onload = function () {
-                const size = 600;
-                const canvas = document.createElement('canvas');
-                canvas.width  = size;
-                canvas.height = size;
-                const ctx = canvas.getContext('2d');
-                ctx.globalAlpha = 0.045;
-                ctx.drawImage(img, 0, 0, size, size);
-                const dataUrl = canvas.toDataURL('image/png');
-                const overlay = document.createElement('div');
-                overlay.id = 'wm-print-overlay';
-                overlay.style.cssText = [
-                    'position:absolute','top:0','left:0',
-                    'width:100%','height:100%',
-                    'pointer-events:none','z-index:0',
-                    'display:flex','align-items:center',
-                    'justify-content:center','overflow:hidden',
-                ].join(';');
-                const wmImg = document.createElement('img');
-                wmImg.src = dataUrl;
-                wmImg.style.cssText = [
-                    'width:58%','max-width:58%','opacity:1',
-                    'display:block','pointer-events:none','user-select:none',
-                ].join(';');
-                overlay.appendChild(wmImg);
-                wmOverlay = overlay;
-                resolve(overlay);
-            };
-            img.onerror = function () { wmOverlay = null; resolve(null); };
+    var MM         = 96 / 25.4;
+    var PAGE_W_MM  = 284;
+    var PAGE_H_MM  = 196;      // keep in sync with --page-h
+    var ROW_MIN_MM = 4.2;
+    var ROW_MAX_MM = 11;
+
+    var pages = [['page-fit', 'report-doc'], ['cum-page-fit', 'cum-doc']]
+        .map(function (ids) {
+            var wrap = document.getElementById(ids[0]);
+            var doc  = document.getElementById(ids[1]);
+            return wrap && doc ? { wrap: wrap, doc: doc } : null;
+        })
+        .filter(Boolean);
+    if (!pages.length) return;
+
+    var scheduled = false;
+
+    function naturalHeightPx(doc) {
+        var prev = doc.style.height;
+        doc.style.height = 'auto';
+        var h = doc.offsetHeight;
+        doc.style.height = prev;
+        return h;
+    }
+    function setRow(doc, mm)  { doc.style.setProperty('--row-h', mm.toFixed(2) + 'mm'); }
+    function setScale(doc, s) { doc.style.setProperty('--fit', s.toFixed(4)); }
+
+    function fitContent(pg) {
+        if (pg.wrap.hidden) return;
+        var doc = pg.doc, H = PAGE_H_MM * MM;
+        setScale(doc, 1);
+
+        setRow(doc, ROW_MIN_MM);
+        var minH = naturalHeightPx(doc);
+
+        if (minH <= H) {
+            var lo = ROW_MIN_MM, hi = ROW_MAX_MM;
+            setRow(doc, hi);
+            if (naturalHeightPx(doc) <= H) {
+                lo = hi;
+            } else {
+                for (var i = 0; i < 14; i++) {
+                    var mid = (lo + hi) / 2;
+                    setRow(doc, mid);
+                    if (naturalHeightPx(doc) <= H) lo = mid; else hi = mid;
+                }
+            }
+            setRow(doc, lo - 0.05 > ROW_MIN_MM ? lo - 0.05 : lo);
+            return;
+        }
+
+        setRow(doc, ROW_MIN_MM);
+        var s = Math.min(0.99, (H / minH) * 0.99);
+        for (var k = 0; k < 40 && s > 0.25; k++) {
+            setScale(doc, s);
+            if (naturalHeightPx(doc) <= H / s) break;
+            s *= 0.985;
+        }
+    }
+
+    function fitScreen() {
+        var avail = document.documentElement.clientWidth - 16;
+        var view  = Math.min(1, avail / (PAGE_W_MM * MM));
+        if (view < 0.2) view = 0.2;
+        pages.forEach(function (pg) {
+            pg.doc.style.setProperty('--view', view.toFixed(4));
+            pg.wrap.style.width  = (PAGE_W_MM * MM * view) + 'px';
+            pg.wrap.style.height = (PAGE_H_MM * MM * view) + 'px';
         });
+        var ctrl = document.querySelector('.ctrl');
+        if (ctrl) ctrl.style.width = (PAGE_W_MM * MM * view) + 'px';
     }
 
-    // Converts a millimetre measurement into the CSS-pixel equivalent
-    // (browsers always treat 1in = 96px, print or screen).
-    function pxFromMm(mm) {
-        return mm * (96 / 25.4);
+    function refit() {
+        scheduled = false;
+        pages.forEach(fitContent);
+        fitScreen();
+    }
+    function schedule() {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(refit);
     }
 
-    // Shrinks the whole report card proportionally (fonts, spacing,
-    // everything together — nothing gets stretched or squished) just
-    // enough to make it fit inside one A4 page, no matter how many
-    // subjects Firestore returns. There is intentionally no "minimum
-    // scale" floor here anymore — a report card must NEVER spill onto
-    // a second page, even at 20+ subjects, so we scale down as far as
-    // the content requires to guarantee a single page.
-    function fitDocToPage() {
-        const doc = document.querySelector('.doc');
-        if (!doc) return;
-
-        // Reset first so we measure the *true*, unscaled height.
-        doc.style.transform = 'none';
-
-        const naturalHeight = doc.scrollHeight;
-        const targetHeight  = pxFromMm(282); // matches .page-fit height in print CSS
-        const ABSOLUTE_FLOOR = 0.35;         // only guards against a broken/zero measurement
-
-        if (naturalHeight > targetHeight) {
-            let scale = (targetHeight / naturalHeight) * 0.985; // small safety buffer
-            if (scale < ABSOLUTE_FLOOR) scale = ABSOLUTE_FLOOR;
-            doc.style.transform = `scale(${scale.toFixed(4)})`;
-        } else {
-            doc.style.transform = 'none';
-        }
-    }
-
-    function resetDocScale() {
-        const doc = document.querySelector('.doc');
-        if (doc) doc.style.transform = '';
-    }
-
-    window.addEventListener('beforeprint', async function () {
-        const doc = document.querySelector('.doc');
-        if (!doc) return;
-        const cs = getComputedStyle(doc);
-        if (cs.position === 'static') doc.style.position = 'relative';
-
-        const overlay = await buildWatermarkOverlay();
-        if (overlay && !doc.contains(overlay)) {
-            doc.insertBefore(overlay, doc.firstChild);
-        }
-
-        if (document.fonts && document.fonts.ready) {
-            try { await document.fonts.ready; } catch (e) { /* ignore */ }
-        }
-
-        fitDocToPage();
+    var mo = new MutationObserver(schedule);
+    pages.forEach(function (pg) {
+        mo.observe(pg.doc, { childList: true, subtree: true, characterData: true });
+        mo.observe(pg.wrap, { attributes: true, attributeFilter: ['hidden'] });
     });
 
-    window.addEventListener('afterprint', function () {
-        const overlay = document.getElementById('wm-print-overlay');
-        if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
-        wmOverlay = null;
-        resetDocScale();
-    });
+    window.addEventListener('resize', fitScreen);
+    window.addEventListener('load', schedule);
+    window.addEventListener('beforeprint', function () { pages.forEach(fitContent); });
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(schedule);
+        if (document.fonts.addEventListener) {
+            document.fonts.addEventListener('loadingdone', schedule);
+        }
+    }
+    schedule();
+
+    window.fitReportCard = refit;
+})();
+</script>
+
+<script>
+/* Bake the faint crest watermark into a pre-faded image once, so it
+   prints identically in every browser (some ignore CSS opacity in print).
+   Applies to every sheet; always centred on the page. */
+(function () {
+    var marks = document.querySelectorAll('.watermark');
+    if (!marks.length) return;
+    Array.prototype.forEach.call(marks, function (m) { m.style.opacity = '0.09'; }); // fallback
+    var img = new Image();
+    img.onload = function () {
+        try {
+            var c = document.createElement('canvas');
+            c.width = 600; c.height = 600;
+            var ctx = c.getContext('2d');
+            ctx.globalAlpha = 0.10;
+            ctx.drawImage(img, 0, 0, 600, 600);
+            var url = c.toDataURL('image/png');
+            Array.prototype.forEach.call(marks, function (m) { m.src = url; m.style.opacity = '1'; });
+        } catch (e) { /* keep CSS-opacity fallback */ }
+    };
+    img.src = 'IMG_4629.png';
 })();
 </script>
 
@@ -1024,6 +1329,7 @@ function handlePrint() {
     const btn = document.getElementById('print-btn');
     btn.disabled = true;
     btn.innerHTML = '<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:12px;height:12px;border:2px solid rgba(255,255,255,0.4);border-top-color:#fff;border-radius:50%;display:inline-block;animation:spin 0.7s linear infinite;"></span> Preparing…</span>';
+    if (window.fitReportCard) window.fitReportCard();
     window.print();
     window.addEventListener('afterprint', function restoreBtn() {
         btn.disabled = false;
