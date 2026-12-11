@@ -808,6 +808,19 @@ let resultsEditBuffer = {};
 // class + term + subject combination
 let currentResultsStorageKey = null;
 
+// True while the table on screen is locked (pending, approved or admin-locked).
+// New pages of pupils must respect it, otherwise "Next" gives editable boxes.
+let resultsInputsLocked = false;
+
+// Incremented on every table load so a slow, older load can never overwrite a newer one
+let resultsLoadSeq = 0;
+
+function _escResultsHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 function getResultsStorageKey(classId, term, subject) {
   return `fahmid_results_draft_${currentUser?.uid || 'anon'}_${classId}_${term}_${subject}`;
 }
@@ -931,6 +944,8 @@ async function loadResultsTable() {
 
   // Every autosave is tied to this exact class + term + subject
   currentResultsStorageKey = getResultsStorageKey(selectedClassId, term, subject);
+  const loadSeq = ++resultsLoadSeq;
+  resultsInputsLocked = false;
 
   // ── SKELETON LOADER ──────────────────────────────────────────────────────
   const skeletonRows = Array.from({ length: 5 }, () => `
@@ -981,23 +996,27 @@ async function loadResultsTable() {
     
     const resultsMap = {};
     
-    for (const pupil of classFilteredPupils) {
-      const docId = `${pupil.id}_${term}_${subject}`;
-      const draftDoc = await db.collection('results_draft').doc(docId).get();
-      
-      if (draftDoc.exists) {
-        const data = draftDoc.data();
-        if (data.session === currentSession) {
-          resultsMap[pupil.id] = {
-            ca:         data.caScore   || 0,
-            exam:       data.examScore || 0,
-            assignment: data.assignment !== undefined ? data.assignment : '',
-            midterm:    data.midterm    !== undefined ? data.midterm    : '',
-            project:    data.project    !== undefined ? data.project    : '',
-          };
-        }
+    const draftSnaps = await Promise.all(classFilteredPupils.map(pupil =>
+      db.collection('results_draft').doc(`${pupil.id}_${term}_${subject}`).get()
+        .then(snap => ({ pupil, snap }))
+    ));
+
+    // A newer load started while we were waiting: drop this one
+    if (loadSeq !== resultsLoadSeq) return;
+
+    draftSnaps.forEach(({ pupil, snap }) => {
+      if (!snap.exists) return;
+      const data = snap.data();
+      if (data.session === currentSession) {
+        resultsMap[pupil.id] = {
+          ca:         data.caScore   || 0,
+          exam:       data.examScore || 0,
+          assignment: data.assignment !== undefined ? data.assignment : '',
+          midterm:    data.midterm    !== undefined ? data.midterm    : '',
+          project:    data.project    !== undefined ? data.project    : '',
+        };
       }
-    }
+    });
 
     // Rebuild the working copy for this class/term/subject. Anything the
     // teacher typed but never saved (recovered from local storage) takes
@@ -1040,7 +1059,7 @@ async function loadResultsTable() {
                 <div style="font-size:1.25rem;">⚠️</div>
                 <div>
                   <strong style="color:#991b1b;">Results Rejected by Admin</strong>
-                  <p style="margin:6px 0 0;font-size:.875rem;color:#7f1d1d;">${submissionData.rejectionReason}</p>
+                  <p style="margin:6px 0 0;font-size:.875rem;color:#7f1d1d;">${_escResultsHtml(submissionData.rejectionReason)}</p>
                   <p style="margin:8px 0 0;font-size:.8125rem;color:#b91c1c;">Your results are now editable. Please correct and resubmit.</p>
                 </div>
               </div>
@@ -1052,6 +1071,8 @@ async function loadResultsTable() {
       console.log('No submission found or error checking submission:', submissionError.code);
     }
     
+    if (loadSeq !== resultsLoadSeq) return;
+
     // ── BUILD CARD-BASED LAYOUT (works on both mobile and desktop) ──────────
     container.innerHTML = `
       ${rejectionBanner}
@@ -1083,8 +1104,8 @@ async function loadResultsTable() {
         const grandTotal = caTotal + (parseFloat(existing.exam) || 0);
 
         return `
-          <div class="tp-result-card" data-pupil-id="${pupil.id}">
-            <div class="tp-result-card__name">${pupil.name}</div>
+          <div class="tp-result-card" data-pupil-id="${_escResultsHtml(pupil.id)}">
+            <div class="tp-result-card__name">${_escResultsHtml(pupil.name)}</div>
 
             <div class="tp-result-card__ca-grid">
               <div class="tp-result-card__field">
@@ -1159,6 +1180,7 @@ async function loadResultsTable() {
       }
 
       attachResultInputListeners();
+      if (resultsInputsLocked) disableResultInputs();
     }
 
     window._resultChangePage = function(newPage) {
@@ -1179,7 +1201,7 @@ async function loadResultsTable() {
     if (saveBtn) saveBtn.hidden = true;
   }
   
-  await checkResultLockStatus();
+  if (loadSeq === resultsLoadSeq) await checkResultLockStatus();
 }
 
 function applyTotalColour(el, score) {
@@ -1212,9 +1234,9 @@ function attachResultInputListeners() {
       // every keystroke, for every pupil, on every page. This is what
       // stops "Next"/"Prev" and a page refresh from wiping unsaved scores.
       if (!resultsEditBuffer[pupilId]) {
-        resultsEditBuffer[pupilId] = { assignment: 0, midterm: 0, project: 0, exam: 0 };
+        resultsEditBuffer[pupilId] = { assignment: '', midterm: '', project: '', exam: '' };
       }
-      resultsEditBuffer[pupilId][field] = isNaN(value) ? 0 : value;
+      resultsEditBuffer[pupilId][field] = isNaN(value) ? '' : value;
       saveResultsBufferToStorage();
 
       const card = e.target.closest('.tp-result-card');
@@ -1476,19 +1498,17 @@ function showSubmissionControls(term, subject, className) {
     document.getElementById('submission-term').textContent = term;
     document.getElementById('submission-subject').textContent = subject;
     
-    // Count pupils with results
-    const inputs = document.querySelectorAll('#results-entry-table-container input[type="number"]');
+    // Count pupils with results across ALL pages (not just the one on screen)
     const pupilIds = new Set();
-    
-    inputs.forEach(input => {
-        const pupilId = input.dataset.pupil;
-        const value = parseFloat(input.value) || 0;
-        
-        if (value > 0 && pupilId) {
+    Object.entries(resultsEditBuffer || {}).forEach(([pupilId, sc]) => {
+        if (sc && (Number(sc.assignment) || Number(sc.midterm) || Number(sc.project) || Number(sc.exam))) {
             pupilIds.add(pupilId);
         }
     });
-    
+    document.querySelectorAll('#results-entry-table-container input[type="number"]').forEach(input => {
+        if ((parseFloat(input.value) || 0) > 0 && input.dataset.pupil) pupilIds.add(input.dataset.pupil);
+    });
+
     document.getElementById('submission-pupil-count').textContent = pupilIds.size;
     
     controls.style.display = 'block';
@@ -1517,6 +1537,7 @@ function hideAllResultBanners() {
  * Disable result inputs
  */
 function disableResultInputs() {
+    resultsInputsLocked = true;
     const inputs = document.querySelectorAll('#results-entry-table-container input[type="number"]');
     inputs.forEach(input => {
         input.disabled = true;
@@ -1536,6 +1557,7 @@ function disableResultInputs() {
  * Enable result inputs
  */
 function enableResultInputs() {
+    resultsInputsLocked = false;
     const inputs = document.querySelectorAll('#results-entry-table-container input[type="number"]');
     inputs.forEach(input => {
         input.disabled = false;
@@ -1852,6 +1874,11 @@ async function saveAllResults(opts) {
   const silent = !!(opts && opts.silent === true);
   if (isSavingResults) {
     console.log('Save already in progress, ignoring click');
+    return false;
+  }
+
+  if (resultsInputsLocked) {
+    window.showToast?.('These results are locked or awaiting approval and cannot be changed.', 'warning');
     return false;
   }
 
