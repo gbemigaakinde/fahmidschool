@@ -2766,8 +2766,9 @@ async function cbtBuildSendPlan({ test, testId, cls, term, subject, field, overw
 
         let draft = null;
         try {
-            const d = await db.collection('results_draft').doc(`${pid}_${term}_${subject}`).get();
-            if (d.exists) draft = d.data();
+            const f = await window.resultsDraft.find(pid, session, term, subject);
+            item.draftId = f.id;
+            draft = f.data;
         } catch (e) { /* treated as no draft */ }
         item.draft = draft;
 
@@ -3023,7 +3024,7 @@ async function cbtWriteScoresToDraft({ test, testId, cls, plan, items, field, te
             full[it.pupilId] = { ...parts };
 
             const pupil = (window.allPupils || []).find(p => p.id === it.pupilId);
-            batch.set(db.collection('results_draft').doc(`${it.pupilId}_${term}_${subject}`), {
+            batch.set(db.collection('results_draft').doc(it.draftId || window.resultsDraft.newId(it.pupilId, session, term, subject)), {
                 pupilId: it.pupilId, pupilName: pupil?.name || it.name || 'Unknown',
                 classId: cls.id, className: cls.name, term, subject, session,
                 sessionStartYear: settings.currentSession?.startYear,

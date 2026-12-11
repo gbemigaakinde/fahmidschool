@@ -815,6 +815,55 @@ let resultsInputsLocked = false;
 // Incremented on every table load so a slow, older load can never overwrite a newer one
 let resultsLoadSeq = 0;
 
+// ── Draft score documents ─────────────────────────────────────────────────
+// Drafts used to be stored as  pupilId_term_subject  with no session, so a new
+// session's draft reused (and overwrote) the previous session's document.
+// New drafts are stored as  pupilId_session_term_subject.  A draft saved the old
+// way for the CURRENT session keeps using its existing document (so we never end
+// up with two drafts for one pupil, which the admin approval would both pick up),
+// and drafts from older sessions are left completely untouched.
+const resultsDraft = {
+  _seg(v) { return String(v ?? '').replace(/\//g, '-'); },
+  newId(pupilId, session, term, subject) {
+    return `${pupilId}_${this._seg(session)}_${this._seg(term)}_${this._seg(subject)}`;
+  },
+  legacyId(pupilId, term, subject) {
+    return `${pupilId}_${this._seg(term)}_${this._seg(subject)}`;
+  },
+  async find(pupilId, session, term, subject) {
+    const col = db.collection('results_draft');
+    const nid = this.newId(pupilId, session, term, subject);
+    const fresh = await col.doc(nid).get();
+    if (fresh.exists) return { id: nid, data: fresh.data() };
+    const lid = this.legacyId(pupilId, term, subject);
+    const old = await col.doc(lid).get();
+    if (old.exists && old.data().session === session) return { id: lid, data: old.data() };
+    return { id: nid, data: null };
+  }
+};
+window.resultsDraft = resultsDraft;
+
+// pupilId -> id of the draft document to write to, for the table on screen
+let resultsDraftIds = {};
+
+// Formats a Firestore Timestamp, Date, number or ISO string. Never throws, so a
+// strange or still-pending timestamp can no longer break the lock/banners check
+// (which used to fall back to "editable").
+function _fmtResultsDate(ts, withTime) {
+  try {
+    const d = ts && typeof ts.toDate === 'function' ? ts.toDate()
+            : ts instanceof Date ? ts
+            : (typeof ts === 'number' || (typeof ts === 'string' && ts)) ? new Date(ts)
+            : null;
+    if (!d || isNaN(d.getTime())) return 'Unknown';
+    const opts = { year: 'numeric', month: 'long', day: 'numeric' };
+    if (withTime) { opts.hour = '2-digit'; opts.minute = '2-digit'; }
+    return d.toLocaleDateString('en-GB', opts);
+  } catch (e) {
+    return 'Unknown';
+  }
+}
+
 function _escResultsHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -996,26 +1045,25 @@ async function loadResultsTable() {
     
     const resultsMap = {};
     
-    const draftSnaps = await Promise.all(classFilteredPupils.map(pupil =>
-      db.collection('results_draft').doc(`${pupil.id}_${term}_${subject}`).get()
-        .then(snap => ({ pupil, snap }))
+    const found = await Promise.all(classFilteredPupils.map(pupil =>
+      resultsDraft.find(pupil.id, currentSession, term, subject).then(f => ({ pupil, f }))
     ));
 
     // A newer load started while we were waiting: drop this one
     if (loadSeq !== resultsLoadSeq) return;
 
-    draftSnaps.forEach(({ pupil, snap }) => {
-      if (!snap.exists) return;
-      const data = snap.data();
-      if (data.session === currentSession) {
-        resultsMap[pupil.id] = {
-          ca:         data.caScore   || 0,
-          exam:       data.examScore || 0,
-          assignment: data.assignment !== undefined ? data.assignment : '',
-          midterm:    data.midterm    !== undefined ? data.midterm    : '',
-          project:    data.project    !== undefined ? data.project    : '',
-        };
-      }
+    resultsDraftIds = {};
+    found.forEach(({ pupil, f }) => {
+      resultsDraftIds[pupil.id] = f.id;
+      const data = f.data;
+      if (!data) return;
+      resultsMap[pupil.id] = {
+        ca:         data.caScore   || 0,
+        exam:       data.examScore || 0,
+        assignment: data.assignment !== undefined ? data.assignment : '',
+        midterm:    data.midterm    !== undefined ? data.midterm    : '',
+        project:    data.project    !== undefined ? data.project    : '',
+      };
     });
 
     // Rebuild the working copy for this class/term/subject. Anything the
@@ -1414,13 +1462,7 @@ function showApprovedBanner(submissionData) {
     
     if (!banner || !detailsDiv) return;
     
-    const approvedDate = submissionData.approvedAt 
-        ? submissionData.approvedAt.toDate().toLocaleDateString('en-GB', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-          })
-        : 'Unknown';
+    const approvedDate = _fmtResultsDate(submissionData.approvedAt);
     
     detailsDiv.innerHTML = `
         <div style="font-size: var(--text-sm); color: var(--color-gray-600);">
@@ -1445,20 +1487,12 @@ function showLockedBanner(lockStatus) {
     
     if (!banner || !detailsDiv) return;
     
-    const lockedDate = lockStatus.lockedAt 
-        ? lockStatus.lockedAt.toDate().toLocaleDateString('en-GB', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit'
-          })
-        : 'Unknown';
+    const lockedDate = _fmtResultsDate(lockStatus.lockedAt, true);
     
     detailsDiv.innerHTML = `
         <div style="font-size: var(--text-sm); color: var(--color-gray-600);">
             <strong>Locked on:</strong> ${lockedDate}<br>
-            <strong>Reason:</strong> ${lockStatus.reason || 'Approved by admin'}
+            <strong>Reason:</strong> ${_escResultsHtml(lockStatus.reason || 'Approved by admin')}
         </div>
     `;
     
@@ -1474,13 +1508,7 @@ function showSubmissionStatusBanner(submissionData) {
     
     if (!banner || !dateEl) return;
     
-    const submittedDate = submissionData.submittedAt 
-        ? submissionData.submittedAt.toDate().toLocaleDateString('en-GB', {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric'
-          })
-        : 'Unknown';
+    const submittedDate = _fmtResultsDate(submissionData.submittedAt);
     
     dateEl.textContent = submittedDate;
     banner.style.display = 'block';
@@ -1973,7 +2001,7 @@ async function saveAllResults(opts) {
       const caScore   = (scores.assignment || 0) + (scores.midterm || 0) + (scores.project || 0);
       const examScore = scores.exam || 0;
 
-      const docId = `${pupilId}_${term}_${subject}`;
+      const docId = resultsDraftIds[pupilId] || resultsDraft.newId(pupilId, currentSession, term, subject);
       const ref   = db.collection('results_draft').doc(docId);
 
       batch.set(ref, {
