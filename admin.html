@@ -6,226 +6,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Portal - Fahmid Nursery & Primary School</title>
 
-    <!-- Google Fonts: DM Sans (professional, clean, distinct from Inter) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
-  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;0,9..40,800;1,9..40,400&display=swap" rel="stylesheet"></noscript>
+    <!-- Fonts are self-hosted (vendor/fonts) so the portal works offline and renders ₦ and Yoruba letters consistently -->
+    <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/portal-base.css?v=20261129">
-    <link rel="stylesheet" href="css/admin-portal.css?v=20261129">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20261214">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
     <!-- PWA -->
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#1a56db">
+    <meta name="theme-color" content="#15173a">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Fahmid School">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Fahmid School">
     <link rel="apple-touch-icon" href="/IMG_4628.jpeg">
-    <meta name="msapplication-TileColor" content="#1a56db">
+    <meta name="msapplication-TileColor" content="#15173a">
     <meta name="msapplication-TileImage" content="/IMG_4628.jpeg">
 
-    <style>
-        /* ── Inline styles that were in original <head> — kept exactly, visual-only improvements ── */
-
-        /* Modal */
-        .modal {
-            display: none;
-            position: fixed;
-            z-index: 10000;
-            left: 0; top: 0;
-            width: 100%; height: 100%;
-            background-color: rgba(15,23,42,.6);
-            backdrop-filter: blur(4px);
-            overflow: auto;
-        }
-        .modal-content {
-            background: #ffffff;
-            margin: 4% auto;
-            padding: 2rem;
-            border-radius: 20px;
-            max-width: 800px;
-            box-shadow: 0 24px 48px rgba(0,0,0,.15);
-            position: relative;
-            animation: modal-slide-in 300ms cubic-bezier(.34,1.56,.64,1);
-        }
-        @keyframes modal-slide-in {
-            from { opacity: 0; transform: translateY(-16px) scale(.97); }
-            to   { opacity: 1; transform: translateY(0) scale(1); }
-        }
-        .modal-close {
-            position: absolute;
-            right: 1.25rem; top: 1.25rem;
-            width: 32px; height: 32px;
-            border: 1.5px solid #e2e8f0;
-            background: #f8fafc;
-            border-radius: 8px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1rem;
-            color: #94a3b8;
-            cursor: pointer;
-            transition: all 150ms ease;
-            line-height: 1;
-        }
-        .modal-close:hover { background: #fee2e2; border-color: #fecaca; color: #dc2626; }
-
-        .subject-checkbox-container {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-            gap: 0.5rem;
-            max-height: 360px;
-            overflow-y: auto;
-            padding: 0.75rem;
-            border: 1px solid #e2e8f0;
-            border-radius: 10px;
-            background: #f8fafc;
-        }
-        .subject-checkbox-item {
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-            padding: 0.5rem 0.625rem;
-            background: white;
-            border: 1px solid #eef1f6;
-            border-radius: 6px;
-            transition: all 150ms ease;
-            cursor: pointer;
-        }
-        .subject-checkbox-item:hover { border-color: #1a56db; background: #eff3ff; }
-        .subject-checkbox-item input[type="checkbox"] { width: 15px; height: 15px; accent-color: #1a56db; cursor: pointer; }
-        .subject-checkbox-item label { cursor: pointer; margin: 0; font-size: 0.8125rem; font-weight: 500; user-select: none; }
-
-        /* Session Status Card */
-        .session-status-card {
-            background: linear-gradient(135deg, #1e3a5f 0%, #0f2d5a 100%);
-            border-radius: 14px;
-            padding: 1.75rem;
-            color: white;
-            box-shadow: 0 8px 32px rgba(15,23,42,.15);
-            margin-bottom: 1.5rem;
-            position: relative;
-            overflow: hidden;
-        }
-        .session-status-card::before {
-            content: '';
-            position: absolute;
-            top: -40px; right: -40px;
-            width: 180px; height: 180px;
-            background: radial-gradient(circle, rgba(96,165,250,.1) 0%, transparent 70%);
-            pointer-events: none;
-        }
-        .status-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(255,255,255,.12); }
-        .status-header h3 { margin: 0; font-size: 1rem; color: #f1f5f9; font-weight: 700; }
-        .status-badge { padding: 0.25rem 0.75rem; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); border-radius: 999px; font-size: 0.6875rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #bfdbfe; }
-        .status-badge.ending-soon { background: rgba(217,119,6,.2); border-color: rgba(217,119,6,.4); color: #fbbf24; }
-        .status-badge.ended { background: rgba(220,38,38,.2); border-color: rgba(220,38,38,.4); color: #fca5a5; }
-        .status-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 0.75rem; }
-        .status-item { display: flex; flex-direction: column; gap: 0.25rem; }
-        .status-label { font-size: 0.6875rem; color: rgba(255,255,255,.5); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
-        .status-value { font-size: 1rem; font-weight: 700; color: #f1f5f9; }
-        .status-alert { margin-top: 1rem; padding: 0.875rem 1rem; background: rgba(217,119,6,.15); border: 1px solid rgba(217,119,6,.3); border-radius: 10px; }
-        .status-alert strong { display: block; margin-bottom: 0.25rem; color: #fbbf24; font-size: 0.875rem; }
-        .status-alert p { margin: 0; font-size: 0.8125rem; color: rgba(255,255,255,.7); }
-
-        /* Alert */
-        .alert { padding: 0.875rem 1rem; border-radius: 10px; margin: 0.75rem 0; border: 1px solid transparent; font-size: 0.875rem; line-height: 1.5; }
-        .alert-warning { background: #fffbeb; border-color: #fde68a; color: #92400e; }
-        .alert-info    { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
-        .alert ul { margin: 0.5rem 0 0 1.125rem; padding: 0; }
-        .alert li { margin-bottom: 0.25rem; }
-
-        /* Hierarchy */
-        .class-hierarchy-editor { background: #f8fafc; padding: 1.5rem; border-radius: 14px; border: 1px solid #e2e8f0; }
-        .hierarchy-section { background: white; padding: 1.25rem; border-radius: 10px; border: 1px solid #e2e8f0; }
-        .hierarchy-list { display: flex; flex-direction: column; gap: 0.5rem; }
-        .hierarchy-item { display: flex; align-items: center; gap: 0.875rem; padding: 0.75rem 1rem; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 10px; cursor: grab; transition: all 150ms ease; user-select: none; }
-        .hierarchy-item:hover { border-color: #1a56db; box-shadow: 0 0 0 3px rgba(26,86,219,.08); }
-        .hierarchy-item.dragging { opacity: .5; cursor: grabbing; }
-        .drag-handle { font-size: 1.125rem; color: #94a3b8; }
-        .hierarchy-number { width: 28px; height: 28px; background: #1a56db; color: white; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.8125rem; font-weight: 700; flex-shrink: 0; }
-        .hierarchy-input { flex: 1; padding: 0.5rem 0.75rem; border: 1.5px solid #e2e8f0; border-radius: 6px; font-size: 0.875rem; transition: border-color 150ms; }
-        .hierarchy-input:focus { outline: none; border-color: #1a56db; box-shadow: 0 0 0 3px rgba(26,86,219,.1); }
-        .btn-icon { padding: 0.375rem; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; border-radius: 6px; cursor: pointer; font-size: 15px; transition: all 150ms; }
-        .btn-icon.btn-danger { background: #dc2626; color: white; }
-        .btn-icon.btn-danger:hover { background: #b91c1c; }
-
-        /* Promotion */
-        .promotion-period-control { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 1.5rem; background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 14px; margin-bottom: 1.25rem; gap: 1rem; flex-wrap: wrap; }
-        .control-info h3 { margin: 0 0 0.25rem; font-size: 0.9375rem; color: #0f172a; font-weight: 700; }
-        .control-info p { margin: 0; font-size: 0.8125rem; color: #94a3b8; }
-        .control-info p.status-active { color: #0f9764; font-weight: 600; }
-        .control-info p.status-inactive { color: #dc2626; font-weight: 600; }
-        .control-actions { display: flex; gap: 0.5rem; }
-        .bulk-actions { display: flex; gap: 0.5rem; margin-bottom: 1rem; padding: 0.875rem 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; flex-wrap: wrap; }
-
-        /* Status badges */
-        .status-pending  { background: #fffbeb; color: #d97706;  padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-        .status-approved { background: #ecfdf5; color: #0f9764;  padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-        .status-rejected { background: #fef2f2; color: #dc2626;  padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-        .status-completed{ background: #eff6ff; color: #1a56db;  padding: 0.25rem 0.625rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-
-        /* Modal actions */
-        .modal-actions { display: flex; gap: 0.625rem; margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #e2e8f0; flex-wrap: wrap; }
-        .modal-actions .btn { flex: 1; min-width: 120px; }
-
-        /* Promotion details */
-        .promotion-details-section { margin-bottom: 1rem; padding: 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
-        .promotion-details-section h3 { margin: 0 0 0.75rem; font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
-        .pupil-list { display: flex; flex-direction: column; gap: 0.375rem; }
-        .pupil-list-item { padding: 0.5rem 0.75rem; background: white; border: 1px solid #eef1f6; border-radius: 6px; display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
-        .pupil-list-item input[type="checkbox"] { width: 15px; height: 15px; accent-color: #1a56db; }
-
-        /* Override */
-        .override-section { padding: 1.25rem; background: #fffbeb; border: 1.5px solid #fde68a; border-radius: 10px; margin-top: 1rem; }
-        .override-section h3 { margin: 0 0 0.875rem; color: #92400e; font-size: 0.9375rem; }
-        .override-controls { display: flex; gap: 1rem; flex-wrap: wrap; }
-        .override-controls .form-group { flex: 1; min-width: 180px; }
-
-        /* Hierarchy/sort */
-        .hierarchy-instructions { padding: 1rem 1.25rem; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; margin-bottom: 1rem; }
-        .hierarchy-instructions p { margin: 0 0 0.375rem; color: #1e40af; font-size: 0.8125rem; }
-        .hierarchy-instructions p:last-child { margin: 0; }
-        .sortable-list { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; background: white; border: 2px dashed #e2e8f0; border-radius: 10px; min-height: 160px; }
-        .class-name { flex: 1; font-size: 0.875rem; font-weight: 600; color: #0f172a; }
-        .terminal-badge { padding: 0.1875rem 0.625rem; background: #f5f3ff; color: #7c3aed; border-radius: 999px; font-size: 0.625rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
-
-        /* Form rows */
-        .form-row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
-        @media (max-width: 992px) { .form-row-3 { grid-template-columns: 1fr; } }
-
-        /* Grade colors */
-        .grade-A1 { color: #059669; font-weight: 700; }
-        .grade-B2 { color: #10b981; font-weight: 700; }
-        .grade-B3 { color: #34d399; font-weight: 700; }
-        .grade-C4 { color: #3b82f6; font-weight: 700; }
-        .grade-C5 { color: #60a5fa; font-weight: 700; }
-        .grade-C6 { color: #93c5fd; font-weight: 700; }
-        .grade-D7 { color: #f59e0b; font-weight: 700; }
-        .grade-D8 { color: #fb923c; font-weight: 700; }
-        .grade-F9 { color: #ef4444; font-weight: 700; }
-
-        /* Spinner */
-        .spinner { width: 36px; height: 36px; border: 3px solid #e2e8f0; border-top-color: #1a56db; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1rem; }
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        /* Export button */
-        button[onclick="exportPupilResults()"] { transition: all 250ms ease; }
-        button[onclick="exportPupilResults()"]:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,.12); }
-
-        /* Session comparison */
-        #session-comparison-section { animation: slideDown 350ms ease; }
-        @keyframes slideDown { from { opacity:0; transform:translateY(-16px); } to { opacity:1; transform:translateY(0); } }
-
-        /* btn-success base */
-        .btn-success { background: #0f9764; color: white; border: none; }
-        .btn-success:hover { background: #0a7a51; }
-    </style>
 
     <!-- Firebase -->
     <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
@@ -247,43 +47,38 @@
     <!-- App scripts — UNCHANGED (pure business logic) -->
     <script src="firebase-init.js?v=20261129"></script>
     <script src="js/api.js?v=20261205"></script>
-    <script src="js/report-freeze.js?v=20261213"></script>
+    <script src="js/report-freeze.js?v=20261214"></script>
     <script src="js/finance.js?v=20261208"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
-    <script src="js/pupils-export.js?v=20261129"></script>
+    <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
-    <script src="js/admin.js?v=20261213"></script>
+    <script src="js/admin.js?v=20261214"></script>
     <script src="js/announcements.js?v=20261129"></script>
-    <script src="js/lesson-notes-admin.js?v=20261129"></script>
-    <script src="js/school-calendar-admin.js?v=20261129"></script>
+    <script src="js/lesson-notes-admin.js?v=20261214"></script>
+    <script src="js/school-calendar-admin.js?v=20261214"></script>
     <script src="script.js?v=20261129"></script>
 </head>
-<body>
+<body class="admin-portal">
     <a href="#main-content" class="skip-link">Skip to main content</a>
 
-    <!-- ═══════════════════════════════════════════════
-         HAMBURGER (mobile nav toggle — ID preserved)
-    ═══════════════════════════════════════════════ -->
-    <button class="hamburger hamburger-portal" id="hamburger"
-            aria-label="Toggle admin menu" aria-expanded="false">
-        <span></span>
-        <span></span>
-        <span></span>
-    </button>
+    <div class="nav-scrim" id="nav-scrim" aria-hidden="true"></div>
 
     <!-- ═══════════════════════════════════════════════
          SIDEBAR
-         ★ REPLACEMENT for original <nav class="admin-sidebar">
+         REPLACEMENT for original <nav class="admin-sidebar">
          IDs and data-section/data-group attributes preserved.
     ═══════════════════════════════════════════════ -->
     <nav class="admin-sidebar" id="admin-sidebar" aria-label="Admin navigation">
 
-        <!-- Logo / Brand -->
+        <!-- Brand -->
         <div class="sidebar-header-modern">
-            <div class="sidebar-logo">
-                <i data-lucide="graduation-cap" class="sidebar-logo-icon"></i>
-                <span class="sidebar-logo-text">Fahmid Admin</span>
-            </div>
+            <a class="sidebar-brand" href="#dashboard" data-section="dashboard-brand" aria-label="Fahmid admin, go to dashboard">
+                <span class="sidebar-crest"><img src="icons/crest-144.png" alt="" width="42" height="42"></span>
+                <span class="sidebar-brand-text">
+                    <span class="sidebar-brand-name">Fahmid</span>
+                    <span class="sidebar-brand-sub">Admin portal</span>
+                </span>
+            </a>
         </div>
 
         <!-- Navigation -->
@@ -302,7 +97,6 @@
                 <button type="button" class="sidebar-group-toggle-modern"
                         aria-expanded="false" data-group="user-management">
                     <div class="group-header-content">
-                        <i data-lucide="users"></i>
                         <span>User Management</span>
                     </div>
                     <i data-lucide="chevron-down" class="toggle-icon"></i>
@@ -327,7 +121,6 @@
                 <button type="button" class="sidebar-group-toggle-modern"
                         aria-expanded="false" data-group="academic-setup">
                     <div class="group-header-content">
-                        <i data-lucide="book-open"></i>
                         <span>Academic Setup</span>
                     </div>
                     <i data-lucide="chevron-down" class="toggle-icon"></i>
@@ -355,7 +148,6 @@
                 <button type="button" class="sidebar-group-toggle-modern"
                         aria-expanded="false" data-group="results">
                     <div class="group-header-content">
-                        <i data-lucide="clipboard-check"></i>
                         <span>Results & Assessments</span>
                     </div>
                     <i data-lucide="chevron-down" class="toggle-icon"></i>
@@ -380,7 +172,6 @@
                 <button type="button" class="sidebar-group-toggle-modern"
                         aria-expanded="false" data-group="finance">
                     <div class="group-header-content">
-                        <i data-lucide="banknote"></i>
                         <span>Finance</span>
                     </div>
                     <i data-lucide="chevron-down" class="toggle-icon"></i>
@@ -415,7 +206,6 @@
                 <button type="button" class="sidebar-group-toggle-modern"
                         aria-expanded="false" data-group="system">
                     <div class="group-header-content">
-                        <i data-lucide="shield"></i>
                         <span>System & Security</span>
                     </div>
                     <i data-lucide="chevron-down" class="toggle-icon"></i>
@@ -451,96 +241,117 @@
          MAIN CONTENT
     ═══════════════════════════════════════════════ -->
     <main class="admin-main" id="main-content">
+    <header class="admin-topbar">
+        <button class="hamburger hamburger-portal" id="hamburger" type="button"
+                aria-label="Toggle admin menu" aria-controls="admin-sidebar" aria-expanded="false">
+            <span></span><span></span><span></span>
+        </button>
+        <nav class="crumbs" aria-label="Breadcrumb">
+            <span class="crumbs-group" id="crumb-group"></span>
+            <span class="crumbs-sep" aria-hidden="true">/</span>
+            <span class="crumbs-page" id="crumb-page" aria-live="polite">Dashboard</span>
+        </nav>
+        <div class="topbar-right">
+            <span class="topbar-chip session-chip" id="topbar-session"></span>
+            <span class="topbar-chip topbar-user" id="topbar-user" hidden>
+                <span class="avatar" id="topbar-avatar">A</span>
+                <span class="who" id="topbar-who"></span>
+            </span>
+        </div>
+    </header>
     <div class="content-wrapper">
 
         <!-- ─────────────────────────────────────────
              DASHBOARD
-             ★ REPLACES: <div id="dashboard" class="admin-card">
+             REPLACES: <div id="dashboard" class="admin-card">
              IDs: teacher-count, pupil-count, class-count, announce-count — all preserved.
         ───────────────────────────────────────── -->
         <div id="dashboard" class="admin-card">
   <div class="dashboard-inner">
 
-    <!-- Header row: title + live date/time -->
     <div class="dashboard-header">
       <div class="dashboard-title-block">
-        <h1>Admin Dashboard</h1>
-        <p class="section-description" style="margin-bottom:0;">
-          Welcome back — here's your school overview
-        </p>
+        <h1>Overview</h1>
+        <p class="section-description">Fahmid Nursery &amp; Primary School</p>
       </div>
       <div class="dashboard-meta">
         <div class="dashboard-date" id="dashboard-live-date">
-          <i data-lucide="calendar" style="width:14px;height:14px;opacity:.6;"></i>
+          <i data-lucide="calendar"></i>
           <span id="dashboard-date-text">Loading…</span>
         </div>
         <div class="dashboard-date" id="dashboard-live-clock">
-          <i data-lucide="clock" style="width:14px;height:14px;opacity:.6;"></i>
-          <span id="dashboard-clock-time">Loading…</span><span id="dashboard-clock-ampm"></span>
+          <i data-lucide="clock"></i>
+          <span><span id="dashboard-clock-time">--:--</span> <span id="dashboard-clock-ampm"></span></span>
         </div>
       </div>
     </div>
 
-    <!-- Stat cards grid -->
-    <div class="stats-grid">
-
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <i data-lucide="user-check" style="width:18px;height:18px;color:rgba(255,255,255,.75)"></i>
-        </div>
+    <div class="stats-grid" role="list" aria-label="School totals">
+      <div class="stat-card" role="listitem">
         <div class="stat-card-body">
-          <div class="stat-card-label">Total Teachers</div>
+          <div class="stat-card-label">Teachers</div>
           <div class="stat-number" id="teacher-count">—</div>
         </div>
+        <div class="stat-card-icon"><i data-lucide="user-check"></i></div>
       </div>
-
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <i data-lucide="users-2" style="width:18px;height:18px;color:rgba(255,255,255,.75)"></i>
-        </div>
+      <div class="stat-card" role="listitem">
         <div class="stat-card-body">
-          <div class="stat-card-label">Total Pupils</div>
+          <div class="stat-card-label">Pupils</div>
           <div class="stat-number" id="pupil-count">—</div>
         </div>
+        <div class="stat-card-icon"><i data-lucide="users-round"></i></div>
       </div>
-
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <i data-lucide="school" style="width:18px;height:18px;color:rgba(255,255,255,.75)"></i>
-        </div>
+      <div class="stat-card" role="listitem">
         <div class="stat-card-body">
-          <div class="stat-card-label">Total Classes</div>
+          <div class="stat-card-label">Classes</div>
           <div class="stat-number" id="class-count">—</div>
         </div>
+        <div class="stat-card-icon"><i data-lucide="school"></i></div>
       </div>
-
-      <div class="stat-card">
-        <div class="stat-card-icon">
-          <i data-lucide="megaphone" style="width:18px;height:18px;color:rgba(255,255,255,.75)"></i>
-        </div>
+      <div class="stat-card" role="listitem">
         <div class="stat-card-body">
           <div class="stat-card-label">Announcements</div>
           <div class="stat-number" id="announce-count">—</div>
         </div>
+        <div class="stat-card-icon"><i data-lucide="megaphone"></i></div>
       </div>
+    </div>
 
-    </div><!-- /stats-grid -->
+    <div class="dash-grid">
+      <section class="panel" aria-labelledby="dash-session-title">
+        <div class="panel-head"><h2 id="dash-session-title">Current session</h2></div>
+        <dl class="kv">
+          <div class="kv-row"><dt>Session</dt><dd id="dash-session">—</dd></div>
+          <div class="kv-row"><dt>Term</dt><dd id="dash-term">—</dd></div>
+          <div class="kv-row"><dt>Next resumption</dt><dd id="dash-resumption">Not set</dd></div>
+        </dl>
+      </section>
 
-    <!-- Quick-action shortcuts -->
-    <div class="dashboard-quick-actions">
-      <span class="quick-actions-label">Quick Actions</span>
-      <button class="quick-action-btn" onclick="showSection('record-payment')">
-        <i data-lucide="credit-card" style="width:15px;height:15px;"></i> Record Payment
-      </button>
-      <button class="quick-action-btn" onclick="showSection('result-approvals')">
-        <i data-lucide="clipboard-check" style="width:15px;height:15px;"></i> Approve Results
-      </button>
-      <button class="quick-action-btn" onclick="showSection('pupils')">
-        <i data-lucide="user-plus" style="width:15px;height:15px;"></i> Add Pupil
-      </button>
-      <button class="quick-action-btn" onclick="showSection('outstanding-fees')">
-        <i data-lucide="alert-circle" style="width:15px;height:15px;"></i> Outstanding Fees
-      </button>
+      <section class="panel" aria-labelledby="dash-actions-title">
+        <div class="panel-head"><h2 id="dash-actions-title">Shortcuts</h2></div>
+        <div class="dashboard-quick-actions">
+          <button type="button" class="quick-action-btn" onclick="showSection('record-payment')">
+            <span class="qa-icon"><i data-lucide="credit-card"></i></span>
+            <span class="qa-text"><span class="qa-title">Record payment</span><span class="qa-hint">Log a fee payment and print a receipt</span></span>
+            <i data-lucide="chevron-right"></i>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showSection('result-approvals')">
+            <span class="qa-icon"><i data-lucide="clipboard-check"></i></span>
+            <span class="qa-text"><span class="qa-title">Approve results</span><span class="qa-hint">Review results submitted by teachers</span></span>
+            <i data-lucide="chevron-right"></i>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showSection('pupils')">
+            <span class="qa-icon"><i data-lucide="user-plus"></i></span>
+            <span class="qa-text"><span class="qa-title">Add pupil</span><span class="qa-hint">Register a new pupil</span></span>
+            <i data-lucide="chevron-right"></i>
+          </button>
+          <button type="button" class="quick-action-btn" onclick="showSection('outstanding-fees')">
+            <span class="qa-icon"><i data-lucide="circle-alert"></i></span>
+            <span class="qa-text"><span class="qa-title">Outstanding fees</span><span class="qa-hint">See who still owes for this term</span></span>
+            <i data-lucide="chevron-right"></i>
+          </button>
+        </div>
+      </section>
     </div>
 
   </div>
@@ -548,7 +359,7 @@
 
         <!-- ─────────────────────────────────────────
              TEACHERS
-             ★ REPLACES: <div id="teachers" class="admin-card">
+             REPLACES: <div id="teachers" class="admin-card">
         ───────────────────────────────────────── -->
         <div id="teachers" class="admin-card" style="display:none;">
             <div class="section-top-bar">
@@ -558,10 +369,10 @@
                 </div>
                 <div class="section-actions">
                   <button class="btn" onclick="showTeacherForm()">
-                   <i data-lucide="plus" style="width:16px;height:16px;"></i> Add Teacher
+                   <i data-lucide="plus"></i> Add Teacher
                   </button>
                   <button class="btn btn-secondary" onclick="exportTeachersPDF()" title="Export all teachers to PDF">
-                   <i data-lucide="file-text" style="width:15px;height:15px;"></i> Export PDF
+                   <i data-lucide="file-text"></i> Export PDF
                   </button>
                  </div>
             </div>
@@ -576,12 +387,12 @@
 
             <!-- Add Teacher Form -->
 <div id="teacher-form" class="form-section" style="display:none;">
-    <h3 id="teacher-form-title"><i data-lucide="user-plus" style="width:16px;height:16px;"></i> Add New Teacher</h3>
+    <h3 id="teacher-form-title"><i data-lucide="user-plus"></i> Add New Teacher</h3>
     <form id="add-teacher-form" class="admin-form">
         <input type="hidden" id="teacher-id">
 
         <!-- Section: Personal Information -->
-        <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; letter-spacing:.1em; color:#94a3b8; padding:0.875rem 0 0.5rem; border-top:1px solid #eef1f6; margin-top:0.375rem; margin-bottom:0.75rem;">
+        <div class="form-subhead">
             Personal Information
         </div>
 
@@ -617,7 +428,7 @@
         </div>
 
         <!-- Section: Employment Details -->
-        <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; letter-spacing:.1em; color:#94a3b8; padding:0.875rem 0 0.5rem; border-top:1px solid #eef1f6; margin-top:0.75rem; margin-bottom:0.75rem;">
+        <div class="form-subhead">
             Employment Details
         </div>
 
@@ -655,7 +466,7 @@
         </div>
 
         <!-- Section: Qualifications -->
-        <div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; letter-spacing:.1em; color:#94a3b8; padding:0.875rem 0 0.5rem; border-top:1px solid #eef1f6; margin-top:0.75rem; margin-bottom:0.75rem;">
+        <div class="form-subhead">
             Qualifications & Subjects
         </div>
 
@@ -690,7 +501,7 @@
         </div>
 
         <!-- Section: Login Credentials -->
-<div style="font-size:0.6875rem; font-weight:800; text-transform:uppercase; letter-spacing:.1em; color:#94a3b8; padding:0.875rem 0 0.5rem; border-top:1px solid #eef1f6; margin-top:0.75rem; margin-bottom:0.75rem;">
+<div class="form-subhead">
     Login Credentials
 </div>
 
@@ -714,7 +525,7 @@
 
         <div class="form-actions">
             <button type="submit" class="btn" id="save-teacher-btn">
-                <i data-lucide="save" style="width:15px;height:15px;"></i> Save Teacher
+                <i data-lucide="save"></i> Save Teacher
             </button>
             <button type="button" class="btn btn-secondary" onclick="cancelTeacherForm()">Cancel</button>
         </div>
@@ -729,7 +540,7 @@
                          <th>Email</th>
                          <th>Role</th>
                          <th>Status</th>
-                         <th style="text-align:center;">Direct Publish</th>
+                         <th class="cell-center">Direct Publish</th>
                          <th>Actions</th>
                      </tr>
                  </thead>
@@ -742,7 +553,7 @@
 
         <!-- ─────────────────────────────────────────
              PUPILS
-             ★ REPLACES: <div id="pupils" class="admin-card">
+             REPLACES: <div id="pupils" class="admin-card">
         ───────────────────────────────────────── -->
         <div id="pupils" class="admin-card" style="display:none;">
             <div class="section-top-bar">
@@ -752,16 +563,16 @@
                 </div>
                 <div class="section-actions">
                     <button class="btn" onclick="showPupilForm()">
-                        <i data-lucide="plus" style="width:16px;height:16px;"></i> Add Pupil
+                        <i data-lucide="plus"></i> Add Pupil
                     </button>
                     <button class="btn btn-secondary" onclick="exportPupilsToExcel()" title="Export to Excel">
-                        <i data-lucide="table-2" style="width:15px;height:15px;"></i> Excel
+                        <i data-lucide="table-2"></i> Excel
                     </button>
                     <button class="btn btn-secondary" onclick="exportPupilsToPDF()" title="Export to PDF">
-                        <i data-lucide="file-text" style="width:15px;height:15px;"></i> PDF
+                        <i data-lucide="file-text"></i> PDF
                     </button>
                     <button class="btn btn-secondary" onclick="generatePupilCredentialsPDF()" id="generate-credentials-pdf-btn" title="Generate printable login credential cards for all pupils, grouped by class">
-                         <i data-lucide="key" style="width:15px;height:15px;"></i> Login Cred.
+                         <i data-lucide="key"></i> Login Cred.
                     </button>
                 </div>
             </div>
@@ -776,7 +587,7 @@
 
             <!-- Add/Edit Pupil Form -->
             <div id="pupil-form" class="form-section" style="display:none;">
-                <h3 id="pupil-form-title"><i data-lucide="user-plus" style="width:16px;height:16px;"></i> Add New Pupil</h3>
+                <h3 id="pupil-form-title"><i data-lucide="user-plus"></i> Add New Pupil</h3>
                 <form id="add-pupil-form" class="admin-form">
                     <input type="hidden" id="pupil-id">
 
@@ -888,7 +699,7 @@
                     </div>
 
                     <details>
-                        <summary>ℹ️ About Enrollment Period</summary>
+                        <summary>About Enrollment Period</summary>
                         <div>
                             <ul>
                                 <li><strong>Admission Term:</strong> First term the pupil started (fees begin from here)</li>
@@ -900,8 +711,8 @@
                     </details>
 
                     <!-- Fee Adjustment -->
-                    <div class="form-group" style="margin-top:0.75rem;">
-                        <label>Fee Adjustment <span style="font-weight:400;color:#94a3b8;">(Optional)</span></label>
+                    <div class="form-group">
+                        <label>Fee Adjustment <span class="optional">(Optional)</span></label>
                         <div class="form-row form-row-2">
                             <input type="number" id="pupil-fee-adjustment-percent"
                                    placeholder="Percentage (e.g. -50 for 50% discount)"
@@ -914,10 +725,10 @@
                     </div>
 
                     <details>
-                        <summary>💰 How Fee Adjustment Works</summary>
+                        <summary>How Fee Adjustment Works</summary>
                         <div>
-                            <p style="font-size:0.8125rem;font-weight:700;color:#92400e;margin:0 0 0.5rem;">Formula: Final Fee = (Base Fee × (1 + Percent/100)) + Amount</p>
-                            <ul style="margin:0;padding-left:1.25rem;font-size:0.8125rem;color:#92400e;line-height:1.8;">
+                            <p class="alert-title">Formula: Final Fee = (Base Fee × (1 + Percent/100)) + Amount</p>
+                            <ul class="alert-list">
                                 <li><strong>50% scholarship:</strong> Percent = -50 → ₦20,000 × 0.5 = ₦10,000</li>
                                 <li><strong>₦5,000 discount:</strong> Amount = -5000 → ₦20,000 − ₦5,000 = ₦15,000</li>
                                 <li><strong>Free:</strong> Percent = -100 → ₦0</li>
@@ -928,7 +739,7 @@
 
                     <div class="form-actions">
                         <button type="submit" class="btn" id="save-pupil-btn">
-                            <i data-lucide="save" style="width:15px;height:15px;"></i> Save Pupil
+                            <i data-lucide="save"></i> Save Pupil
                         </button>
                         <button type="button" class="btn btn-secondary" onclick="cancelPupilForm()">Cancel</button>
                     </div>
@@ -937,12 +748,11 @@
 
             <!-- Bulk Actions Bar -->
             <div id="bulk-actions-bar">
-                <input type="checkbox" id="select-all-pupils" style="cursor:pointer; width:16px; height:16px; accent-color:#1a56db;">
-                <label for="select-all-pupils" style="cursor:pointer; margin:0; font-size:0.875rem; font-weight:600;">Select All</label>
-                <span id="selected-count" style="margin-left:0.25rem; color:#94a3b8; font-size:0.8125rem;">0 selected</span>
-                <div style="margin-left:auto; display:flex; gap:0.5rem; align-items:center;">
-                    <select id="bulk-action-select" disabled
-                            style="padding:0.375rem 0.625rem; font-size:0.8125rem; border:1.5px solid #e2e8f0; border-radius:6px; background:white;">
+                <input type="checkbox" id="select-all-pupils">
+                <label for="select-all-pupils">Select All</label>
+                <span id="selected-count" class="selected-count">0 selected</span>
+                <div class="bulk-controls">
+                    <select id="bulk-action-select" disabled>
                         <option value="">-- Select Action --</option>
                         <option value="reassign-class">Reassign to Class</option>
                          <option value="set-religion">Set Religion</option>
@@ -957,7 +767,7 @@
                 <table class="responsive-table">
                     <thead>
                         <tr>
-                            <th style="width:40px;">Select</th>
+                            <th class="col-check">Select</th>
                             <th>Name</th>
                             <th>Class</th>
                             <th>Gender</th>
@@ -1038,7 +848,7 @@
 
             <!-- Filter Controls -->
             <div class="form-section">
-                <h3><i data-lucide="filter" style="width:15px;height:15px;"></i> Filter Results</h3>
+                <h3><i data-lucide="filter"></i> Filter Results</h3>
                 <div class="form-row form-row-3">
                     <div class="form-group">
                         <label for="filter-session"><strong>1. Session</strong> <span class="required">*</span></label>
@@ -1065,22 +875,22 @@
                 </div>
                 <div class="form-actions">
                     <button class="btn" onclick="loadPupilResults()" id="view-results-btn" disabled>
-                        <i data-lucide="eye" style="width:15px;height:15px;"></i> View Results
+                        <i data-lucide="eye"></i> View Results
                     </button>
                     <button class="btn btn-secondary" onclick="clearResultsFilter()">
-                        <i data-lucide="rotate-ccw" style="width:15px;height:15px;"></i> Clear Filters
+                        <i data-lucide="rotate-ccw"></i> Clear Filters
                     </button>
                 </div>
             </div>
 
             <!-- Pupil Info Card -->
-            <div id="pupil-info-card" class="form-section" style="display:none; background:linear-gradient(135deg,#1e3a5f 0%,#0f2d5a 100%); border:none; color:white;">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:1rem;">
-                    <div style="flex:1; min-width:220px;">
-                        <h3 style="margin:0 0 0.5rem; color:white; border-bottom-color:rgba(255,255,255,.2);">
+            <div id="pupil-info-card" class="form-section pupil-info-card" style="display:none;">
+                <div class="pupil-info-row">
+                    <div class="pupil-info-main">
+                        <h3>
                             <span id="pupil-info-name">Pupil Name</span>
                         </h3>
-                        <div class="status-body" style="margin:0;">
+                        <div class="status-body">
                             <div class="status-item">
                                 <span class="status-label">Class</span>
                                 <span class="status-value" id="pupil-info-class">—</span>
@@ -1095,9 +905,8 @@
                             </div>
                         </div>
                     </div>
-                    <button class="btn btn-secondary" onclick="exportPupilResults()"
-                            style="background:rgba(255,255,255,.15); border:1.5px solid rgba(255,255,255,.3); color:white;">
-                        <i data-lucide="download" style="width:15px;height:15px;"></i> Export
+                    <button class="btn btn-secondary" onclick="exportPupilResults()">
+                        <i data-lucide="download"></i> Export
                     </button>
                 </div>
             </div>
@@ -1113,10 +922,10 @@
 
             <!-- Session Comparison -->
             <div id="session-comparison-section" style="display:none;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
+                <div class="panel-head panel-head--wrap">
                     <div>
-                        <h2 style="margin:0; font-size:1.25rem;">Session Comparison</h2>
-                        <p style="color:#94a3b8; margin:0.25rem 0 0; font-size:0.875rem;">Performance across sessions</p>
+                        <h2>Session comparison</h2>
+                        <p class="panel-note">Performance across sessions</p>
                     </div>
                     <button class="btn btn-secondary" onclick="toggleSessionComparison()">Hide Comparison</button>
                 </div>
@@ -1135,20 +944,20 @@
                 </div>
                 <div class="section-actions">
                     <button class="btn" onclick="showClassForm()">
-                        <i data-lucide="plus" style="width:16px;height:16px;"></i> Add Class
+                        <i data-lucide="plus"></i> Add Class
                     </button>
                 </div>
             </div>
 
             <div id="class-form" class="form-section" style="display:none;">
-                <h3><i data-lucide="plus-circle" style="width:15px;height:15px;"></i> Create New Class</h3>
+                <h3><i data-lucide="plus-circle"></i> Create New Class</h3>
                 <div class="form-group">
                     <label for="class-name">Class Name <span class="required">*</span></label>
                     <input type="text" id="class-name" placeholder="e.g., Nursery 1, Primary 3" required>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn" onclick="addClass()">
-                        <i data-lucide="check" style="width:15px;height:15px;"></i> Create Class
+                        <i data-lucide="check"></i> Create Class
                     </button>
                     <button type="button" class="btn btn-secondary"
                             onclick="document.getElementById('class-form').style.display='none'">Cancel</button>
@@ -1173,14 +982,14 @@
 
             <!-- Subject Assignment Modal — IDs preserved -->
             <div id="subject-assignment-modal" class="modal" style="display:none;">
-                <div class="modal-content" style="max-width:600px;">
+                <div class="modal-content modal-content--sm">
                     <button class="modal-close" onclick="closeSubjectAssignmentModal()" aria-label="Close">&times;</button>
-                    <h2 style="margin:0 0 0.375rem;">Assign Subjects</h2>
-                    <p id="assignment-class-name" style="font-weight:600; color:#64748b; margin:0 0 1.25rem;"></p>
+                    <h2>Assign subjects</h2>
+                    <p id="assignment-class-name" class="modal-sub"></p>
                     <div id="subject-checkboxes" class="subject-checkbox-container"></div>
                     <div class="form-actions">
                         <button class="btn" onclick="saveClassSubjects()">
-                            <i data-lucide="save" style="width:15px;height:15px;"></i> Save Subjects
+                            <i data-lucide="save"></i> Save Subjects
                         </button>
                         <button class="btn btn-secondary" onclick="closeSubjectAssignmentModal()">Cancel</button>
                     </div>
@@ -1199,20 +1008,20 @@
                 </div>
                 <div class="section-actions">
                     <button class="btn" onclick="showSubjectForm()">
-                        <i data-lucide="plus" style="width:16px;height:16px;"></i> Add Subject
+                        <i data-lucide="plus"></i> Add Subject
                     </button>
                 </div>
             </div>
 
             <div id="subject-form" class="form-section" style="display:none;">
-                <h3><i data-lucide="plus-circle" style="width:15px;height:15px;"></i> Create New Subject</h3>
+                <h3><i data-lucide="plus-circle"></i> Create New Subject</h3>
                 <div class="form-group">
                     <label for="subject-name">Subject Name <span class="required">*</span></label>
                     <input type="text" id="subject-name" placeholder="e.g., Mathematics, English" required>
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn" onclick="addSubject()">
-                        <i data-lucide="check" style="width:15px;height:15px;"></i> Create Subject
+                        <i data-lucide="check"></i> Create Subject
                     </button>
                     <button type="button" class="btn btn-secondary"
                             onclick="document.getElementById('subject-form').style.display='none'">Cancel</button>
@@ -1243,7 +1052,7 @@
             </div>
 
             <div class="form-section">
-                <h3><i data-lucide="user-plus" style="width:15px;height:15px;"></i> New Assignment</h3>
+                <h3><i data-lucide="user-plus"></i> New Assignment</h3>
                 <div class="form-row form-row-2">
                     <div class="form-group">
                         <label for="assign-teacher">Select Teacher <span class="required">*</span></label>
@@ -1260,7 +1069,7 @@
                 </div>
                 <div class="form-actions">
                     <button class="btn" onclick="assignTeacherToClass()">
-                        <i data-lucide="check" style="width:15px;height:15px;"></i> Assign Teacher
+                        <i data-lucide="check"></i> Assign Teacher
                     </button>
                 </div>
             </div>
@@ -1309,10 +1118,10 @@
             <!-- Bulk Actions -->
             <div class="bulk-actions" id="bulk-actions" style="display:none;">
                 <button class="btn btn-success" onclick="approveAllPendingPromotions()">
-                    <i data-lucide="check" style="width:15px;height:15px;"></i> Approve All Pending
+                    <i data-lucide="check"></i> Approve All Pending
                 </button>
                 <button class="btn btn-danger" onclick="rejectAllPendingPromotions()">
-                    <i data-lucide="x" style="width:15px;height:15px;"></i> Reject All Pending
+                    <i data-lucide="x"></i> Reject All Pending
                 </button>
             </div>
 
@@ -1345,16 +1154,16 @@
 
         <!-- Promotion Details Modal — IDs preserved -->
         <div id="promotion-details-modal" class="modal" style="display:none;">
-            <div class="modal-content" style="max-width:800px;">
+            <div class="modal-content">
                 <button class="modal-close" onclick="closePromotionDetailsModal()" aria-label="Close">&times;</button>
-                <h2 style="margin:0 0 1.25rem;">Promotion Request Details</h2>
+                <h2>Promotion request details</h2>
                 <div id="promotion-details-content"></div>
                 <div class="modal-actions">
                     <button class="btn btn-success" id="approve-promotion-btn" onclick="approvePromotion()">
-                        <i data-lucide="check" style="width:15px;height:15px;"></i> Approve & Execute
+                        <i data-lucide="check"></i> Approve & Execute
                     </button>
                     <button class="btn btn-danger" id="reject-promotion-btn" onclick="rejectPromotion()">
-                        <i data-lucide="x" style="width:15px;height:15px;"></i> Reject Request
+                        <i data-lucide="x"></i> Reject Request
                     </button>
                     <button class="btn btn-secondary" onclick="closePromotionDetailsModal()">Close</button>
                 </div>
@@ -1376,7 +1185,7 @@
                 <table class="responsive-table">
                     <thead>
                         <tr>
-                            <th style="width:36px;"></th>
+                            <th class="col-check"></th>
                             <th>Teacher</th>
                             <th>Class</th>
                             <th>Subject</th>
@@ -1403,7 +1212,7 @@
 
         <!-- ─────────────────────────────────────────
              FEE MANAGEMENT
-             ★ REPLACES: <section id="fee-management">
+             REPLACES: <section id="fee-management">
         ───────────────────────────────────────── -->
         <section id="fee-management" class="admin-card" style="display:none;">
             <div class="section-top-bar">
@@ -1415,7 +1224,7 @@
 
             <!-- ── Fee Management session bar (replaces alert alert-info in #fee-management) ── -->
 <div class="session-info-bar">
-  <i data-lucide="calendar" style="width:15px;height:15px;flex-shrink:0;"></i>
+  <i data-lucide="calendar"></i>
   <span>
     <strong>Session:</strong>
     <span id="fee-session-display">Loading…</span>
@@ -1426,8 +1235,8 @@
 </div>
 
             <!-- Configure Fee Structure -->
-            <div class="form-section" style="border-color:#1a56db; border-width:2px;">
-                <h3><i data-lucide="settings-2" style="width:15px;height:15px;"></i> Configure Fee Structure</h3>
+            <div class="form-section form-section--accent">
+                <h3><i data-lucide="settings-2"></i> Configure Fee Structure</h3>
                 <div class="form-group">
                     <label for="fee-config-class">Select Class <span class="required">*</span></label>
                     <select id="fee-config-class" required>
@@ -1466,7 +1275,7 @@
                 </div>
                 <div class="form-actions">
                     <button class="btn" id="save-fee-structure-btn" onclick="saveFeeStructure()">
-                        <i data-lucide="save" style="width:15px;height:15px;"></i> Save Fee Structure
+                        <i data-lucide="save"></i> Save Fee Structure
                     </button>
                 </div>
             </div>
@@ -1481,17 +1290,17 @@
             </div>
 
             <!-- Bulk Operations -->
-            <div class="form-section" style="margin-top:1.5rem;">
-                <h3><i data-lucide="layers" style="width:15px;height:15px;"></i> Bulk Operations</h3>
-                <p style="font-size:0.875rem; color:#64748b; margin:0 0 1rem;">
+            <div class="form-section">
+                <h3><i data-lucide="layers"></i> Bulk Operations</h3>
+                <p class="form-note">
                     Generate payment records for all pupils who don't have them yet. Preserves all existing payment data.
                 </p>
-                <button id="bulk-generate-btn" class="btn" onclick="ensureAllPupilsHavePaymentRecords()" style="width:100%;">
-                    <i data-lucide="database" style="width:15px;height:15px;"></i>
+                <button id="bulk-generate-btn" class="btn btn-block" onclick="ensureAllPupilsHavePaymentRecords()">
+                    <i data-lucide="database"></i>
                     Generate All Missing Payment Records
                 </button>
-                <div style="margin-top:0.875rem; padding:0.875rem; background:#f8fafc; border-radius:8px; border:1px solid #e2e8f0; font-size:0.8125rem; color:#64748b;">
-                    <strong style="color:#0f172a;">What this does:</strong> Creates payment records for pupils who don't have them ·
+                <div class="form-callout">
+                    <strong>What this does:</strong> Creates payment records for pupils who don't have them ·
                     Calculates and applies arrears · Preserves existing data · 100% safe to run
                 </div>
             </div>
@@ -1510,7 +1319,7 @@
 
             <!-- ── Record Payment session bar ── -->
 <div class="session-info-bar">
-  <i data-lucide="calendar" style="width:15px;height:15px;flex-shrink:0;"></i>
+  <i data-lucide="calendar"></i>
   <span>
     <strong>Session:</strong>
     <span id="payment-session-display">Loading…</span>
@@ -1521,7 +1330,7 @@
 </div>
 
             <div class="form-section">
-    <h3><i data-lucide="search" style="width:15px;height:15px;"></i> Select Pupil</h3>
+    <h3><i data-lucide="search"></i> Select Pupil</h3>
     <div class="form-row form-row-2">
         <div class="form-group">
             <label for="payment-class-filter">Select Class <span class="required">*</span></label>
@@ -1539,10 +1348,10 @@
 </div>
 
             <div id="payment-form-container" style="display:none;">
-                <div id="payment-status-display" style="margin-bottom:1.5rem;"></div>
+                <div id="payment-status-display"></div>
 
-                <div id="payment-input-section" class="form-section" style="display:none; border-color:#0f9764; border-width:2px; background:#ecfdf5;">
-                    <h3 style="color:#065f46;"><i data-lucide="credit-card" style="width:15px;height:15px;"></i> Record New Payment</h3>
+                <div id="payment-input-section" class="form-section form-section--ok" style="display:none;">
+                    <h3><i data-lucide="credit-card"></i> Record New Payment</h3>
                     <div class="form-row form-row-2">
                         <div class="form-group">
                             <label for="payment-amount">Amount Paid (₦) <span class="required">*</span></label>
@@ -1566,12 +1375,12 @@
                     </div>
                     <div class="form-actions">
                         <button class="btn" id="record-payment-btn" onclick="recordPayment()">
-                            <i data-lucide="check-circle" style="width:15px;height:15px;"></i> Record Payment
+                            <i data-lucide="check-circle"></i> Record Payment
                         </button>
                     </div>
                 </div>
 
-                <div style="margin-top:2rem;">
+                <div class="section-gap">
                     <h2>Payment History</h2>
                     <div id="payment-history-list"></div>
                 </div>
@@ -1589,14 +1398,14 @@
                 </div>
             </div>
 
-            <div class="stats-grid finance-stats" style="margin-bottom:1.5rem;">
+            <div class="stats-grid finance-stats">
   <div class="stat-card stat-card--danger">
-    <div class="stat-card-emoji">📋</div>
+    <div class="stat-card-emoji"></div>
     <div class="stat-value" id="outstanding-count">0</div>
     <div class="stat-label">Pupils Owing</div>
   </div>
   <div class="stat-card stat-card--warning">
-    <div class="stat-card-emoji">💰</div>
+    <div class="stat-card-emoji"></div>
     <div class="stat-value" id="outstanding-total">₦0</div>
     <div class="stat-label">Total Outstanding</div>
   </div>
@@ -1635,7 +1444,7 @@
 
             <!-- ── Financial Reports session bar ── -->
 <div class="session-info-bar">
-  <i data-lucide="calendar" style="width:15px;height:15px;flex-shrink:0;"></i>
+  <i data-lucide="calendar"></i>
   <span>
     <strong>Period:</strong>
     <span id="report-session-display">Loading…</span>
@@ -1671,45 +1480,41 @@
 </div>
 
             <!-- Payment Status Breakdown -->
-            <div class="form-section" style="margin-top:1.5rem;">
-                <h3><i data-lucide="pie-chart" style="width:15px;height:15px;"></i> Payment Status Breakdown</h3>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem;">
-                    <div style="text-align:center; padding:1.5rem; background:white; border-radius:10px; border:1.5px solid #d1fae5;">
-                        <div style="font-size:2rem; color:#0f9764; font-weight:800;" id="report-paid-full">0</div>
-                        <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8; margin-top:0.375rem;">Paid in Full</div>
+            <div class="form-section">
+                <h3><i data-lucide="pie-chart"></i> Payment Status Breakdown</h3>
+                <div class="mini-stats">
+                    <div class="mini-stat mini-stat--ok">
+                        <div class="mini-stat-value" id="report-paid-full">0</div>
+                        <div class="mini-stat-label">Paid in Full</div>
                     </div>
-                    <div style="text-align:center; padding:1.5rem; background:white; border-radius:10px; border:1.5px solid #fde68a;">
-                        <div style="font-size:2rem; color:#d97706; font-weight:800;" id="report-partial">0</div>
-                        <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8; margin-top:0.375rem;">Partial Payment</div>
+                    <div class="mini-stat mini-stat--warn">
+                        <div class="mini-stat-value" id="report-partial">0</div>
+                        <div class="mini-stat-label">Partial Payment</div>
                     </div>
-                    <div style="text-align:center; padding:1.5rem; background:white; border-radius:10px; border:1.5px solid #fecaca;">
-                        <div style="font-size:2rem; color:#dc2626; font-weight:800;" id="report-owing">0</div>
-                        <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:#94a3b8; margin-top:0.375rem;">Not Paid</div>
+                    <div class="mini-stat mini-stat--bad">
+                        <div class="mini-stat-value" id="report-owing">0</div>
+                        <div class="mini-stat-label">Not Paid</div>
                     </div>
                 </div>
             </div>
 
             <!-- Export + Comprehensive Report -->
-            <div class="form-section" style="margin-top:1.5rem; background:linear-gradient(135deg,#1e3a5f 0%,#0f2d5a 100%); border:none; color:white;">
-                <h3 style="color:#f1f5f9; border-bottom-color:rgba(255,255,255,.15);">
-                    <i data-lucide="file-text" style="width:15px;height:15px;"></i>
-                    Export & Reports
+            <div class="form-section">
+                <h3>
+                    <i data-lucide="file-text"></i>
+                    Export &amp; reports
                 </h3>
-                <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-bottom:1.25rem;">
-                    <button class="btn btn-secondary" onclick="exportFinancialReport('csv')"
-                            style="background:rgba(255,255,255,.15); border-color:rgba(255,255,255,.3); color:white;">
-                        <i data-lucide="download" style="width:15px;height:15px;"></i> Export CSV
+                <div class="form-actions form-actions--flush">
+                    <button class="btn btn-secondary" onclick="exportFinancialReport('csv')">
+                        <i data-lucide="download"></i> Export CSV
                     </button>
-                    <button class="btn btn-secondary" onclick="exportFinancialReport('pdf')"
-                            style="background:rgba(255,255,255,.15); border-color:rgba(255,255,255,.3); color:white;">
-                        <i data-lucide="file-text" style="width:15px;height:15px;"></i> Generate PDF Report
+                    <button class="btn btn-secondary" onclick="exportFinancialReport('pdf')">
+                        <i data-lucide="file-text"></i> Generate PDF report
+                    </button>
+                    <button class="btn" onclick="window.generateComprehensiveFinancialReport()">
+                        <i data-lucide="bar-chart-2"></i> Comprehensive financial report (PDF)
                     </button>
                 </div>
-                <button class="btn" onclick="window.generateComprehensiveFinancialReport()"
-                        style="background:white; color:#1a56db; font-weight:700; border:none;">
-                    <i data-lucide="bar-chart-2" style="width:15px;height:15px;"></i>
-                    Generate Comprehensive Financial Report (PDF)
-                </button>
             </div>
         </section>
 
@@ -1724,14 +1529,14 @@
                 </div>
                 <div class="section-actions">
                     <button class="btn" onclick="showAnnounceForm()">
-                        <i data-lucide="plus" style="width:16px;height:16px;"></i> New Announcement
+                        <i data-lucide="plus"></i> New Announcement
                     </button>
                 </div>
             </div>
 
             <div id="announce-form" class="form-section" style="display:none;">
   <h3>
-    <i data-lucide="megaphone" style="width:15px;height:15px;"></i>
+    <i data-lucide="megaphone"></i>
     Create Announcement
   </h3>
 
@@ -1818,7 +1623,7 @@
 
     <div class="form-actions">
       <button type="submit" class="btn" id="save-announcement-btn">
-        <i data-lucide="send" style="width:15px;height:15px;"></i>
+        <i data-lucide="send"></i>
         Publish Announcement
       </button>
       <button type="button" class="btn btn-secondary"
@@ -1844,7 +1649,7 @@
 
         <!-- ─────────────────────────────────────────
              SCHOOL SETTINGS
-             ★ REPLACES: <div id="settings" class="admin-card">
+             REPLACES: <div id="settings" class="admin-card">
         ───────────────────────────────────────── -->
         <div id="settings" class="admin-card" style="display:none;">
             <div class="section-top-bar">
@@ -1883,14 +1688,14 @@
                     </div>
                 </div>
                 <div class="status-alert" id="session-end-alert" style="display:none;">
-                    <strong>⚠️ Session Ending Soon!</strong>
+                    <strong>Session Ending Soon!</strong>
                     <p>Prepare for promotion and new session rollover.</p>
                 </div>
             </div>
 
             <!-- 2. Edit Session Settings -->
             <div class="form-section">
-                <h3><i data-lucide="pencil" style="width:15px;height:15px;"></i> Update Session Settings</h3>
+                <h3><i data-lucide="pencil"></i> Update Session Settings</h3>
                 <form id="settings-form" class="admin-form">
                     <div class="form-row form-row-2">
                         <div class="form-group">
@@ -1927,19 +1732,19 @@
                     </div>
                     <div class="form-actions">
                         <button type="submit" class="btn">
-                            <i data-lucide="save" style="width:15px;height:15px;"></i> Save Settings
+                            <i data-lucide="save"></i> Save Settings
                         </button>
                         <button type="button" class="btn btn-secondary" onclick="loadCurrentSettings()">
-                            <i data-lucide="rotate-ccw" style="width:15px;height:15px;"></i> Refresh
+                            <i data-lucide="rotate-ccw"></i> Refresh
                         </button>
                     </div>
                 </form>
             </div>
 
             <!-- 3. Start New Session -->
-            <div class="form-section" style="border-top: 2px solid #e2e8f0; padding-top:1.75rem;">
-                <h3><i data-lucide="rocket" style="width:15px;height:15px;"></i> Start New Academic Session</h3>
-                <p style="font-size:0.875rem; color:#64748b; margin:0 0 1rem;">
+            <div class="form-section">
+                <h3><i data-lucide="rocket"></i> Start New Academic Session</h3>
+                <p class="form-note">
                     Use at the end of the current session. This archives the current session and prepares a new one.
                 </p>
                 <div class="alert alert-warning">
@@ -1952,20 +1757,20 @@
                 </div>
                 <div class="form-actions">
                     <button type="button" class="btn btn-danger" onclick="confirmStartNewSession()" id="start-new-session-btn">
-                        <i data-lucide="alert-triangle" style="width:15px;height:15px;"></i>
+                        <i data-lucide="alert-triangle"></i>
                         Start New Session
                     </button>
                 </div>
             </div>
 
             <!-- 4. Arrears Management -->
-            <div class="form-section" style="border-left:3px solid #d97706;">
-                <h3><i data-lucide="refresh-cw" style="width:15px;height:15px; color:#d97706;"></i> Arrears Management</h3>
-                <p style="font-size:0.875rem; color:#64748b; margin:0 0 1rem;">
+            <div class="form-section form-section--warn">
+                <h3><i data-lucide="refresh-cw"></i> Arrears Management</h3>
+                <p class="form-note">
                     After starting a new session, run this to carry forward unpaid balances into the current session's payment records.
                 </p>
                 <button id="migrate-arrears-btn" class="btn btn-warning" onclick="migrateArrearsToNewSession()">
-                    <i data-lucide="arrow-right-left" style="width:15px;height:15px;"></i>
+                    <i data-lucide="arrow-right-left"></i>
                     Migrate Arrears from Previous Session
                 </button>
                 <div class="alert alert-info" style="margin-top:1rem;">
@@ -1978,7 +1783,7 @@
 
             <!-- 5. Session History -->
             <div class="form-section">
-                <h3><i data-lucide="history" style="width:15px;height:15px;"></i> Session History</h3>
+                <h3><i data-lucide="history"></i> Session History</h3>
                 <div id="session-history-container" class="table-container">
                     <table class="responsive-table">
                         <thead>
@@ -1997,9 +1802,9 @@
             </div>
 
             <!-- 6. Class Progression Order -->
-            <div class="form-section" style="border-top:2px solid #e2e8f0; padding-top:1.75rem;">
-                <h3><i data-lucide="git-branch" style="width:15px;height:15px;"></i> Class Progression Order</h3>
-                <p style="font-size:0.875rem; color:#64748b; margin:0 0 1rem;">
+            <div class="form-section">
+                <h3><i data-lucide="git-branch"></i> Class Progression Order</h3>
+                <p class="form-note">
                     Arrange classes from lowest to highest level. The last class is the terminal / graduation class.
                 </p>
                 <div class="class-hierarchy-editor">
@@ -2041,202 +1846,175 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="js/financial-report-generator.js?v=20261129"></script>
 
-    <!-- ═══════════════════════════════════════════════
-         DESIGN-ONLY JAVASCRIPT
-         Pure UI behavior — zero business logic touched.
-         All original functionality (admin.js, firebase-init.js, etc.) unchanged.
-    ═══════════════════════════════════════════════ -->
+    <!-- Design-only behaviour: navigation chrome, topbar, dashboard header. No business logic here. -->
 <script>
-(function() {
+(function () {
     'use strict';
 
-    /* ─── 1. SIDEBAR GROUP TOGGLES ─────────────────── */
-    function initSidebarGroups() {
-        const toggles = document.querySelectorAll('.sidebar-group-toggle-modern');
+    var $ = function (id) { return document.getElementById(id); };
+    var sidebar = $('admin-sidebar');
 
-        toggles.forEach(function(toggle) {
-            // Skip buttons that already have this listener, so clicking never fires it twice
-            if (toggle.dataset.groupToggleBound === 'true') return;
-            toggle.dataset.groupToggleBound = 'true';
-
-            toggle.addEventListener('click', function(e) {
-                e.preventDefault();
-
-                const clickedToggle = this;
-                const content = clickedToggle.nextElementSibling;
-                const wasExpanded = clickedToggle.getAttribute('aria-expanded') === 'true';
-
-                // Step 1: close every group (including this one)
-                toggles.forEach(function(other) {
-                    other.setAttribute('aria-expanded', 'false');
-                    const otherContent = other.nextElementSibling;
-                    if (otherContent) otherContent.classList.remove('active');
-                });
-
-                // Step 2: if the clicked group was closed, open ONLY that one
-                if (!wasExpanded) {
-                    clickedToggle.setAttribute('aria-expanded', 'true');
-                    if (content) content.classList.add('active');
-                }
-            });
-        });
+    /* 1. Sidebar groups: each group opens and closes on its own. The group
+          holding the active page is opened by admin.js / syncActive below. */
+    function setGroup(toggle, open) {
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        var content = toggle.nextElementSibling;
+        if (content) content.classList.toggle('active', open);
     }
-
-    /* ─── 2. ACTIVE SIDEBAR LINK ─────────────────────── */
-    function syncActiveSidebarLink(sectionId) {
-        document.querySelectorAll('.sidebar-link[data-section]').forEach(function(link) {
-            link.classList.toggle('active', link.getAttribute('data-section') === sectionId);
-        });
-
-        // Auto-expand the parent group
-        document.querySelectorAll('.sidebar-link[data-section]').forEach(function(link) {
-            if (link.getAttribute('data-section') === sectionId) {
-                const groupContent = link.closest('.sidebar-group-content-modern');
-                if (groupContent) {
-                    groupContent.classList.add('active');
-                    const toggle = groupContent.previousElementSibling;
-                    if (toggle) toggle.setAttribute('aria-expanded', 'true');
-                }
-            }
-        });
-    }
-
-    // Hook into sidebar link clicks
-    document.querySelectorAll('.sidebar-link[data-section]').forEach(function(link) {
-        link.addEventListener('click', function() {
-            const section = this.getAttribute('data-section');
-            if (section) syncActiveSidebarLink(section);
-
-            if (window.innerWidth <= 1024) {
-                const sidebar = document.getElementById('admin-sidebar');
-                const hamburger = document.getElementById('hamburger');
-                if (sidebar) sidebar.classList.remove('active');
-                if (hamburger) {
-                    hamburger.classList.remove('active');
-                    hamburger.setAttribute('aria-expanded', 'false');
-                }
-            }
+    document.querySelectorAll('.sidebar-group-toggle-modern').forEach(function (toggle) {
+        if (toggle.dataset.groupToggleBound === 'true') return;
+        toggle.dataset.groupToggleBound = 'true';
+        toggle.addEventListener('click', function (e) {
+            e.preventDefault();
+            setGroup(toggle, toggle.getAttribute('aria-expanded') !== 'true');
         });
     });
 
-    /* ─── 3. CARD ENTRANCE ANIMATION ─────────────────── */
-    function initCardAnimations() {
-        if (!window.MutationObserver) return;
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-        let _animating = false;
-
-        const observer = new MutationObserver(function(mutations) {
-            if (_animating) return;
-            mutations.forEach(function(m) {
-                if (m.type === 'attributes' && m.attributeName === 'style') {
-                    const el = m.target;
-                    if (el.style.display !== 'none' && el.classList.contains('admin-card')) {
-                        _animating = true;
-                        el.style.animation = 'none';
-                        el.offsetHeight;
-                        el.style.animation = 'card-fade-in 300ms cubic-bezier(.4,0,.2,1) both';
-                        setTimeout(function() { _animating = false; }, 350);
-                    }
-                }
-            });
-        });
-
-        document.querySelectorAll('.admin-card[style]').forEach(function(card) {
-            observer.observe(card, { attributes: true, attributeFilter: ['style'] });
-        });
-    }
-
-    // Live date + time display on dashboard
-    function updateDashboardDate() {
-        var dateEl = document.getElementById('dashboard-date-text');
-        if (!dateEl) return;
-        var now = new Date();
-        dateEl.textContent = now.toLocaleDateString('en-GB', {
-            weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
-        });
-    }
-
-    function updateDashboardClock() {
-        var timeEl = document.getElementById('dashboard-clock-time');
-        var ampmEl = document.getElementById('dashboard-clock-ampm');
-        if (!timeEl || !ampmEl) return;
-
-        var now = new Date();
-        var hours = now.getHours();
-        var minutes = now.getMinutes();
-        var seconds = now.getSeconds();
-
-        var ampm = hours >= 12 ? 'PM' : 'AM';
-        var hours12 = hours % 12;
-        if (hours12 === 0) hours12 = 12;
-
-        function pad(n) {
-            return n < 10 ? '0' + n : '' + n;
+    /* 2. Topbar breadcrumb + active link, driven by whichever section is visible */
+    function visibleSectionId() {
+        var cards = document.querySelectorAll('main > .content-wrapper > .admin-card');
+        for (var i = 0; i < cards.length; i++) {
+            if (cards[i].style.display !== 'none') return cards[i].id;
         }
-
-        timeEl.textContent = pad(hours12) + ':' + pad(minutes) + ':' + pad(seconds);
-        ampmEl.textContent = ampm;
+        return 'dashboard';
     }
+    var lastSection = null;
+    function syncChrome() {
+        var id = visibleSectionId();
+        if (id === lastSection) return;
+        lastSection = id;
+        var link = document.querySelector('.sidebar-link[data-section="' + id + '"]');
+        document.querySelectorAll('.sidebar-link[data-section]').forEach(function (l) {
+            l.classList.toggle('active', l === link);
+            if (l === link) l.setAttribute('aria-current', 'page'); else l.removeAttribute('aria-current');
+        });
+        var groupName = '';
+        var activeContent = link ? link.closest('.sidebar-group-content-modern') : null;
+        /* Moving to a new page folds the other groups so the list never outgrows the sidebar */
+        document.querySelectorAll('.sidebar-group-toggle-modern').forEach(function (tg) {
+            if (tg.nextElementSibling !== activeContent) setGroup(tg, false);
+        });
+        if (link) {
+            var content = activeContent;
+            if (content) {
+                var toggle = content.previousElementSibling;
+                if (toggle) {
+                    setGroup(toggle, true);
+                    var s = toggle.querySelector('.group-header-content span');
+                    groupName = s ? s.textContent.trim() : '';
+                }
+            }
+        }
+        var pageEl = $('crumb-page'), groupEl = $('crumb-group');
+        if (pageEl) pageEl.textContent = link ? link.textContent.trim() : 'Dashboard';
+        if (groupEl) groupEl.textContent = groupName;
+        window.scrollTo(0, 0);
+        if (link) setTimeout(function () { try { link.scrollIntoView({ block: 'nearest' }); } catch (e) {} }, 280);
+        if (id === 'dashboard') loadSessionInfo();
+    }
+    if (window.MutationObserver) {
+        var mo = new MutationObserver(syncChrome);
+        document.querySelectorAll('main > .content-wrapper > .admin-card').forEach(function (c) {
+            mo.observe(c, { attributes: true, attributeFilter: ['style'] });
+        });
+    }
+    var brand = document.querySelector('.sidebar-brand');
+    if (brand) brand.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (typeof window.showSection === 'function') window.showSection('dashboard');
+    });
 
-    updateDashboardDate();
-    updateDashboardClock();
-
-    setInterval(updateDashboardClock, 1000);
-    setInterval(updateDashboardDate, 60000);
-
-    // Strip any background from dashboard count elements
-    ['teacher-count','pupil-count','class-count','announce-count'].forEach(function(id) {
-        var el = document.getElementById(id);
-        if (el) {
-            el.style.background = 'none';
-            el.style.webkitTextFillColor = '#ffffff';
+    /* 3. Mobile drawer: scrim follows the sidebar state, Escape closes it */
+    var scrim = $('nav-scrim');
+    function syncScrim() {
+        if (scrim && sidebar) scrim.classList.toggle('show', sidebar.classList.contains('active'));
+    }
+    if (window.MutationObserver && sidebar) {
+        new MutationObserver(syncScrim).observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+    }
+    if (scrim) scrim.addEventListener('click', function () {
+        var hb = $('hamburger');
+        if (sidebar.classList.contains('active') && hb) hb.click();
+    });
+    window.addEventListener('resize', function () {
+        if (window.innerWidth > 1024 && sidebar && sidebar.classList.contains('active')) {
+            var hb = $('hamburger'); if (hb) hb.click();
         }
     });
 
-    /* ─── 4. LUCIDE ICON RE-INIT ──────────────────────── */
+    /* 4. Date and clock (minutes only; a ticking seconds counter is noise) */
+    function updateDate() {
+        var el = $('dashboard-date-text');
+        if (el) el.textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    function updateClock() {
+        var t = $('dashboard-clock-time'), ap = $('dashboard-clock-ampm');
+        if (!t || !ap) return;
+        var n = new Date(), h = n.getHours(), m = n.getMinutes();
+        t.textContent = ((h % 12) || 12) + ':' + (m < 10 ? '0' + m : m);
+        ap.textContent = h >= 12 ? 'PM' : 'AM';
+    }
+    updateDate(); updateClock();
+    setInterval(updateClock, 30000);
+    setInterval(updateDate, 60000);
+
+    /* 5. Session chip, dashboard session panel and signed-in user */
+    function loadSessionInfo() {
+        if (typeof window.getCurrentSettings !== 'function') return;
+        window.getCurrentSettings().then(function (s) {
+            if (!s) return;
+            var session = s.session || (s.currentSession && s.currentSession.name) || '';
+            var term = s.term || '';
+            var chip = $('topbar-session');
+            if (chip) chip.innerHTML = session || term ? '<i data-lucide="calendar-days"></i><span><strong></strong></span>' : '';
+            if (chip && (session || term)) chip.querySelector('strong').textContent = [term, session].filter(Boolean).join(' · ');
+            if ($('dash-session')) $('dash-session').textContent = session || '—';
+            if ($('dash-term')) $('dash-term').textContent = term || '—';
+            var r = s.resumptionDate, d = null;
+            if (r) d = typeof r.toDate === 'function' ? r.toDate() : new Date(r);
+            if ($('dash-resumption')) $('dash-resumption').textContent = d && !isNaN(d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not set';
+            reinitIcons();
+        }).catch(function () {});
+    }
+    function loadUser(user) {
+        var box = $('topbar-user');
+        if (!user || !box) return;
+        var label = user.displayName || user.email || 'Admin';
+        $('topbar-who').textContent = user.email || label;
+        $('topbar-avatar').textContent = label.trim().charAt(0).toUpperCase() || 'A';
+        box.hidden = false;
+    }
+    if (window.firebase && firebase.auth) {
+        try { firebase.auth().onAuthStateChanged(function (u) { loadUser(u); if (u) loadSessionInfo(); }); } catch (e) {}
+    }
+
+    /* 6. Icons, modal Escape */
     function reinitIcons() {
-        if (typeof lucide !== 'undefined') {
-            try { lucide.createIcons(); } catch(e) {}
-        }
+        if (typeof lucide !== 'undefined') { try { lucide.createIcons(); } catch (e) {} }
     }
     window.reinitAdminIcons = reinitIcons;
 
-    /* ─── 5. KEYBOARD ESCAPE — CLOSE MODALS ────────────── */
-    document.addEventListener('keydown', function(e) {
+    document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
-        const openModal = document.querySelector('.modal[style*="block"]');
-        if (!openModal) return;
-        const closeBtn = openModal.querySelector('.modal-close');
-        if (closeBtn) closeBtn.click();
+        var openModal = document.querySelector('.modal[style*="block"]');
+        if (openModal) {
+            var closeBtn = openModal.querySelector('.modal-close');
+            if (closeBtn) closeBtn.click();
+            return;
+        }
+        if (sidebar && sidebar.classList.contains('active')) {
+            var hb = $('hamburger'); if (hb) { hb.click(); hb.focus(); }
+        }
     });
 
-    /* ─── 6. SECTION SCROLL TO TOP ────────────────────── */
-    const mainEl = document.getElementById('main-content');
-    document.querySelectorAll('.sidebar-link[data-section]').forEach(function(link) {
-        link.addEventListener('click', function() {
-            if (mainEl) mainEl.scrollTo({ top: 0, behavior: 'smooth' });
-        });
-    });
-
-    /* ─── INIT — run immediately since script is at bottom of body ── */
-    initSidebarGroups();
-    initCardAnimations();
+    /* Init */
     reinitIcons();
-
-    // Also bind to DOMContentLoaded as safety net for very fast parsers
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function() {
-            initSidebarGroups();
-            initCardAnimations();
-            reinitIcons();
-        });
-    }
-
-    // Sync active link based on current hash
+    syncChrome();
     var hash = window.location.hash.replace('#', '');
-    if (hash) syncActiveSidebarLink(hash);
-
+    if (hash) {
+        var hl = document.querySelector('.sidebar-link[data-section="' + hash + '"]');
+        if (hl) { var c = hl.closest('.sidebar-group-content-modern'); if (c && c.previousElementSibling) setGroup(c.previousElementSibling, true); }
+    }
 }());
 </script>
 
