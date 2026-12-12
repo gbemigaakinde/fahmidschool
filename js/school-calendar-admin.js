@@ -40,10 +40,10 @@ console.log('📅 school-calendar-admin.js loading...');
 const CALENDAR_COLLECTION = 'school_calendar';
 
 const DAY_TYPES = {
-  public_holiday: { label: 'Public Holiday',  icon: '🏛️', color: '#dc2626', bg: '#fef2f2' },
-  mid_term_break: { label: 'Mid-Term Break',   icon: '🏖️', color: '#d97706', bg: '#fffbeb' },
-  special_break:  { label: 'Special Break',    icon: '📢', color: '#7c3aed', bg: '#f5f3ff' },
-  school_day:     { label: 'School Day',       icon: '🏫', color: '#16a34a', bg: '#f0fdf4' }
+  public_holiday: { label: 'Public Holiday',  icon: '', color: '#dc2626', bg: '#fef2f2' },
+  mid_term_break: { label: 'Mid-Term Break',   icon: '', color: '#d97706', bg: '#fffbeb' },
+  special_break:  { label: 'Special Break',    icon: '', color: '#7c3aed', bg: '#f5f3ff' },
+  school_day:     { label: 'School Day',       icon: '', color: '#16a34a', bg: '#f0fdf4' }
 };
 
 // These types are NOT counted as school days for attendance
@@ -158,147 +158,90 @@ window.loadSchoolCalendarSection = loadSchoolCalendarSection;
 
 function buildCalendarSectionHTML() {
   return `
-    <div class="section-header" style="margin-bottom: var(--space-xl);">
-      <h2 style="margin:0 0 var(--space-xs);">📅 School Calendar</h2>
-      <p style="margin:0; color:var(--color-gray-600); font-size:var(--text-sm);">
-        Mark public holidays, mid-term breaks, and special closures.
-        These days will be excluded from attendance <em>timesOpened</em> calculations automatically.
-      </p>
+    <div class="section-top-bar">
+      <div class="section-title-block">
+        <h1>School Calendar</h1>
+        <p class="section-description">
+          Mark public holidays, mid-term breaks, and special closures.
+          These days are excluded from attendance <em>timesOpened</em> calculations automatically.
+        </p>
+      </div>
     </div>
 
-    <!-- Info Banner -->
-    <div style="
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-      border-left: 4px solid #3b82f6;
-      border-radius: var(--radius-md);
-      padding: var(--space-md) var(--space-lg);
-      margin-bottom: var(--space-xl);
-      font-size: var(--text-sm);
-      color: #1e40af;
-    ">
-      ℹ️ <strong>How this works:</strong> Any date you mark as a holiday or break will be automatically
-      skipped when calculating how many times school opened for each pupil's attendance record.
-      Marking a date here does <strong>not</strong> delete any attendance already recorded —
-      it just tells the system that day should not count towards <em>timesOpened</em>.
+    <div class="alert alert-info">
+      <strong>How this works:</strong> Any date you mark as a holiday or break is skipped when
+      calculating how many times school opened for each pupil's attendance record.
+      Marking a date here does <strong>not</strong> delete any attendance already recorded.
+      It only tells the system that day should not count towards <em>timesOpened</em>.
     </div>
 
-    <!-- Add Entry Card -->
-    <div class="admin-card" style="margin-bottom: var(--space-xl);">
-      <h3 style="margin-top:0;">➕ Add Non-School Day</h3>
+    <div class="form-section">
+      <h3>Add non-school day</h3>
 
-      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-md); margin-bottom: var(--space-md);">
-
+      <div class="form-row form-row-3">
         <div class="form-group">
-          <label for="cal-date">Date <span style="color:red">*</span></label>
-          <input type="date" id="cal-date" class="form-control"
-                 style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
+          <label for="cal-date">Date <span class="required">*</span></label>
+          <input type="date" id="cal-date" class="form-control">
         </div>
 
         <div class="form-group">
-          <label for="cal-type">Type <span style="color:red">*</span></label>
-          <select id="cal-type" class="form-control"
-                  style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
+          <label for="cal-type">Type <span class="required">*</span></label>
+          <select id="cal-type" class="form-control">
             <option value="">-- Select Type --</option>
-            <option value="public_holiday">🏛️ Public Holiday</option>
-            <option value="mid_term_break">🏖️ Mid-Term Break</option>
-            <option value="special_break">📢 Special Break / Closure</option>
+            <option value="public_holiday">Public Holiday</option>
+            <option value="mid_term_break">Mid-Term Break</option>
+            <option value="special_break">Special Break / Closure</option>
           </select>
         </div>
 
         <div class="form-group">
-          <label for="cal-description">Description <span style="color:red">*</span></label>
+          <label for="cal-description">Description <span class="required">*</span></label>
           <input type="text" id="cal-description" class="form-control"
-                 placeholder="e.g. Independence Day, Mid-term Break..."
-                 style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
+                 placeholder="e.g. Independence Day, Mid-term Break...">
         </div>
-
       </div>
 
-      <!-- Session / Term display (auto-filled) -->
-      <div style="
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-radius: var(--radius-sm);
-        padding: var(--space-sm) var(--space-md);
-        margin-bottom: var(--space-md);
-        font-size: var(--text-sm);
-        color: #475569;
-        display: flex;
-        gap: var(--space-xl);
-        flex-wrap: wrap;
-        align-items: center;
-      ">
-        <span>📌 Will be saved for:</span>
+      <div class="session-info-bar">
+        <span>Will be saved for:</span>
         <strong id="cal-session-display">—</strong>
-        &nbsp;·&nbsp;
+        <span class="sep" aria-hidden="true">|</span>
         <strong id="cal-term-display">—</strong>
-        <span style="margin-left:auto; color:#94a3b8; font-size:11px;">
-          (matches current school settings)
-        </span>
+        <small class="session-info-note">Matches current school settings</small>
       </div>
 
-      <!-- Bulk range option -->
-      <div style="margin-bottom: var(--space-md);">
-        <label style="
-          display: flex;
-          align-items: center;
-          gap: var(--space-sm);
-          cursor: pointer;
-          font-size: var(--text-sm);
-          color: #475569;
-        ">
-          <input type="checkbox" id="cal-use-range" onchange="window.toggleCalendarRange()">
-          <span>📅 Mark a <strong>date range</strong> (e.g. whole break week)</span>
-        </label>
-      </div>
+      <label class="check-row">
+        <input type="checkbox" id="cal-use-range" onchange="window.toggleCalendarRange()">
+        <span>Mark a <strong>date range</strong> (for example, a whole break week)</span>
+      </label>
 
-      <!-- Range end date (hidden by default) -->
-      <div id="cal-range-group" style="display:none; margin-bottom: var(--space-md);">
-        <div class="form-group">
-          <label for="cal-date-end">End Date (inclusive)</label>
-          <input type="date" id="cal-date-end" class="form-control"
-                 style="width:220px; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
+      <div id="cal-range-group" style="display:none;">
+        <div class="form-group form-group--narrow">
+          <label for="cal-date-end">End date (inclusive)</label>
+          <input type="date" id="cal-date-end" class="form-control">
+          <small>All dates from start to end are marked with the same type and description.</small>
         </div>
-        <p style="font-size:11px; color:#94a3b8; margin: var(--space-xs) 0 0;">
-          All dates between start and end (inclusive) will be marked with the same type and description.
-        </p>
       </div>
 
-      <button id="cal-save-btn" class="btn btn-primary" onclick="window.saveCalendarEntry()">
-        💾 Save Entry
-      </button>
+      <div class="form-actions">
+        <button id="cal-save-btn" class="btn btn-primary" onclick="window.saveCalendarEntry()">Save entry</button>
+      </div>
     </div>
 
-    <!-- Filter Bar -->
-    <div style="
-      display: flex;
-      gap: var(--space-md);
-      align-items: center;
-      flex-wrap: wrap;
-      margin-bottom: var(--space-lg);
-    ">
-      <div style="display:flex; align-items:center; gap:var(--space-sm);">
-        <label for="cal-filter-type" style="font-size:var(--text-sm); color:#475569; white-space:nowrap;">Filter by type:</label>
-        <select id="cal-filter-type"
-                onchange="window.applyCalendarFilter()"
-                style="padding:var(--space-xs) var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm); font-size:var(--text-sm);">
+    <div class="filter-bar">
+      <div class="filter-field">
+        <label for="cal-filter-type">Filter by type</label>
+        <select id="cal-filter-type" onchange="window.applyCalendarFilter()">
           <option value="">All types</option>
-          <option value="public_holiday">🏛️ Public Holiday</option>
-          <option value="mid_term_break">🏖️ Mid-Term Break</option>
-          <option value="special_break">📢 Special Break</option>
+          <option value="public_holiday">Public Holiday</option>
+          <option value="mid_term_break">Mid-Term Break</option>
+          <option value="special_break">Special Break</option>
         </select>
       </div>
-
-      <button class="btn btn-secondary" style="font-size:var(--text-sm);" onclick="window.exportCalendarCSV()">
-        📥 Export CSV
-      </button>
-
-      <span id="cal-entry-count" style="font-size:var(--text-sm); color:#64748b; margin-left:auto;"></span>
+      <button class="btn btn-secondary" onclick="window.exportCalendarCSV()">Export CSV</button>
+      <span id="cal-entry-count" class="filter-count"></span>
     </div>
 
-    <!-- Summary badges -->
-    <div id="cal-summary-badges" style="display:flex; gap:var(--space-sm); flex-wrap:wrap; margin-bottom: var(--space-lg);"></div>
+    <div id="cal-summary-badges" class="chip-row"></div>
 
     <!-- Calendar Table -->
     <div class="table-container">
@@ -346,8 +289,8 @@ function _checkWeekendWarning(dateStr, warningId) {
     if (!input) return;
     const warn = document.createElement('p');
     warn.id = warningId;
-    warn.style.cssText = 'font-size:11px; color:#d97706; margin:4px 0 0;';
-    warn.textContent = '⚠️ This is a Saturday/Sunday. School is already closed on weekends.';
+    warn.className = 'form-warning';
+    warn.textContent = 'This is a Saturday/Sunday. School is already closed on weekends.';
     input.insertAdjacentElement('afterend', warn);
   }
 }
@@ -413,7 +356,7 @@ window.saveCalendarEntry = async function () {
   }
 
   const btn = document.getElementById('cal-save-btn');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Saving...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
 
   try {
     const settings = await window.getCurrentSettings();
@@ -467,12 +410,12 @@ window.saveCalendarEntry = async function () {
     let msg = '';
     if (savedCount > 0 && skippedCount === 0) {
       msg = savedCount === 1
-        ? `✅ ${dateStart} saved as ${DAY_TYPES[type].label}`
-        : `✅ ${savedCount} dates saved as ${DAY_TYPES[type].label}`;
+        ? `${dateStart} saved as ${DAY_TYPES[type].label}`
+        : `${savedCount} dates saved as ${DAY_TYPES[type].label}`;
     } else if (savedCount > 0 && skippedCount > 0) {
-      msg = `✅ ${savedCount} saved, ${skippedCount} already existed (skipped)`;
+      msg = `${savedCount} saved, ${skippedCount} already existed (skipped)`;
     } else {
-      msg = `ℹ️ All ${total} date(s) already have entries — nothing changed.`;
+      msg = `All ${total} date(s) already have entries — nothing changed.`;
     }
 
     window.showToast?.(msg, savedCount > 0 ? 'success' : 'info', 6000);
@@ -496,7 +439,7 @@ window.saveCalendarEntry = async function () {
     console.error('❌ saveCalendarEntry error:', error);
     window.showToast?.(`Failed to save: ${error.message}`, 'danger', 8000);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = '💾 Save Entry'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Save Entry'; }
   }
 };
 
@@ -554,9 +497,9 @@ async function _loadCalendarTable() {
       console.warn('⚠️ Composite index missing — falling back to full scan');
       await _loadCalendarTableFallback();
     } else {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--color-danger);">
+      tbody.innerHTML = `<tr><td colspan="6" class="cell-error">
         Error loading calendar: ${error.message}
-        <br><button class="btn btn-secondary" style="margin-top:8px;" onclick="window.loadSchoolCalendarSection()">🔄 Retry</button>
+        <br><button class="btn btn-secondary btn-small" onclick="window.loadSchoolCalendarSection()">Retry</button>
       </td></tr>`;
     }
   }
@@ -583,7 +526,7 @@ async function _loadCalendarTableFallback() {
 
   } catch (error) {
     if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--color-danger);">
+      tbody.innerHTML = `<tr><td colspan="6" class="cell-error">
         Failed to load calendar entries. ${error.message}
       </td></tr>`;
     }
@@ -614,12 +557,9 @@ function _renderCalendarTable(entries) {
   if (entries.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6" style="text-align:center; padding: var(--space-2xl); color:var(--color-gray-600);">
-          <div style="font-size:2rem; margin-bottom:var(--space-md);">📅</div>
-          <p style="font-size:var(--text-lg); font-weight:600; margin-bottom:var(--space-sm);">
-            No non-school days marked yet
-          </p>
-          <p style="font-size:var(--text-sm);">
+        <td colspan="6">
+          <p class="empty-state-title">No non-school days marked yet</p>
+          <p class="empty-state-desc">
             Add public holidays and breaks above. Once added, they will be excluded from
             attendance <em>timesOpened</em> automatically.
           </p>
@@ -632,43 +572,32 @@ function _renderCalendarTable(entries) {
   const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   entries.forEach(entry => {
-    const typeInfo = DAY_TYPES[entry.type] || { label: entry.type, icon: '📅', color: '#64748b', bg: '#f1f5f9' };
+    const typeInfo = DAY_TYPES[entry.type] || { label: entry.type, icon: '', color: '#64748b', bg: '#f1f5f9' };
     const dateObj  = new Date(entry.date + 'T00:00:00');
     const dayName  = DAYS_OF_WEEK[dateObj.getDay()];
     const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
 
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td data-label="Date" style="font-weight:600; font-family:monospace;">
+      <td data-label="Date" class="cell-date">
         ${_formatDateDisplay(entry.date)}
       </td>
-      <td data-label="Day" style="color:${isWeekend ? '#94a3b8' : '#0f172a'};">
-        ${dayName}${isWeekend ? ' <span style="font-size:11px; color:#94a3b8;">(wknd)</span>' : ''}
+      <td data-label="Day"${isWeekend ? ' class="cell-muted"' : ''}>
+        ${dayName}${isWeekend ? ' <small>(weekend)</small>' : ''}
       </td>
       <td data-label="Type">
-        <span style="
-          display: inline-flex;
-          align-items: center;
-          gap: 4px;
-          background: ${typeInfo.bg};
-          color: ${typeInfo.color};
-          padding: 3px 10px;
-          border-radius: 999px;
-          font-size: var(--text-sm);
-          font-weight: 600;
-          white-space: nowrap;
-        ">
-          ${typeInfo.icon} ${typeInfo.label}
+        <span class="type-chip" style="background:${typeInfo.bg}; color:${typeInfo.color};">
+          ${typeInfo.label}
         </span>
       </td>
       <td data-label="Description">${_escapeHTML(entry.description || '—')}</td>
-      <td data-label="Session · Term" style="font-size:var(--text-sm); color:#64748b;">
+      <td data-label="Session · Term" class="cell-muted">
         ${entry.session || '—'} · ${entry.term || '—'}
       </td>
       <td data-label="Actions">
         <button class="btn-small btn-danger"
                 onclick="window.deleteCalendarEntry('${entry.id}', '${_escapeHTML(entry.date)}')">
-          🗑️ Remove
+          Remove
         </button>
       </td>
     `;
@@ -696,19 +625,8 @@ function _renderSummaryBadges(entries) {
 
   // Total non-school days
   const badge = (label, count, color, bg, icon) => `
-    <span style="
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: ${bg};
-      color: ${color};
-      border: 1px solid ${color}30;
-      padding: 4px 14px;
-      border-radius: 999px;
-      font-size: var(--text-sm);
-      font-weight: 600;
-    ">
-      ${icon} ${count} ${label}
+    <span class="type-chip" style="background:${bg}; color:${color};">
+      ${count} ${label}
     </span>
   `;
 
@@ -731,7 +649,7 @@ function _renderSummaryBadges(entries) {
     entries.length,
     '#0369a1',
     '#eff6ff',
-    '📅'
+    ''
   );
 }
 
@@ -760,7 +678,7 @@ window.deleteCalendarEntry = async function (docId, dateStr) {
 
   try {
     await db.collection(CALENDAR_COLLECTION).doc(docId).delete();
-    window.showToast?.(`✅ ${dateStr} removed from calendar`, 'success');
+    window.showToast?.(`${dateStr} removed from calendar`, 'success');
     await _loadCalendarTable();
   } catch (error) {
     console.error('❌ deleteCalendarEntry error:', error);
@@ -807,7 +725,7 @@ window.exportCalendarCSV = async function () {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 
-  window.showToast?.(`✅ Exported ${_allCalendarEntries.length} entries`, 'success');
+  window.showToast?.(`Exported ${_allCalendarEntries.length} entries`, 'success');
 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -854,7 +772,7 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
  2. In admin.html sidebar, add a navigation link wherever appropriate:
 
     <a href="#" class="sidebar-link" data-section="school-calendar">
-      📅 School Calendar
+      School Calendar
     </a>
 
     And in main content area, add the section container:

@@ -375,7 +375,7 @@
       el.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.72);display:flex;' +
         'align-items:center;justify-content:center;font-family:sans-serif;';
       el.innerHTML = '<div style="background:#fff;border-radius:12px;padding:24px 28px;max-width:420px;text-align:center;' +
-        'box-shadow:0 10px 40px rgba(0,0,0,.3)"><div style="font-size:30px;margin-bottom:6px">🔒</div>' +
+        'box-shadow:0 10px 40px rgba(0,0,0,.3)">' +
         '<div style="font-weight:700;margin-bottom:6px">Locking report cards</div>' +
         '<div id="freeze-overlay-text" style="color:#475569;font-size:14px"></div>' +
         '<div style="color:#94a3b8;font-size:12px;margin-top:10px">Please keep this page open.</div></div>';
@@ -444,7 +444,7 @@
       });
     } catch (e) {
       overlayOff();
-      var cont = confirm('⚠️ The ' + old.term + ' report cards could not be locked:\n' + ((e && e.message) || e) +
+      var cont = confirm('The ' + old.term + ' report cards could not be locked:\n' + ((e && e.message) || e) +
         '\n\nThey will still be locked the first time an admin opens them, but anything edited in the meantime ' +
         'would be included.\n\nChange the term anyway?');
       return { ok: cont, error: e };
@@ -461,7 +461,7 @@
     } catch (e) { /* the audit log is a bonus */ }
 
     if (res.failed.length) {
-      var go = confirm('⚠️ ' + res.failed.length + ' of ' + res.total + ' ' + old.term + ' report card(s) could not be locked ' +
+      var go = confirm('' + res.failed.length + ' of ' + res.total + ' ' + old.term + ' report card(s) could not be locked ' +
         '(e.g. the database rules for "report_snapshots" may not be published yet).\n\n' +
         'Change the term anyway? Those reports will be locked the first time an admin opens them.');
       return { ok: go, result: res };

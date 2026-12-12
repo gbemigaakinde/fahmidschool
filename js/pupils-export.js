@@ -152,7 +152,7 @@ async function exportPupilsToExcel() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '📊 Export to Excel';
+      btn.innerHTML = 'Export to Excel';
     }
   }
 }
@@ -427,7 +427,7 @@ function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
     doc.setFontSize(7.5);
     doc.setFont(undefined, 'bold');
     doc.setTextColor(133, 100, 4);
-    doc.text('⚠  Data Quality Flags', col2X + 3, c2y + 4);
+    doc.text(' Data Quality Flags', col2X + 3, c2y + 4);
     doc.setFont(undefined, 'normal');
     const flags = [];
     if (contact.missingBoth > 0) flags.push(`${contact.missingBoth} pupil(s) missing both email & phone`);
@@ -761,7 +761,7 @@ async function exportPupilsToPDF() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '📄 Export to PDF';
+      btn.innerHTML = 'Export to PDF';
     }
   }
 }

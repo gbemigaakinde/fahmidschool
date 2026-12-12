@@ -180,7 +180,7 @@ window.loadLessonNotesAdminSection = async function () {
         <p><strong>Error loading lesson notes</strong></p>
         <p style="font-size:var(--text-sm);">${error.message}</p>
         <button class="btn btn-primary" onclick="loadLessonNotesAdminSection()"
-          style="margin-top:var(--space-md);">🔄 Retry</button>
+          style="margin-top:var(--space-md);">Retry</button>
       </div>
     `;
     window.showToast?.('Failed to load lesson notes', 'danger');
@@ -283,11 +283,11 @@ function _lnAdminBuildRow(note) {
     <td data-label="Actions">
       <button class="btn-small btn-secondary"
         onclick="lnAdminViewNote('${note.id}')">
-        🔍 View
+        View
       </button>
       <button class="btn-small btn-secondary"
         onclick="lnAdminPrintNote('${note.id}')">
-        🖨️ Print
+        Print
       </button>
       ${isPending ? `
         <button class="btn-small btn-success"
@@ -397,7 +397,7 @@ window.lnAdminViewNote = async function (docId) {
           display:flex; justify-content:space-between;
           align-items:flex-start; margin-bottom:var(--space-lg);">
           <div>
-            <h3 style="margin:0 0 4px;">📄 Lesson Note</h3>
+            <h3 style="margin:0 0 4px;">Lesson Note</h3>
             <p style="margin:0; font-size:var(--text-sm); color:var(--color-gray-600);">
               ${_esc(d.teacherName || 'Unknown')} &nbsp;·&nbsp;
               ${_esc(d.className  || '-')} &nbsp;·&nbsp;
@@ -423,7 +423,7 @@ window.lnAdminViewNote = async function (docId) {
 
         <div style="display:flex; gap:var(--space-md); flex-wrap:wrap;">
           <button class="btn btn-secondary"
-            onclick="lnAdminPrintNote('${docId}')">🖨️ Print</button>
+            onclick="lnAdminPrintNote('${docId}')">Print</button>
           ${d.status === 'pending' ? `
             <button class="btn btn-success"
               onclick="lnAdminApproveNote('${docId}'); this.closest('[style*=position]').remove()">
@@ -490,7 +490,7 @@ window.lnAdminApproveNote = async function (docId) {
     /* Audit trail */
     await _lnWriteAudit('approve_lesson_note', docId, snap.data());
 
-    window.showToast?.('✓ Lesson note approved', 'success');
+    window.showToast?.('Lesson note approved', 'success');
 
     /* Update cache + re-render */
     _lnAdminUpdateCache(docId, { status: 'approved' });
@@ -536,7 +536,7 @@ window.lnAdminRejectNote = async function (docId) {
     /* Audit trail */
     await _lnWriteAudit('reject_lesson_note', docId, snap.data());
 
-    window.showToast?.('✓ Lesson note rejected. Teacher can now edit and resubmit.', 'success', 6000);
+    window.showToast?.('Lesson note rejected. Teacher can now edit and resubmit.', 'success', 6000);
 
     /* Update cache + re-render */
     _lnAdminUpdateCache(docId, { status: 'rejected', adminFeedback: reason.trim() });

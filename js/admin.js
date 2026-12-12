@@ -42,7 +42,7 @@ window.deleteItem = async function(collection, docId) {
       collection === 'fee_structures' || 
       collection === 'arrears_log') {
     window.showToast?.(
-      '🚫 Financial records cannot be deleted.\n\n' +
+      'Financial records cannot be deleted.\n\n' +
       'This is a security measure to maintain accurate financial history.\n\n' +
       'If you need to correct an error, contact your system administrator.',
       'danger',
@@ -560,11 +560,11 @@ document.addEventListener('DOMContentLoaded', () => {
             10000
           );
         } else {
-          window.showToast?.('✓ Settings saved! No outstanding arrears to migrate.', 'success');
+          window.showToast?.('Settings saved! No outstanding arrears to migrate.', 'success');
         }
 
       } else {
-        window.showToast?.('✓ Settings saved successfully!', 'success');
+        window.showToast?.('Settings saved successfully!', 'success');
       }
 
       await loadCurrentSettings();
@@ -576,7 +576,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       if (submitBtn) {
         submitBtn.disabled  = false;
-        submitBtn.innerHTML = '💾 Save Settings';
+        submitBtn.innerHTML = 'Save Settings';
       }
     }
   });
@@ -616,7 +616,7 @@ async function loadAuditLog() {
     if (logsSnap.empty) {
       container.innerHTML = `
         <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-          <p style="font-size:var(--text-lg); margin-bottom:var(--space-md);">📋 No Audit Logs Yet</p>
+          <p style="font-size:var(--text-lg); margin-bottom:var(--space-md);">No Audit Logs Yet</p>
           <p style="font-size:var(--text-sm);">All administrative actions will be logged here for compliance and security.</p>
         </div>
       `;
@@ -638,7 +638,7 @@ async function loadAuditLog() {
         <input 
           type="text" 
           id="audit-search" 
-          placeholder="🔍 Search by email, action, or collection..." 
+          placeholder="Search by email, action, or collection..." 
           style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);"
           oninput="filterAuditLog()">
         <p id="audit-search-count" style="margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-gray-600);"></p>
@@ -663,7 +663,7 @@ async function loadAuditLog() {
         class="btn btn-secondary" 
         onclick="downloadAuditLog()" 
         style="margin-top:var(--space-lg);">
-        📥 Download Full Audit Log (CSV)
+        Download Full Audit Log (CSV)
       </button>
     `;
     
@@ -679,7 +679,7 @@ async function loadAuditLog() {
         <p><strong>Error Loading Audit Log</strong></p>
         <p>${error.message}</p>
         <button class="btn btn-primary" onclick="loadAuditLog()" style="margin-top:var(--space-md);">
-          🔄 Retry
+          Retry
         </button>
       </div>
     `;
@@ -775,10 +775,10 @@ window.downloadAuditLog = downloadAuditLog;
  */
 function getActionBadge(action) {
   const badges = {
-    'delete_user': '<span style="background:#dc3545; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">🗑️ DELETE USER</span>',
-    'delete_item': '<span style="background:#ff9800; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">🗑️ DELETE ITEM</span>',
-    'create_user': '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">➕ CREATE USER</span>',
-    'update_settings': '<span style="background:#2196F3; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">⚙️ UPDATE SETTINGS</span>',
+    'delete_user': '<span style="background:#dc3545; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">DELETE USER</span>',
+    'delete_item': '<span style="background:#ff9800; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">DELETE ITEM</span>',
+    'create_user': '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">CREATE USER</span>',
+    'update_settings': '<span style="background:#2196F3; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">UPDATE SETTINGS</span>',
     'promotion_approved': '<span style="background:#4CAF50; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">✓ PROMOTION APPROVED</span>',
     'promotion_rejected': '<span style="background:#f44336; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">✗ PROMOTION REJECTED</span>'
   };
@@ -805,7 +805,7 @@ async function viewAuditDetails(logId) {
     modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:10000; overflow-y:auto; padding:var(--space-lg);';
     modal.innerHTML = `
       <div style="background:white; padding:var(--space-2xl); border-radius:var(--radius-lg); max-width:700px; width:90%; max-height:80vh; overflow-y:auto;">
-        <h3 style="margin-top:0;">📋 Audit Log Details</h3>
+        <h3 style="margin-top:0;">Audit Log Details</h3>
         
         <div style="margin-bottom:var(--space-md);">
           <strong>Action:</strong> ${getActionBadge(log.action)}
@@ -921,7 +921,7 @@ async function downloadAuditLog() {
         8000
       );
     } else {
-      window.showToast?.(`✓ Exported ${logsSnap.size} audit log entries`, 'success');
+      window.showToast?.(`Exported ${logsSnap.size} audit log entries`, 'success');
     }
     
   } catch (error) {
@@ -1213,7 +1213,7 @@ async function viewPromotionDetails(promotionId) {
         <p><strong>To Class:</strong> ${currentPromotionData.toClass?.name || '-'}</p>
         <p><strong>Session:</strong> ${currentPromotionData.fromSession || '-'}</p>
         <p><strong>Status:</strong> ${currentPromotionData.status.toUpperCase()}</p>
-        ${currentPromotionData.isTerminalClass ? '<p><strong>⚠️ Terminal Class:</strong> Pupils will be moved to Alumni</p>' : ''}
+        ${currentPromotionData.isTerminalClass ? '<p><strong>Terminal Class:</strong> Pupils will be moved to Alumni</p>' : ''}
       </div>
       
       <div class="promotion-details-section">
@@ -1268,7 +1268,7 @@ async function viewPromotionDetails(promotionId) {
       </div>
       
       <div class="override-section">
-        <h3>⚙️ Manual Overrides</h3>
+        <h3>Manual Overrides</h3>
         <p style="margin-bottom:var(--space-md);">You can override the teacher's recommendations by checking/unchecking pupils above, or manually move individual pupils to different classes below.</p>
         <div class="override-controls">
           <div class="form-group">
@@ -1499,7 +1499,7 @@ async function approvePromotion() {
       manualOverrides
     );
 
-    window.showToast?.('✓ Promotion approved and executed successfully!', 'success', 6000);
+    window.showToast?.('Promotion approved and executed successfully!', 'success', 6000);
 
     closePromotionDetailsModal();
     manualOverrides = [];
@@ -1809,7 +1809,7 @@ async function rejectPromotion() {
       rejectionReason: reason || 'No reason provided'
     });
 
-    window.showToast?.('✓ Promotion request rejected', 'success');
+    window.showToast?.('Promotion request rejected', 'success');
 
     closePromotionDetailsModal();
     await loadPromotionRequests();
@@ -1834,7 +1834,7 @@ async function quickApprovePromotion(promotionId) {
       []
     );
 
-    window.showToast?.('✓ Promotion approved and executed', 'success');
+    window.showToast?.('Promotion approved and executed', 'success');
     await loadPromotionRequests();
   } catch (error) {
     console.error('Error quick approving:', error);
@@ -1853,7 +1853,7 @@ async function quickRejectPromotion(promotionId) {
       rejectedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 
-    window.showToast?.('✓ Promotion request rejected', 'success');
+    window.showToast?.('Promotion request rejected', 'success');
     await loadPromotionRequests();
   } catch (error) {
     console.error('Error quick rejecting:', error);
@@ -1995,12 +1995,12 @@ async function loadPromotionPeriodStatus() {
     if (isActive) {
       statusEl.textContent = '✓ Promotion period is currently ACTIVE. Teachers can submit promotion requests.';
       statusEl.className = 'status-active';
-      toggleBtn.textContent = '🔒 Close Promotion Period';
+      toggleBtn.textContent = 'Close Promotion Period';
       toggleBtn.className = 'btn btn-danger';
     } else {
       statusEl.textContent = '✗ Promotion period is currently CLOSED. Teachers cannot submit requests.';
       statusEl.className = 'status-inactive';
-      toggleBtn.textContent = '🔓 Open Promotion Period';
+      toggleBtn.textContent = 'Open Promotion Period';
       toggleBtn.className = 'btn btn-success';
     }
   } catch (error) {
@@ -2052,57 +2052,23 @@ function _ensureTabBar() {
 
   controls = document.createElement('div');
   controls.id = 'result-approvals-tab-bar';
-  controls.style.cssText = `
-    display: flex;
-    gap: var(--space-xs);
-    margin-bottom: var(--space-lg);
-    border-bottom: 2px solid #e2e8f0;
-    padding-bottom: 0;
-  `;
+  controls.className = 'tab-bar';
+  controls.setAttribute('role', 'tablist');
 
   controls.innerHTML = `
-    <button
-      id="tab-btn-pending"
-      onclick="switchResultApprovalsTab('pending')"
-      style="${_tabBtnStyle(true)}">
-      ⏳ Pending Approvals
+    <button type="button" role="tab" id="tab-btn-pending" class="tab-btn is-active"
+      aria-selected="true" onclick="switchResultApprovalsTab('pending')">
+      Pending approvals
     </button>
-    <button
-      id="tab-btn-approved"
-      onclick="switchResultApprovalsTab('approved')"
-      style="${_tabBtnStyle(false)}">
-      ✅ Approved Results
+    <button type="button" role="tab" id="tab-btn-approved" class="tab-btn"
+      aria-selected="false" onclick="switchResultApprovalsTab('approved')">
+      Approved results
     </button>
   `;
 
-  // Insert before the first child of the section
-  section.insertBefore(controls, section.firstChild);
-}
-
-function _tabBtnStyle(active) {
-  return active
-    ? `
-      padding: 8px 20px;
-      border: none;
-      border-bottom: 3px solid #00B2FF;
-      background: transparent;
-      color: #00B2FF;
-      font-weight: 700;
-      font-size: var(--text-sm);
-      cursor: pointer;
-      margin-bottom: -2px;
-    `
-    : `
-      padding: 8px 20px;
-      border: none;
-      border-bottom: 3px solid transparent;
-      background: transparent;
-      color: #64748b;
-      font-weight: 600;
-      font-size: var(--text-sm);
-      cursor: pointer;
-      margin-bottom: -2px;
-    `;
+  // Place the tabs directly under the page header
+  const header = section.querySelector('.section-top-bar');
+  section.insertBefore(controls, header ? header.nextSibling : section.firstChild);
 }
 
 /**
@@ -2114,8 +2080,11 @@ async function switchResultApprovalsTab(tab) {
   // Update button styles
   const pendingBtn  = document.getElementById('tab-btn-pending');
   const approvedBtn = document.getElementById('tab-btn-approved');
-  if (pendingBtn)  pendingBtn.style.cssText  = _tabBtnStyle(tab === 'pending');
-  if (approvedBtn) approvedBtn.style.cssText = _tabBtnStyle(tab === 'approved');
+  [[pendingBtn, 'pending'], [approvedBtn, 'approved']].forEach(([btn, name]) => {
+    if (!btn) return;
+    btn.classList.toggle('is-active', tab === name);
+    btn.setAttribute('aria-selected', String(tab === name));
+  });
 
   await loadResultApprovals();
 }
@@ -2213,7 +2182,7 @@ async function _loadPendingResults() {
 
       const pupilCountDisplay = pupilCount > 0
         ? pupilCount
-        : `<span style="color:#dc3545; font-weight:600;">0 ⚠️</span>`;
+        : `<span style="color:#dc3545; font-weight:600;">0 </span>`;
 
       const tr = document.createElement('tr');
       tr.dataset.submissionId = submissionId;
@@ -2242,7 +2211,7 @@ async function _loadPendingResults() {
               '${session}',
               '${className}'
             )">
-            🔍 Preview
+            Preview
           </button>
           ${pupilCount > 0 ? `
             <button class="btn-small btn-success" onclick="approveResultSubmission('${submissionId}')">
@@ -2256,7 +2225,7 @@ async function _loadPendingResults() {
               ✗ Reject (No Data)
             </button>
             <span style="font-size:0.75rem; color:#dc3545; display:block; margin-top:4px;">
-              ⚠️ Teacher submitted without saved scores. Reject to send it back.
+              Teacher submitted without saved scores. Reject to send it back.
             </span>
           `}
         </td>
@@ -2302,7 +2271,6 @@ async function _loadApprovedResults() {
       tbody.innerHTML = `
         <tr>
           <td colspan="9" style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-            <div style="font-size:2rem; margin-bottom:var(--space-md);">✅</div>
             <p style="font-weight:600;">No approved results yet.</p>
             <p style="font-size:var(--text-sm);">Results will appear here once you approve pending submissions.</p>
           </td>
@@ -2357,13 +2325,13 @@ async function _loadApprovedResults() {
               '${d.session}',
               '${d.className}'
             )">
-            🔍 Preview
+            Preview
           </button>
           <button
             class="btn-small btn-warning"
             style="background:#f59e0b; color:white; border:none;"
             onclick="unlockApprovedResult('${id}')">
-            🔓 Unlock
+            Unlock
           </button>
         </td>
       `;
@@ -2384,7 +2352,7 @@ async function _loadApprovedResults() {
  */
 async function unlockApprovedResult(submissionId) {
   if (!confirm(
-    '🔓 UNLOCK APPROVED RESULTS?\n\n' +
+    'UNLOCK APPROVED RESULTS?\n\n' +
     'This will:\n' +
     '• Hide these results from pupils immediately\n' +
     '• Allow the teacher to edit and resubmit\n' +
@@ -2499,7 +2467,7 @@ async function unlockApprovedResult(submissionId) {
     });
 
     window.showToast?.(
-      `✅ Results unlocked!\n\n` +
+      `Results unlocked!\n\n` +
       `• ${matchingResults.length} result(s) hidden from pupils\n` +
       `• Teacher can now re-edit and resubmit\n` +
       `• Reason sent to teacher: "${reason.trim() || 'Results unlocked by admin for correction'}"`,
@@ -2516,7 +2484,7 @@ async function unlockApprovedResult(submissionId) {
 
     if (unlockBtn) {
       unlockBtn.disabled  = false;
-      unlockBtn.innerHTML = '🔓 Unlock';
+      unlockBtn.innerHTML = 'Unlock';
     }
   }
 }
@@ -2553,7 +2521,7 @@ async function _sendBackEmptySubmission(submissionRef, whatHappened) {
         approvingStartedAt: firebase.firestore.FieldValue.delete()
     });
     window.showToast?.(
-        '⚠️ This submission had no saved scores, so it was sent back to the teacher with an explanation.',
+        'This submission had no saved scores, so it was sent back to the teacher with an explanation.',
         'warning',
         8000
     );
@@ -3000,7 +2968,7 @@ async function loadFilteredClasses() {
     }
     
     if (hasAlumniResults) {
-      classOptions.push({ id: '__alumni__', name: '🎓 Alumni (Graduated Pupils)' });
+      classOptions.push({ id: '__alumni__', name: 'Alumni (Graduated Pupils)' });
     }
     
     if (classOptions.length === 0) {
@@ -3236,7 +3204,6 @@ async function loadPupilResults() {
         infoCard.style.display = 'none';
         container.innerHTML = `
             <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-                <div style="font-size: 3rem; margin-bottom: var(--space-md);">📊</div>
                 <p>Select a pupil to view results</p>
             </div>
         `;
@@ -3248,7 +3215,6 @@ async function loadPupilResults() {
         infoCard.style.display = 'none';
         container.innerHTML = `
             <div style="text-align: center; padding: var(--space-2xl); color: var(--color-warning);">
-                <div style="font-size: 3rem; margin-bottom: var(--space-md);">⚠️</div>
                 <p style="font-weight: 600;">Session not selected</p>
                 <p>Please select a session from the filter above</p>
             </div>
@@ -3370,7 +3336,6 @@ async function loadPupilResults() {
         if (results.length === 0) {
             container.innerHTML = `
                 <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-                    <div style="font-size: 3rem; margin-bottom: var(--space-md);">📋</div>
                     <p style="font-size: var(--text-lg); font-weight: 600;">No results found</p>
                     <p>This pupil has no recorded results for session: <strong>${currentResultsSession}</strong></p>
                     <p style="font-size: var(--text-sm); margin-top: var(--space-md); color: var(--color-gray-500);">
@@ -3409,12 +3374,11 @@ async function loadPupilResults() {
         
         container.innerHTML = `
             <div style="text-align: center; padding: var(--space-2xl); color: var(--color-danger);">
-                <div style="font-size: 3rem; margin-bottom: var(--space-md);">⚠️</div>
                 <p style="font-size: var(--text-lg); font-weight: 600;">${errorMessage}</p>
                 <p style="margin-bottom: var(--space-lg);">${errorDetails}</p>
                 ${showRetry ? `
                     <button class="btn btn-primary" onclick="loadPupilResults()" style="margin-top: var(--space-lg);">
-                        🔄 Retry
+                        Retry
                     </button>
                 ` : ''}
             </div>
@@ -3535,7 +3499,7 @@ async function renderResultsDisplay(results, container) {
         
         summaryCard.innerHTML = `
             <h3 style="margin: 0 0 var(--space-lg); color: white; font-size: var(--text-xl);">
-                📊 Session Summary: ${currentResultsSession}
+                Session Summary: ${currentResultsSession}
             </h3>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg);">
                 <div>
@@ -3582,7 +3546,7 @@ async function renderResultsDisplay(results, container) {
     printBtn.rel = 'noopener noreferrer';
     printBtn.className = 'btn';
     printBtn.style.cssText = 'display:inline-block; margin-top:var(--space-xl); margin-right:var(--space-md); background:#00B2FF; color:white; text-decoration:none;';
-    printBtn.innerHTML = '🖨️ Open Full Report / Print';
+    printBtn.innerHTML = 'Open Full Report / Print';
     container.appendChild(printBtn);
 
     // Show session comparison button
@@ -3590,7 +3554,7 @@ async function renderResultsDisplay(results, container) {
     comparisonBtn.className = 'btn';
     comparisonBtn.style.cssText = 'margin-top: var(--space-xl);';
     comparisonBtn.onclick = loadSessionComparison;
-    comparisonBtn.innerHTML = '📈 Compare Across Sessions';
+    comparisonBtn.innerHTML = 'Compare Across Sessions';
     container.appendChild(comparisonBtn);
     
     console.log(`✓ Rendered ${results.length} results successfully`);
@@ -3629,7 +3593,6 @@ function clearResultsFilter() {
   document.getElementById('pupil-info-card').style.display = 'none';
   document.getElementById('results-display-container').innerHTML = `
     <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-      <div style="font-size: 3rem; margin-bottom: var(--space-md);">📊</div>
       <p style="font-size: var(--text-lg); font-weight: 600; margin-bottom: var(--space-xs);">
         Select filters to view results
       </p>
@@ -3676,7 +3639,7 @@ async function exportPupilResults() {
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
     
-    window.showToast?.('✓ Results exported successfully', 'success');
+    window.showToast?.('Results exported successfully', 'success');
     
   } catch (error) {
     console.error('Error exporting results:', error);
@@ -3779,7 +3742,7 @@ async function loadSessionComparison() {
     if (sessions.length < 2) {
       content.innerHTML = `
         <div class="alert alert-info">
-          <strong>ℹ️ Comparison Not Available</strong>
+          <strong>Comparison Not Available</strong>
           <p>This pupil only has results in one session (${sessions[0].name}). Comparison requires results from at least 2 sessions.</p>
         </div>
       `;
@@ -3841,7 +3804,7 @@ async function loadSessionComparison() {
       
       <!-- Progress Analysis -->
       <div style="background: #f8fafc; padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-2xl);">
-        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;">📊 Progress Analysis</h4>
+        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;">Progress Analysis</h4>
         ${progressData.map(progress => `
           <div style="display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); background: white; border-radius: var(--radius-md); margin-bottom: var(--space-sm); border-left: 4px solid ${progress.improving ? '#10b981' : '#ef4444'};">
             <div style="flex: 1;">
@@ -3853,7 +3816,7 @@ async function loadSessionComparison() {
               </div>
             </div>
             <div style="font-size: var(--text-3xl);">
-              ${progress.improving ? '📈' : '📉'}
+              ${progress.improving ? '' : ''}
             </div>
           </div>
         `).join('')}
@@ -3861,7 +3824,7 @@ async function loadSessionComparison() {
       
       <!-- Performance Trend -->
       <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
-        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;">📈 Performance Trend</h4>
+        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;">Performance Trend</h4>
         <div style="display: flex; align-items: flex-end; gap: var(--space-sm); height: 200px; padding: var(--space-md) 0;">
           ${sessions.slice().reverse().map((session, index) => {
             const maxAverage = Math.max(...sessions.map(s => s.average));
@@ -3885,7 +3848,7 @@ async function loadSessionComparison() {
       
       <!-- Summary Insights -->
       <div style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); padding: var(--space-xl); border-radius: var(--radius-lg); margin-top: var(--space-2xl); border: 2px solid #10b981;">
-        <h4 style="margin: 0 0 var(--space-md); color: #065f46;">🎯 Summary Insights</h4>
+        <h4 style="margin: 0 0 var(--space-md); color: #065f46;">Summary Insights</h4>
         ${generateInsights(sessions, progressData)}
       </div>
     `;
@@ -4028,7 +3991,7 @@ async function loadFeeStructures() {
   const container = document.getElementById('fee-structures-list');
   if (!container) return;
   
-  container.innerHTML = '<div style="text-align:center; padding:var(--space-lg);"><div class="spinner"></div><p>Loading fee structures...</p></div>';
+  container.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading fee structures…</p></div>';
   
   try {
     // Query ALL fee structures (no session filter)
@@ -4038,9 +4001,9 @@ async function loadFeeStructures() {
     
     if (snapshot.empty) {
       container.innerHTML = `
-        <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-          <p style="font-size:var(--text-lg); margin-bottom:var(--space-md);">📋 No Fee Structures Configured Yet</p>
-          <p style="font-size:var(--text-sm);">Configure fees for your classes using the form above.</p>
+        <div class="empty-state">
+          <p class="empty-state-title">No fee structures yet</p>
+          <p class="empty-state-desc">Configure fees for your classes using the form above.</p>
         </div>
       `;
       return;
@@ -4088,65 +4051,42 @@ async function loadFeeStructures() {
       
       const feeItems = Object.entries(data.fees || {})
         .map(([key, value]) => `
-          <div style="display:flex; justify-content:space-between; padding:var(--space-xs) 0;">
-            <span style="text-transform:capitalize;">${key.replace(/_/g, ' ')}:</span>
+          <div class="fee-line">
+            <span>${key.toLowerCase() === 'pta' ? 'PTA' : key.replace(/_/g, ' ')}</span>
             <strong>₦${parseFloat(value).toLocaleString()}</strong>
           </div>
         `).join('');
-      
+
       const card = document.createElement('div');
       card.className = 'fee-structure-card';
-      card.style.cssText = `
-        background: white;
-        border: 1px solid var(--color-gray-300);
-        border-radius: var(--radius-md);
-        padding: var(--space-lg);
-        margin-bottom: var(--space-md);
-        ${fees.length > 1 ? 'border-left: 4px solid #ff9800;' : ''}
-      `;
-      
-      // Show as permanent (not session-specific)
+
       card.innerHTML = `
         ${fees.length > 1 ? `
-          <div style="background: #fff3cd; border: 1px solid #ff9800; border-radius: var(--radius-sm); padding: var(--space-sm); margin-bottom: var(--space-md); font-size: var(--text-sm);">
-            ⚠️ <strong>Note:</strong> ${fees.length} duplicate fee records exist for this class. Showing most recent. 
-            <button class="btn-small btn-secondary" onclick="fixDuplicateFees('${classId}')" style="margin-left: var(--space-sm);">
-              Fix Duplicates
-            </button>
+          <div class="alert alert-warning fee-dup-note">
+            <span><strong>Note:</strong> ${fees.length} duplicate fee records exist for this class. Showing the most recent.</span>
+            <button class="btn btn-small btn-secondary" onclick="fixDuplicateFees('${classId}')">Fix duplicates</button>
           </div>
         ` : ''}
-        
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-md); padding-bottom:var(--space-md); border-bottom:1px solid var(--color-gray-200);">
+
+        <div class="fee-card-head">
           <div>
-            <h3 style="margin:0; color:var(--color-primary);">${data.className}</h3>
-            <p style="margin:var(--space-xs) 0 0; font-size:var(--text-sm); color:var(--color-gray-600);">
-              <strong>Applies to ALL Terms & Sessions</strong>
-            </p>
+            <h3>${data.className}</h3>
+            <p>Applies to all terms and sessions</p>
           </div>
-          <div style="display:flex; gap:var(--space-sm);">
-            <button class="btn-small btn-primary" onclick="editFeeStructure('${data.id}')">
-              ✏️ Edit
-            </button>
-            <button class="btn-small btn-danger" onclick="deleteFeeStructure('${data.id}', '${data.className}')">
-              Delete
-            </button>
+          <div class="fee-card-actions">
+            <button class="btn btn-small btn-secondary" onclick="editFeeStructure('${data.id}')">Edit</button>
+            <button class="btn btn-small btn-danger" onclick="deleteFeeStructure('${data.id}', '${data.className}')">Delete</button>
           </div>
         </div>
-        
-        <div style="margin-bottom:var(--space-md);">
-          ${feeItems}
-        </div>
-        
-        <div style="padding-top:var(--space-md); border-top:2px solid var(--color-primary); display:flex; justify-content:space-between; align-items:center;">
-          <strong style="font-size:var(--text-lg);">Total per term:</strong>
-          <strong style="font-size:var(--text-xl); color:var(--color-primary);">₦${parseFloat(data.total).toLocaleString()}</strong>
-        </div>
-        
-        <div style="margin-top:var(--space-md); padding:var(--space-sm); background:#e3f2fd; border-left:4px solid #2196F3; border-radius:var(--radius-sm); font-size:var(--text-sm);">
-          ℹ️ This fee structure is <strong>permanent</strong> and applies to all terms and sessions until you edit or delete it.
+
+        <div class="fee-lines">${feeItems}</div>
+
+        <div class="fee-total">
+          <span>Total per term</span>
+          <strong>₦${parseFloat(data.total).toLocaleString()}</strong>
         </div>
       `;
-      
+
       container.appendChild(card);
     });
     
@@ -4154,7 +4094,7 @@ async function loadFeeStructures() {
     
   } catch (error) {
     console.error('❌ Error loading fee structures:', error);
-    container.innerHTML = '<p style="text-align:center; color:var(--color-danger);">Error loading fee structures</p>';
+    container.innerHTML = '<div class="alert alert-danger">Could not load fee structures. Please refresh and try again.</div>';
   }
 }
 
@@ -4371,7 +4311,7 @@ async function loadPupilPaymentStatus() {
     if (result.reason) {
       statusContainer.innerHTML = `
         <div class="alert alert-info">
-          <strong>ℹ️ ${result.reason}</strong>
+          <strong>${result.reason}</strong>
           <p>${pupilName} | ${term}, ${session}</p>
           <p>Admission term: ${pupilData.admissionTerm || 'First Term'} | Exit term: ${pupilData.exitTerm || 'Third Term'}</p>
           <p>No payment can be recorded here.</p>
@@ -4410,7 +4350,7 @@ async function loadPupilPaymentStatus() {
       if (amountDue === 0) {
         adjustmentBadge = `
           <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>🎓 FREE EDUCATION APPLIED</strong>
+            <strong>FREE EDUCATION APPLIED</strong>
             <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
               Base fee waived: ₦${baseFee.toLocaleString()}
             </p>
@@ -4419,7 +4359,7 @@ async function loadPupilPaymentStatus() {
       } else if (amountDue < baseFee) {
         adjustmentBadge = `
           <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>💎 SCHOLARSHIP/DISCOUNT APPLIED</strong>
+            <strong>SCHOLARSHIP/DISCOUNT APPLIED</strong>
             <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
               ${percentDiff}% reduction • Saving ₦${difference.toLocaleString()} per term
             </p>
@@ -4428,7 +4368,7 @@ async function loadPupilPaymentStatus() {
       } else {
         adjustmentBadge = `
           <div style="background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>⚠️ FEE SURCHARGE APPLIED</strong>
+            <strong>FEE SURCHARGE APPLIED</strong>
             <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
               Additional charge: ₦${Math.abs(difference).toLocaleString()} per term
             </p>
@@ -4452,7 +4392,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
       ₦${arrears.toLocaleString()}
     </div>
     <p style="margin: 0; opacity: 0.9; font-size: var(--text-sm);">
-      ⚠️ Payments will prioritize clearing arrears first.
+      Payments will prioritize clearing arrears first.
     </p>
   </div>
 ` : '';
@@ -4543,7 +4483,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
         <p style="font-weight:600;">Error Loading Payment Status</p>
         <p style="font-size:var(--text-sm);">${error.message}</p>
         <button class="btn btn-secondary" onclick="loadPupilPaymentStatus()" style="margin-top:var(--space-md);">
-          🔄 Retry
+          Retry
         </button>
       </div>
     `;
@@ -4613,7 +4553,7 @@ async function loadPaymentHistory(pupilId, session, term) {
             ${balanceAfter !== null ? `
               <div style="font-size:var(--text-sm); margin-top:var(--space-xs); color:${balanceAfter <= 0 ? '#16a34a' : '#b45309'}; font-weight:600;">
                 Balance after payment: ₦${Math.max(0, balanceAfter).toLocaleString()}
-                ${balanceAfter <= 0 ? ' ✅ Fully paid' : ''}
+                ${balanceAfter <= 0 ? ' Fully paid' : ''}
               </div>
             ` : ''}
           </div>
@@ -4700,7 +4640,7 @@ async function loadOutstandingFeesReport() {
         if (isAlumni) {
           if (!result.reason && result.balance > 0) {
             console.warn(
-              `⚠️ Alumni ${result.pupilName} has outstanding balance: ₦${result.balance.toLocaleString()}`
+              `Alumni ${result.pupilName} has outstanding balance: ₦${result.balance.toLocaleString()}`
             );
             alumniWithBalance.push({ ...result, isAlumni: true });
           }
@@ -4781,7 +4721,7 @@ async function loadOutstandingFeesReport() {
           padding:var(--space-sm) var(--space-md);
           border-top:2px solid #ffc107;
         ">
-          ⚠️ Alumni with Outstanding Balances (${alumniWithBalance.length}) — 
+          Alumni with Outstanding Balances (${alumniWithBalance.length}) — 
           Resolve before finalising graduation records
         </td>
       `;
@@ -5153,7 +5093,7 @@ async function saveFeeStructure() {
       const existingTotal = Math.round(Number(existingData.total) || 0);
 
       const confirmation = confirm(
-        `⚠️ FEE STRUCTURE ALREADY EXISTS\n\n` +
+        `FEE STRUCTURE ALREADY EXISTS\n\n` +
         `Class: ${className}\n\n` +
         `Current fee: ₦${existingTotal.toLocaleString()} per term\n` +
         `New fee: ₦${total.toLocaleString()} per term\n\n` +
@@ -5211,7 +5151,7 @@ async function saveFeeStructure() {
     });
 
     if (saveBtn) {
-      saveBtn.textContent = '💾 Save Fee Structure';
+      saveBtn.textContent = 'Save Fee Structure';
       delete saveBtn.dataset.editingId;
     }
 
@@ -5225,7 +5165,7 @@ async function saveFeeStructure() {
   } finally {
     if (saveBtn) {
       saveBtn.disabled = false;
-      saveBtn.innerHTML = isEditing ? '✏️ Update Fee Structure' : '💾 Save Fee Structure';
+      saveBtn.innerHTML = isEditing ? 'Update Fee Structure' : 'Save Fee Structure';
     }
   }
 }
@@ -5263,7 +5203,7 @@ async function editFeeStructure(feeDocId) {
     // Change button text and add data attribute
     const saveBtn = document.getElementById('save-fee-structure-btn');
     if (saveBtn) {
-      saveBtn.textContent = '✏️ Update Fee Structure';
+      saveBtn.textContent = 'Update Fee Structure';
       saveBtn.dataset.editingId = feeDocId;
     }
     
@@ -5320,7 +5260,7 @@ async function deleteFeeStructure(docId, className) {
 
     if (!paymentsSnap.empty || !transactionsSnap.empty) {
       window.showToast?.(
-        `🚫 Cannot delete fee structure for ${className}.\n\n` +
+        `Cannot delete fee structure for ${className}.\n\n` +
         `Financial records exist for this class. ` +
         `Use Edit to change the fee amount instead.`,
         'danger',
@@ -5330,7 +5270,7 @@ async function deleteFeeStructure(docId, className) {
     }
 
     const confirmation = confirm(
-      `⚠️ DELETE FEE STRUCTURE FOR ${className}?\n\n` +
+      `DELETE FEE STRUCTURE FOR ${className}?\n\n` +
       `Fee per term: ₦${total.toLocaleString()}\n\n` +
       `No payment records exist for this class.\n` +
       `A backup will be archived before deletion.\n\n` +
@@ -5359,7 +5299,7 @@ async function deleteFeeStructure(docId, className) {
     await batch.commit();
     window.finance?.clearFeeCache?.();
 
-    window.showToast?.(`✓ Fee structure for ${className} deleted and archived.`, 'success', 5000);
+    window.showToast?.(`Fee structure for ${className} deleted and archived.`, 'success', 5000);
 
     await loadFeeStructures();
 
@@ -5435,7 +5375,7 @@ async function ensureAllPupilsHavePaymentRecords() {
     '• Use current fee structures\n' +
     '• Preserve all existing payment data\n' +
     '• Calculate and apply arrears correctly\n\n' +
-    '⚠️ Do not run this while payments are actively being recorded.\n\n' +
+    'Do not run this while payments are actively being recorded.\n\n' +
     'Continue?'
   )) {
     return;
@@ -5463,7 +5403,7 @@ async function ensureAllPupilsHavePaymentRecords() {
     }
 
     window.showToast?.(
-      `✅ Payment records verified!\n\n` +
+      `Payment records verified!\n\n` +
       `Created: ${r.created} new records\n` +
       `Skipped: ${r.skipped}\n` +
       `Errors: ${r.errors}\n` +
@@ -5481,7 +5421,7 @@ async function ensureAllPupilsHavePaymentRecords() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '📋 Generate All Missing Payment Records';
+      btn.innerHTML = 'Generate All Missing Payment Records';
     }
   }
 }
@@ -5504,7 +5444,7 @@ async function recordPayment() {
   // Guard: finance module must be loaded before any payment work begins
   if (!window.finance || typeof window.finance.recordPayment !== 'function') {
     window.showToast?.(
-      '⚠️ Payment module not loaded.\n\nPlease refresh the page and try again.\nIf this persists, contact your system administrator.',
+      'Payment module not loaded.\n\nPlease refresh the page and try again.\nIf this persists, contact your system administrator.',
       'danger',
       8000
     );
@@ -5600,7 +5540,7 @@ async function recordPayment() {
   } finally {
     if (recordBtn) {
       recordBtn.disabled = false;
-      recordBtn.innerHTML = '💰 Record Payment';
+      recordBtn.innerHTML = 'Record Payment';
     }
   }
 }
@@ -5625,7 +5565,7 @@ async function migrateArrearsToNewSession() {
   const btn = document.getElementById('migrate-arrears-btn');
 
   if (!confirm(
-    '⚠️ ARREARS MIGRATION\n\n' +
+    'ARREARS MIGRATION\n\n' +
     'This will:\n' +
     '• Calculate unpaid balances from previous session Third Term\n' +
     '• Log arrears for current session First Term\n' +
@@ -5662,7 +5602,7 @@ async function migrateArrearsToNewSession() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '🔄 Migrate Arrears from Previous Session';
+      btn.innerHTML = 'Migrate Arrears from Previous Session';
     }
   }
 }
@@ -5829,7 +5769,7 @@ async function exportFinancialCSV(session, term) {
         document.body.removeChild(link);
         window.URL.revokeObjectURL(url);
 
-        window.showToast?.(`✓ CSV exported: ${reportData.length} pupils`, 'success');
+        window.showToast?.(`CSV exported: ${reportData.length} pupils`, 'success');
 
     } catch (error) {
         console.error('❌ Error exporting CSV:', error);
@@ -5972,7 +5912,7 @@ async function exportFinancialPDF(session, term) {
 
         doc.save(`Financial_Report_${session.replace(/\//g, '-')}_${term}_${new Date().toISOString().split('T')[0]}.pdf`);
         
-        window.showToast?.(`✓ PDF exported: ${reportData.length} pupils`, 'success');
+        window.showToast?.(`PDF exported: ${reportData.length} pupils`, 'success');
 
     } catch (error) {
         console.error('❌ Error exporting PDF:', error);
@@ -6831,11 +6771,11 @@ async function deleteAlumni(alumniId) {
   }
 
   if (!confirm(
-    '⚠️ RESTORE PUPIL TO ACTIVE STATUS?\n\n' +
+    'RESTORE PUPIL TO ACTIVE STATUS?\n\n' +
     'This will:\n' +
     '• Remove alumni status and restore to active\n' +
     '• Preserve all historical data\n\n' +
-    '⚠️ The pupil will be restored WITHOUT a class assignment.\n' +
+    'The pupil will be restored WITHOUT a class assignment.\n' +
     'You must assign them to a class in the Pupils section\n' +
     'before they appear correctly in reports and fee calculations.\n\n' +
     'Continue?'
@@ -6871,7 +6811,7 @@ async function deleteAlumni(alumniId) {
 
     window.showToast?.(
       '✓ Pupil restored to active status.\n\n' +
-      '⚠️ ACTION REQUIRED: Assign this pupil to a class\n' +
+      'ACTION REQUIRED: Assign this pupil to a class\n' +
       'in the Pupils section before they appear in reports.',
       'warning',
       10000
@@ -7023,7 +6963,7 @@ async function loadDashboardStats() {
     }
 
     console.log(
-      `✅ Dashboard stats loaded: ${freshStats.pupils} active pupils ` +
+      `Dashboard stats loaded: ${freshStats.pupils} active pupils ` +
       `(${allPupilsSnap.size - freshStats.pupils} alumni)`
     );
 
@@ -7201,7 +7141,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         await db.collection('teachers').doc(teacherId).update(teacherData);
 
-        window.showToast?.(`✓ Teacher "${name}" updated successfully`, 'success');
+        window.showToast?.(`Teacher "${name}" updated successfully`, 'success');
 
       } else {
         // ── CREATE NEW TEACHER ────────────────────────────────────
@@ -7453,7 +7393,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await db.collection('pupils').doc(pupilId).update(pupilData);
         
         console.log('✓ Pupil updated');
-        window.showToast?.(`✓ Pupil "${name}" updated successfully`, 'success');
+        window.showToast?.(`Pupil "${name}" updated successfully`, 'success');
         
       } else {
         // CREATE NEW PUPIL
@@ -7748,7 +7688,7 @@ async function editTeacher(uid) {
       editNote.style.display = 'block';
       editNote.innerHTML = `
         <div style="padding:0.75rem 1rem; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:0.8125rem; color:#1e40af; margin-bottom:0.5rem;">
-          <strong>🔒 Login credentials cannot be changed here.</strong><br>
+          <strong>Login credentials cannot be changed here.</strong><br>
           Email: <strong>${data.email || 'Not set'}</strong><br>
           To reset the teacher's password, ask them to use "Forgot Password" on the login page.
         </div>
@@ -7893,7 +7833,7 @@ async function exportTeachersPDF() {
 
     doc.save(`Teachers_Directory_${new Date().toISOString().split('T')[0]}.pdf`);
 
-    window.showToast?.(`✓ PDF exported: ${snapshot.size} teacher(s)`, 'success');
+    window.showToast?.(`PDF exported: ${snapshot.size} teacher(s)`, 'success');
 
   } catch (error) {
     console.error('❌ Error exporting teachers PDF:', error);
@@ -9049,7 +8989,7 @@ window.bulkSetReligion = bulkSetReligion;
  */
 async function bulkDeletePupils(pupilIds) {
   const confirmation = confirm(
-    `⚠️ DELETE ${pupilIds.length} PUPIL(S)?\n\n` +
+    `DELETE ${pupilIds.length} PUPIL(S)?\n\n` +
     `This will permanently delete:\n` +
     `• ${pupilIds.length} pupil record(s) and sign-in account(s)\n` +
     `• All associated results and drafts\n\n` +
@@ -9153,7 +9093,7 @@ async function editPupil(uid) {
       editNote.style.display = 'block';
       editNote.innerHTML = `
         <div style="padding:0.75rem 1rem; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; font-size:0.8125rem; color:#1e40af; margin-bottom:0.5rem;">
-          <strong>🔒 Login credentials cannot be changed here.</strong><br>
+          <strong>Login credentials cannot be changed here.</strong><br>
           Email: <strong>${data.email || 'Not set'}</strong><br>
           To reset the pupil's password, ask them to use "Forgot Password" on the login page.
         </div>
@@ -9246,7 +9186,7 @@ async function editPupil(uid) {
         );
       } else if (classesSnapshot.size > 1) {
         window.showToast?.(
-          `⚠️ Multiple classes named "${className}" found. Please select the correct one manually.`,
+          `Multiple classes named "${className}" found. Please select the correct one manually.`,
           'warning', 10000
         );
         const cs = document.getElementById('pupil-class');
@@ -9352,7 +9292,7 @@ async function addClass() {
       createdBy: auth.currentUser?.uid || 'unknown'
     });
     
-    window.showToast?.('✓ Class created successfully', 'success');
+    window.showToast?.('Class created successfully', 'success');
     document.getElementById('class-form').style.display = 'none';
     document.getElementById('class-name').value = '';
     loadClasses();
@@ -10116,14 +10056,14 @@ async function loadAdminAnnouncements() {
     // Colour-code by urgency: red if expiring within 24 h, amber within 3 days, grey otherwise
     let color = '#64748b';
     let bg = '#f1f5f9';
-    let icon = '⏳';
+    let icon = '';
 
     if (diffHours < 0) {
-      color = '#dc2626'; bg = '#fef2f2'; icon = '🗑️';
+      color = '#dc2626'; bg = '#fef2f2'; icon = '';
     } else if (diffHours < 24) {
-      color = '#dc2626'; bg = '#fef2f2'; icon = '⚠️';
+      color = '#dc2626'; bg = '#fef2f2'; icon = '';
     } else if (diffDays < 3) {
-      color = '#d97706'; bg = '#fffbeb'; icon = '⏳';
+      color = '#d97706'; bg = '#fffbeb'; icon = '';
     }
 
     return `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:${bg};color:${color};">
@@ -10178,42 +10118,27 @@ async function loadAdminAnnouncements() {
         : 'Just now';
 
       const div = document.createElement('div');
-      div.style.cssText = [
-        'background:white',
-        'border:1px solid #e2e8f0',
-        'border-left:4px solid ' + badge.color,
-        'border-radius:10px',
-        'padding:16px 20px',
-        'margin-bottom:10px',
-        'transition:box-shadow 0.2s ease'
-      ].join(';');
-      div.onmouseenter = () => { div.style.boxShadow = '0 4px 12px rgba(0,0,0,.08)'; };
-      div.onmouseleave = () => { div.style.boxShadow = 'none'; };
+      div.className = 'ann-item';
 
       div.innerHTML = `
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-          <div style="flex:1;min-width:0;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <span style="font-size:0.9375rem;font-weight:700;color:#0f172a;">${ann.title}</span>
+        <div class="ann-item-head">
+          <div class="ann-item-main">
+            <div class="ann-item-title-row">
+              <span class="ann-item-title">${ann.title}</span>
               ${getPriorityHTML(ann.priority)}
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span style="display:inline-flex;align-items:center;gap:5px;background:${badge.bg};color:${badge.color};padding:2px 10px;border-radius:999px;font-size:11px;font-weight:700;">
-                <i class="${getAudienceIconClass(ann.targetAudience)}" style="font-size:12px;"></i>
+            <div class="ann-item-meta">
+              <span class="ann-audience-chip" style="background:${badge.bg};color:${badge.color};">
+                <i class="${getAudienceIconClass(ann.targetAudience)}"></i>
                 ${badge.label}
               </span>
-              <span style="font-size:12px;color:#94a3b8;">Posted: ${postedDate}</span>
+              <span class="ann-item-date">Posted ${postedDate}</span>
               ${getExpiryHTML(ann)}
             </div>
           </div>
-          <button
-            class="btn btn-small btn-danger"
-            onclick="deleteItem('announcements', '${ann.id}')"
-            style="flex-shrink:0;">
-            Delete
-          </button>
+          <button class="btn btn-small btn-danger" onclick="deleteItem('announcements', '${ann.id}')">Delete</button>
         </div>
-        <p style="margin:0;font-size:0.875rem;color:#475569;line-height:1.6;white-space:pre-wrap;">${ann.content}</p>
+        <p class="ann-item-body">${ann.content}</p>
       `;
       list.appendChild(div);
     });
@@ -10450,7 +10375,7 @@ async function updateSessionSettings() {
   // ── Confirm if term is changing ────────────────────────────────────────────
   if (termChanged) {
     const confirmed = confirm(
-      `⚠️ TERM CHANGE DETECTED\n\n` +
+      `TERM CHANGE DETECTED\n\n` +
       `Changing from: ${previousTerm}\n` +
       `Changing to:   ${currentTerm}\n\n` +
       `This will automatically create payment records for all pupils\n` +
@@ -10531,7 +10456,7 @@ async function updateSessionSettings() {
         );
 
         window.showToast?.(
-          `✅ Settings updated!\n\n` +
+          `Settings updated!\n\n` +
           `Session: ${sessionName}\n` +
           `Term: ${currentTerm}\n\n` +
           `Arrears migration:\n` +
@@ -10553,7 +10478,7 @@ async function updateSessionSettings() {
 
     } else {
       window.showToast?.(
-        `✅ Settings updated!\n\nSession: ${sessionName}\nTerm: ${currentTerm}`,
+        `Settings updated!\n\nSession: ${sessionName}\nTerm: ${currentTerm}`,
         'success',
         5000
       );
@@ -10569,7 +10494,7 @@ async function updateSessionSettings() {
   } finally {
     if (saveBtn) {
       saveBtn.disabled  = false;
-      saveBtn.innerHTML = '💾 Save Settings';
+      saveBtn.innerHTML = 'Save Settings';
     }
   }
 }
@@ -10634,7 +10559,7 @@ async function confirmStartNewSession() {
   // Show blocking or warning dialog
   if (issues.length > 0) {
     const warningMessage = 
-      '⚠️ WARNING: Issues detected before starting new session:\n\n' +
+      'WARNING: Issues detected before starting new session:\n\n' +
       issues.join('\n') + '\n\n' +
       'RECOMMENDATIONS:\n' +
       '1. Approve or reject all pending promotions\n' +
@@ -10653,7 +10578,7 @@ async function confirmStartNewSession() {
     
     // Admin chose to force - require password confirmation
     const adminConfirm = prompt(
-      '⚠️ FORCE START NEW SESSION\n\n' +
+      'FORCE START NEW SESSION\n\n' +
       'This will archive the current session with unresolved issues.\n\n' +
       'Type "FORCE START" (without quotes) to confirm:'
     );
@@ -10675,7 +10600,7 @@ async function confirmStartNewSession() {
     
   } else {
     const confirmation = confirm(
-      '⚠️ START NEW ACADEMIC SESSION?\n\n' +
+      'START NEW ACADEMIC SESSION?\n\n' +
       'This will:\n' +
       '• Archive the current session\n' +
       '• Create a new session (next year)\n' +
@@ -10806,7 +10731,7 @@ window.showToast?.(
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = '🚀 Start New Session';
+      btn.innerHTML = 'Start New Session';
     }
   }
 }
@@ -10890,7 +10815,7 @@ async function loadClassHierarchyUI() {
           <p><strong>Error Loading Classes</strong></p>
           <p>${error.message}</p>
           <button class="btn btn-primary" onclick="window.refreshHierarchyUI()">
-            🔄 Retry
+            Retry
           </button>
         </div>
       `;
@@ -10907,12 +10832,12 @@ function renderEmptyHierarchyUI() {
   
   container.innerHTML = `
     <div style="text-align:center; padding:var(--space-2xl); background:var(--color-gray-100); border-radius:var(--radius-md);">
-      <h3 style="color:var(--color-gray-600); margin-bottom:var(--space-md);">📚 No Classes Created Yet</h3>
+      <h3 style="color:var(--color-gray-600); margin-bottom:var(--space-md);">No Classes Created Yet</h3>
       <p style="color:var(--color-gray-600); margin-bottom:var(--space-lg);">
         You need to create classes first in the <strong>"Classes"</strong> section above, then return here to arrange them in progression order.
       </p>
       <button class="btn btn-primary" onclick="window.showSection('classes')">
-        ➕ Go to Classes Section
+        Go to Classes Section
       </button>
     </div>
   `;
@@ -10935,10 +10860,10 @@ function renderHierarchyUI(orderedClasses) {
 
   container.innerHTML = `
     <div class="hierarchy-instructions">
-      <p><strong>📋 Class Progression Order (${orderedClasses.length} classes found)</strong></p>
+      <p><strong>Class Progression Order (${orderedClasses.length} classes found)</strong></p>
       <p>Drag classes to rearrange the order from lowest to highest level. The <strong>last class</strong> is the terminal/graduation class.</p>
       <p style="color:var(--color-gray-600); font-size:var(--text-sm); margin-top:var(--space-sm);">
-        💡 <strong>Tip:</strong> To add/remove classes, go to the "Classes" section above, then click "🔄 Refresh from Classes" below.
+        <strong>Tip:</strong> To add/remove classes, go to the "Classes" section above, then click "Refresh from Classes" below.
       </p>
     </div>
 
@@ -10946,17 +10871,17 @@ function renderHierarchyUI(orderedClasses) {
 
     <div style="margin-top:var(--space-lg); display:flex; gap:var(--space-md); flex-wrap:wrap;">
       <button class="btn btn-primary" onclick="window.saveHierarchyOrder()">
-        💾 Save Progression Order
+        Save Progression Order
       </button>
       <button class="btn btn-secondary" onclick="window.refreshHierarchyUI()">
-        🔄 Refresh from Classes
+        Refresh from Classes
       </button>
     </div>
 
     <div style="margin-top:var(--space-lg); padding:var(--space-md); background:#e3f2fd; border-radius:var(--radius-sm);">
       <p style="margin:0; color:#1565c0; font-size:var(--text-sm);">
-        ℹ️ <strong>Currently showing ${orderedClasses.length} class(es)</strong> from your Classes section.
-        If you added new classes, click "🔄 Refresh from Classes" to see them here.
+        <strong>Currently showing ${orderedClasses.length} class(es)</strong> from your Classes section.
+        If you added new classes, click "Refresh from Classes" to see them here.
       </p>
     </div>
   `;
@@ -10978,10 +10903,10 @@ function renderHierarchyUI(orderedClasses) {
     const isTerminal = index === orderedClasses.length - 1;
 
     itemDiv.innerHTML = `
-      <span class="drag-handle" style="cursor:grab;">☰</span>
+      <span class="drag-handle" style="cursor:grab;"></span>
       <span class="hierarchy-number">${index + 1}</span>
       <span class="class-name">${cls.name}</span>
-      ${isTerminal ? '<span class="terminal-badge">🎓 Terminal/Graduation Class</span>' : ''}
+      ${isTerminal ? '<span class="terminal-badge">Terminal/Graduation Class</span>' : ''}
     `;
 
     listContainer.appendChild(itemDiv);
@@ -11004,7 +10929,7 @@ function renderHierarchyUI(orderedClasses) {
       if (isLast && !badge) {
         const span = document.createElement('span');
         span.className = 'terminal-badge';
-        span.textContent = '🎓 Terminal/Graduation Class';
+        span.textContent = 'Terminal/Graduation Class';
         item.appendChild(span);
       } else if (!isLast && badge) {
         badge.remove();
@@ -11103,7 +11028,7 @@ function renderHierarchyUI(orderedClasses) {
       const result = await window.classHierarchy.saveClassHierarchy(orderedClassIds);
 
       if (result.success) {
-        window.showToast?.('✓ Class progression order saved successfully!', 'success');
+        window.showToast?.('Class progression order saved successfully!', 'success');
         await loadClassHierarchyUI();
       } else {
         window.showToast?.('Failed to save progression order', 'danger');
@@ -11127,14 +11052,14 @@ function renderHierarchyUI(orderedClasses) {
     try {
       await window.classHierarchy.initializeClassHierarchy();
       await loadClassHierarchyUI();
-      window.showToast?.('✓ Refreshed from Classes section', 'success');
+      window.showToast?.('Refreshed from Classes section', 'success');
     } catch (error) {
       console.error('❌ Error refreshing hierarchy:', error);
       window.showToast?.('Failed to refresh hierarchy', 'danger');
     } finally {
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = '🔄 Refresh from Classes';
+        btn.innerHTML = 'Refresh from Classes';
       }
     }
   };
@@ -11202,7 +11127,7 @@ window.addEventListener('load', async () => {
     // Check if session is configured
     if (!settings.session || !settings.currentSession) {
       window.showToast?.(
-        '⚠️ School settings incomplete. Please configure session details in School Settings.',
+        'School settings incomplete. Please configure session details in School Settings.',
         'warning',
         8000
       );
@@ -11294,7 +11219,7 @@ async function exportPupilsData() {
 
         downloadCSV(csv, `pupils_export_${new Date().toISOString().split('T')[0]}.csv`);
 
-        window.showToast?.(`✓ Exported ${snap.size} pupil record(s)`, 'success');
+        window.showToast?.(`Exported ${snap.size} pupil record(s)`, 'success');
     } catch (err) {
         console.error('Pupils export failed:', err);
         window.showToast?.('Export failed. Please try again.', 'danger');
@@ -11349,7 +11274,7 @@ async function exportResultsData() {
         const filename = `results_${term.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.csv`;
         downloadCSV(csv, filename);
 
-        window.showToast?.(`✓ Exported ${snap.size} result record(s)`, 'success');
+        window.showToast?.(`Exported ${snap.size} result record(s)`, 'success');
     } catch (err) {
         console.error('Results export failed:', err);
         window.showToast?.('Export failed. Please try again.', 'danger');
@@ -11481,7 +11406,7 @@ async function approveAllPendingResults() {
   await loadResultApprovals();
 
   const message =
-    `✅ Bulk Approval Complete!\n\n` +
+    `Bulk Approval Complete!\n\n` +
     `• Approved: ${successCount}\n` +
     `• Skipped (already processed): ${skipCount}\n` +
     `• Failed: ${failCount}`;
@@ -11666,7 +11591,7 @@ function renderResultPreviewPanel(stats, meta) {
   if (!stats) {
     return `
       <div style="padding:var(--space-lg); text-align:center; color:var(--color-gray-600);">
-        ⚠️ No draft results found for this submission. The teacher may not have saved scores yet.
+        No draft results found for this submission. The teacher may not have saved scores yet.
       </div>
     `;
   }
@@ -11766,7 +11691,7 @@ function renderResultPreviewPanel(stats, meta) {
       ">
         <div>
           <h4 style="margin:0 0 4px; color:#0f172a; font-size:var(--text-lg);">
-            📊 Class Performance Preview
+            Class Performance Preview
           </h4>
           <p style="margin:0; font-size:var(--text-sm); color:#64748b;">
             ${meta.subject} &nbsp;·&nbsp; ${meta.className} &nbsp;·&nbsp; ${meta.term} &nbsp;·&nbsp; ${meta.session}
@@ -11800,12 +11725,12 @@ function renderResultPreviewPanel(stats, meta) {
         margin-bottom:var(--space-xl);
       ">
         ${[
-          { label: 'Pupils',    value: stats.count,       icon: '👥', color: '#0369a1' },
-          { label: 'Highest',   value: stats.highest,     icon: '🏆', color: '#16a34a' },
-          { label: 'Lowest',    value: stats.lowest,      icon: '📉', color: '#dc2626' },
-          { label: 'Passed',    value: stats.passed,      icon: '✅', color: '#16a34a' },
-          { label: 'Failed',    value: stats.failed,      icon: '❌', color: '#dc2626' },
-          { label: 'Pass Rate', value: stats.passRate + '%', icon: '📈', color: parseFloat(stats.passRate) >= 70 ? '#16a34a' : parseFloat(stats.passRate) >= 50 ? '#d97706' : '#dc2626' },
+          { label: 'Pupils',    value: stats.count,       icon: '', color: '#0369a1' },
+          { label: 'Highest',   value: stats.highest,     icon: '', color: '#16a34a' },
+          { label: 'Lowest',    value: stats.lowest,      icon: '', color: '#dc2626' },
+          { label: 'Passed',    value: stats.passed,      icon: '', color: '#16a34a' },
+          { label: 'Failed',    value: stats.failed,      icon: '', color: '#dc2626' },
+          { label: 'Pass Rate', value: stats.passRate + '%', icon: '', color: parseFloat(stats.passRate) >= 70 ? '#16a34a' : parseFloat(stats.passRate) >= 50 ? '#d97706' : '#dc2626' },
         ].map(item => `
           <div style="
             background:white;
@@ -11884,8 +11809,8 @@ function renderResultPreviewPanel(stats, meta) {
           margin-bottom:6px;
           color:#475569;
         ">
-          <span style="color:#16a34a;">✅ Passed: ${stats.passed} (${stats.passRate}%)</span>
-          <span style="color:#dc2626;">❌ Failed: ${stats.failed} (${(100 - parseFloat(stats.passRate)).toFixed(1)}%)</span>
+          <span style="color:#16a34a;">Passed: ${stats.passed} (${stats.passRate}%)</span>
+          <span style="color:#dc2626;">Failed: ${stats.failed} (${(100 - parseFloat(stats.passRate)).toFixed(1)}%)</span>
         </div>
         <div style="
           height:12px;
@@ -11928,10 +11853,10 @@ function renderResultPreviewPanel(stats, meta) {
       ">
         ${
           parseFloat(stats.passRate) >= 70
-            ? `<strong>✅ Good performance.</strong> Class average is ${stats.average}/100 with ${stats.passRate}% pass rate. Results appear suitable for approval.`
+            ? `<strong>Good performance.</strong> Class average is ${stats.average}/100 with ${stats.passRate}% pass rate. Results appear suitable for approval.`
             : parseFloat(stats.passRate) >= 50
-            ? `<strong>⚠️ Mixed performance.</strong> Class average is ${stats.average}/100 with ${stats.passRate}% pass rate. Review carefully before approving.`
-            : `<strong>🚨 Poor performance.</strong> Class average is ${stats.average}/100 with only ${stats.passRate}% pass rate. Consider rejecting and requesting review.`
+            ? `<strong>Mixed performance.</strong> Class average is ${stats.average}/100 with ${stats.passRate}% pass rate. Review carefully before approving.`
+            : `<strong>Poor performance.</strong> Class average is ${stats.average}/100 with only ${stats.passRate}% pass rate. Consider rejecting and requesting review.`
         }
       </div>
     </div>
@@ -11949,7 +11874,7 @@ async function toggleResultPreview(submissionId, classId, term, subject, session
   if (existingRow) {
     existingRow.remove();
     if (btn) {
-      btn.textContent = '🔍 Preview';
+      btn.textContent = 'Preview';
       btn.style.background = '';
     }
     return;
@@ -11957,7 +11882,7 @@ async function toggleResultPreview(submissionId, classId, term, subject, session
 
   // Show loading state on button
   if (btn) {
-    btn.textContent = '⏳ Loading...';
+    btn.textContent = 'Loading...';
     btn.disabled    = true;
   }
 
@@ -12005,7 +11930,7 @@ async function toggleResultPreview(submissionId, classId, term, subject, session
     submissionRow.insertAdjacentElement('afterend', previewTr);
 
     if (btn) {
-      btn.textContent      = '🔼 Hide Preview';
+      btn.textContent      = 'Hide Preview';
       btn.style.background = '#e0f2fe';
       btn.disabled         = false;
     }
@@ -12015,7 +11940,7 @@ async function toggleResultPreview(submissionId, classId, term, subject, session
     window.showToast?.('Failed to load result preview', 'danger');
 
     if (btn) {
-      btn.textContent = '🔍 Preview';
+      btn.textContent = 'Preview';
       btn.disabled    = false;
     }
   }
