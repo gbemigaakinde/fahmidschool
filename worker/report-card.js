@@ -94,7 +94,8 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                             <thead>
                                 <tr>
                                     <th rowspan="2">Subject</th>
-                                    <th colspan="4" class="th-group">Continuous Assessment</th>
+                                    <th colspan="3" class="th-group">Continuous Assessment</th>
+                                    <th rowspan="2">CA<span class="th-max">(40)</span></th>
                                     <th rowspan="2">Exam<span class="th-max">(60)</span></th>
                                     <th rowspan="2">Total<span class="th-max">(100)</span></th>
                                     <th rowspan="2">Class<br>Avg</th>
@@ -106,7 +107,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                                     <th>Assign<span class="th-max">(10)</span></th>
                                     <th>Mid-term<span class="th-max">(20)</span></th>
                                     <th>Project<span class="th-max">(10)</span></th>
-                                    <th>CA<span class="th-max">(40)</span></th>
                                 </tr>
                             </thead>
                             <tbody id="academic-tbody">
