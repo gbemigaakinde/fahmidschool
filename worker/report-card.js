@@ -595,18 +595,19 @@ function buildCumulativeModel(byTerm, attDocs) {
     };
 }
 
-  function ageText(age) {
-    return typeof age === 'number' ? age + (age === 1 ? ' year' : ' years') : '-';
+  /* The age is written in Roman numerals on the report card (9 -> "IX years").
+     Roman numerals have no zero and no fractions, so anything that is not a whole
+     number from 1 to 3999 is shown as plain digits instead; no age at all shows "-". */
+  function toRoman(n) {
+    var out = '', map = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+                         [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+    map.forEach(function (p) { while (n >= p[0]) { out += p[1]; n -= p[0]; } });
+    return out;
   }
-
-  /* "Primary 4" -> "Primary IV" for the card only; stored class names are left as they are. */
-  function romanClass(name) {
-      return String(name || '-').replace(/([A-Za-z])?(?<!\d)(\d{1,2})(?!\d|st|nd|rd|th)([A-Za-z](?![A-Za-z]))?/g, (all, before, digits, arm) => {
-          let n = Number(digits), out = '';
-          if (n < 1 || n > 39) return all;
-          [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
-          return (before ? before + ' ' : '') + out + (arm ? ' ' + arm : '');
-      });
+  function ageText(age) {
+    if (typeof age !== 'number' || !isFinite(age)) return '-';
+    var shown = (Number.isInteger(age) && age >= 1 && age <= 3999) ? toRoman(age) : String(age);
+    return shown + (age === 1 ? ' year' : ' years');
   }
 
   function formatResumption(v) {
@@ -638,7 +639,7 @@ function renderMain(html, model) {
   const st = model.student || {};
   const values = {
     'student-name': st.name || '-', 'student-age': ageText(st.age),
-    'admission-no': st.admissionNo || '-', 'student-class': romanClass(st.className),
+    'admission-no': st.admissionNo || '-', 'student-class': st.className || '-',
     'header-term-badge': model.term, 'header-session': 'Session: ' + model.session,
     'resumption-date': model.resumption || '-'
   };
@@ -710,7 +711,7 @@ function renderCumulative(html, model) {
   const set = (id, v) => { html = fill(html, id, text(v)); };
   set('cum-name', st.name || '-');
   set('cum-adm', st.admissionNo || '-');
-  set('cum-class', romanClass(st.className));
+  set('cum-class', st.className || '-');
   set('cum-age', ageText(st.age));
   set('cum-session', 'Session: ' + model.session);
   set('cum-resumption', model.resumption || '-');
