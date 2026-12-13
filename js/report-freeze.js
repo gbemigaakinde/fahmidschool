@@ -264,8 +264,19 @@
     return age >= 1 && age <= 20 ? age : null;   // anything else is a typing mistake
   }
 
+  /* The age is written in Roman numerals on the report card (9 -> "IX years").
+     Roman numerals have no zero and no fractions, so anything that is not a whole
+     number from 1 to 3999 is shown as plain digits instead; no age at all shows "-". */
+  function toRoman(n) {
+    var out = '', map = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+                         [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+    map.forEach(function (p) { while (n >= p[0]) { out += p[1]; n -= p[0]; } });
+    return out;
+  }
   function ageText(age) {
-    return typeof age === 'number' ? age + (age === 1 ? ' year' : ' years') : '-';
+    if (typeof age !== 'number' || !isFinite(age)) return '-';
+    var shown = (Number.isInteger(age) && age >= 1 && age <= 3999) ? toRoman(age) : String(age);
+    return shown + (age === 1 ? ' year' : ' years');
   }
 
   /* A locked report without an age (locked before ages were shown, or the date of

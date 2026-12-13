@@ -672,22 +672,12 @@ async function loadReportData() {
     showSignatures(model, frozen, token);
 }
 
-/* "Primary 4" -> "Primary IV" for the card only; stored class names are left as they are. */
-function romanClass(name) {
-    return String(name || '-').replace(/([A-Za-z])?(?<!\d)(\d{1,2})(?!\d|st|nd|rd|th)([A-Za-z](?![A-Za-z]))?/g, (all, before, digits, arm) => {
-        let n = Number(digits), out = '';
-        if (n < 1 || n > 39) return all;
-        [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
-        return (before ? before + ' ' : '') + out + (arm ? ' ' + arm : '');
-    });
-}
-
 function renderModel(model, frozen, isCurrent) {
     const st = model.student || {};
     setText('student-name',   st.name        || '-');
     setText('student-age',    ReportFreeze.ageText(st.age));
     setText('admission-no',   st.admissionNo || '-');
-    setText('student-class',  romanClass(st.className));
+    setText('student-class',  st.className   || '-');
     setText('class-teacher',  st.teacherName || '-');
 
     // "Next Term Resumes": the live date belongs to the current term only.
