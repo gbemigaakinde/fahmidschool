@@ -600,7 +600,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
-    height: 16mm;
+    height: 20mm;
 }
 .sig-img {
     display: block;
@@ -612,6 +612,37 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     margin-bottom: -0.8mm;   /* ink touches the line, like a real signature */
 }
 .sig-img--hidden { display: none; }
+
+/* ── School stamp: pressed over the head teacher's signature ──────────
+   --stamp-tilt  how far the stamp is turned (negative = anticlockwise)
+   --stamp-dx    how far right of the signature block's centre the stamp sits
+   --stamp-lift  how far the stamp's bottom edge is above the signature block's bottom
+   The ink is multiplied into the page, so the signature and the text under
+   the stamp stay readable through it, exactly like real ink. */
+.remark-blk--head { overflow: visible; }
+.remark-blk__sig { position: relative; }
+.stamp-img {
+    --stamp-size: 23mm;
+    --stamp-tilt: -8deg;
+    --stamp-dx: 10mm;
+    --stamp-lift: 0.4mm;
+    position: absolute;
+    left: 50%;
+    bottom: var(--stamp-lift);
+    width: var(--stamp-size);
+    height: var(--stamp-size);
+    object-fit: contain;
+    transform: translateX(calc(-50% + var(--stamp-dx))) rotate(var(--stamp-tilt));
+    transform-origin: 50% 50%;
+    mix-blend-mode: multiply;
+    opacity: 0.93;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 3;
+}
+.stamp-img--hidden { display: none; }
+.sign-strip .stamp-img { --stamp-size: 19.5mm; --stamp-lift: 0.2mm; }
 .sig-blk__line {
     border-top: 1px solid var(--ink-2);
     padding-top: 0.8mm;
@@ -1010,13 +1041,14 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
                     <div class="sig-blk__line">Class Teacher's Signature</div>
                 </div>
             </div>
-            <div class="remark-blk">
+            <div class="remark-blk remark-blk--head">
                 <div class="remark-blk__body">
                     <div class="remark-blk__lbl">Head Teacher's Remark</div>
                     <div class="remark-blk__txt" id="head-remark">–</div>
                 </div>
                 <div class="remark-blk__sig">
                     <img id="headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
+                    <img id="headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
@@ -1184,9 +1216,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
                     <div class="sig-blk__line">Class Teacher's Signature</div>
                 </div>
             </div>
-            <div class="remark-blk">
+            <div class="remark-blk remark-blk--head">
                 <div class="remark-blk__sig">
                     <img id="cum-headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
+                    <img id="cum-headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
@@ -1211,9 +1244,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 <script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129"></script>
-<script src="js/report-freeze.js?v=20261216"></script>
+<script src="js/report-freeze.js?v=20261218"></script>
 <script src="js/subject-names.js?v=20261215"></script>
-<script src="js/print-results.js?v=20261217"></script>
+<script src="js/print-results.js?v=20261218"></script>
 
 <script>
 /* ════════════════════════════════════════════════════════════════════
