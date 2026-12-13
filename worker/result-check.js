@@ -83,7 +83,7 @@ export async function handleResultCheck(request, env, db) {
     if (!known) console.error('Result check error:', err && err.stack ? err.stack : err);
     return page(site, 'Check Result',
       errorHtml(site, known ? err.message : 'Something went wrong. Please try again in a moment.', identifier),
-      { status: known ? err.status : 500 });
+      { status: known ? err.status : 500, styles: ['styles.css?v=20261208', 'css/check-result.css?v=2'], bodyClass: 'cr-page' });
   }
 }
 
@@ -384,9 +384,9 @@ function page(site, title, body, opts) {
 <title>${esc(title)} – Fahmid Nursery &amp; Primary School</title>
 <link rel="icon" type="image/jpeg" href="${esc(site)}/IMG_4628.jpeg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap">
-<link rel="stylesheet" href="${esc(site)}/css/result-slip.css?v=1">
+${((opts && opts.styles) || ['css/result-slip.css?v=1']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
 </head>
-<body>
+<body${opts && opts.bodyClass ? ` class="${opts.bodyClass}"` : ''}>
 ${body}
 <script nonce="${nonce}">
 var b = document.getElementById('print-btn');
@@ -411,20 +411,49 @@ if (b) { b.hidden = false; b.addEventListener('click', function () { window.prin
   });
 }
 
+// Shown when sign-in fails. It is laid out like check-result.html and uses the same stylesheet.
 function errorHtml(site, message, identifier) {
-  const input = 'display:block;width:100%;font:16px sans-serif;padding:12px;margin:4px 0 14px;border:1px solid #9CA3AF;border-radius:8px';
-  return `<div class="notice" style="max-width:440px;text-align:left">
-  <h1 style="font-size:20px;margin-bottom:10px">Check your result</h1>
-  <p role="alert" style="background:#FEF2F2;color:#B91C1C;border-radius:8px;padding:12px;margin-bottom:18px;font-size:14px">${esc(message)}</p>
-  <form method="post" action="/results/check" autocomplete="off">
-    <label>Admission number or email
-      <input name="identifier" value="${esc(identifier)}" required maxlength="100" autocapitalize="none" spellcheck="false" style="${input}"></label>
-    <label>Password
-      <input name="password" type="password" required maxlength="128" style="${input}"></label>
-    <button class="btn btn-primary" style="width:100%;justify-content:center;font-size:16px;padding:13px">Show my result</button>
-  </form>
-  <p style="margin-top:16px"><a href="${esc(site)}/check-result.html">← Back to the school website</a></p>
-</div>`;
+  const s = esc(site);
+  return `<header class="cr-bar">
+  <a href="${s}/" class="cr-brand" aria-label="Fahmid School home">
+    <img src="${s}/IMG_4629.png" alt="" width="40" height="40">
+    <span>Fahmid School</span>
+  </a>
+  <nav class="cr-bar-links" aria-label="Site">
+    <a href="${s}/">Website</a>
+    <a href="${s}/login">Portal Login</a>
+  </nav>
+</header>
+<main class="cr-main">
+  <div class="cr-column">
+    <div class="cr-intro">
+      <h1 id="cr-heading">Your report card</h1>
+      <p>Sign in to view, print or save your approved results.</p>
+    </div>
+    <form class="cr-sheet" method="post" action="/results/check" autocomplete="off" aria-labelledby="cr-heading">
+      <p class="cr-error" role="alert">${esc(message)}</p>
+      <div class="cr-field">
+        <label for="cr-id">Admission number or email</label>
+        <input id="cr-id" name="identifier" value="${esc(identifier)}" required maxlength="100" autocapitalize="none" autocorrect="off" spellcheck="false">
+      </div>
+      <div class="cr-field">
+        <label for="cr-password">Password</label>
+        <input id="cr-password" name="password" type="password" required maxlength="128" autocapitalize="none" autocorrect="off" spellcheck="false">
+      </div>
+      <button type="submit" class="cr-submit"><span>View result</span><svg class="cr-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+    </form>
+    <dl class="cr-notes">
+      <div>
+        <dt>Forgot your password?</dt>
+        <dd><a href="${s}/login">Reset it on Portal Login</a> or <a href="${s}/contact.html">ask the school</a>.</dd>
+      </div>
+    </dl>
+  </div>
+</main>
+<footer class="cr-foot">
+  <p>&copy; ${new Date().getFullYear()} Fahmid Nursery and Primary School</p>
+  <p><a href="tel:+2348061427297">Call the school</a><a href="${s}/contact.html">Contact</a></p>
+</footer>`;
 }
 
 function periodPicker(card, ticket) {
