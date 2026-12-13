@@ -151,7 +151,8 @@
     var s = slugOf(className);
     return {
       teacher: s ? 'images/teacher-signature/' + s + '.png' : null,
-      head: 'images/headteacher-signature/signature.png'
+      head: 'images/headteacher-signature/signature.png',
+      stamp: 'images/school-stamp/stamp.png'
     };
   }
 
@@ -396,9 +397,9 @@
 
     // Archive the signatures in use right now (a re-lock keeps the ones already recorded).
     var urls = signatureUrls(model.student.className);
-    var sig = { teacher: null, head: null };
+    var sig = { teacher: null, head: null, stamp: null };
     var prevSig = (prev && prev.sigHash) || {};
-    var keys = ['teacher', 'head'];
+    var keys = ['teacher', 'head', 'stamp'];
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       if (prevSig[k]) { sig[k] = prevSig[k]; continue; }

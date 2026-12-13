@@ -140,6 +140,175 @@ function enhanceSignature(src) {
     return job;
 }
 
+/* ── School stamp ───────────────────────────────────────────────────
+   The stamp file is a photographed rubber stamp with its background removed,
+   so it can arrive in many shapes: a huge canvas with a small stamp in the
+   middle, faint or grey ink, black ink, white paper left inside the circles,
+   no transparency at all, stray dust or a finger-edge fragment far from the
+   stamp, or a very big photo. So before showing it we:
+     1. measure "ink" per pixel from transparency AND darkness (white paper = no ink),
+     2. keep only the main stamp (drop specks and stray fragments),
+     3. trim the empty margins, 4. shrink it smoothly to a print-sized image,
+     5. recolour it to a solid stamp-blue with a soft, slightly translucent ink.
+   If the browser blocks pixel access the original file is shown instead. */
+const _stampCache = new Map();
+
+function enhanceStamp(src) {
+    if (_stampCache.has(src)) return _stampCache.get(src);
+
+    const job = new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('stamp not found'));
+        img.onload = function () {
+            try {
+                const w0 = img.naturalWidth, h0 = img.naturalHeight;
+                if (!w0 || !h0) { reject(new Error('blank stamp')); return; }
+
+                // work on a copy of at most 1800 px (a phone photo can be 4000+)
+                const pre = Math.min(1, 1800 / Math.max(w0, h0));
+                const w = Math.max(1, Math.round(w0 * pre)), h = Math.max(1, Math.round(h0 * pre));
+                const probe = document.createElement('canvas');
+                probe.width = w; probe.height = h;
+                const pctx = probe.getContext('2d', { willReadFrequently: true });
+                pctx.imageSmoothingQuality = 'high';
+                pctx.drawImage(img, 0, 0, w, h);
+                const d = pctx.getImageData(0, 0, w, h).data;
+
+                // 1 — ink strength 0..1 (transparent or light pixels carry no ink)
+                const ink = new Float32Array(w * h);
+                for (let p = 0, i = 0; p < ink.length; p++, i += 4) {
+                    const a = d[i + 3] / 255;
+                    if (a < 0.03) continue;
+                    const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+                    const dark = Math.min(1, Math.max(0, (0.90 - lum) / 0.55));
+                    const s = Math.min(1, Math.max(0, (a * dark - 0.10) / 0.5));
+                    ink[p] = s;
+                }
+
+                // 2 — find the main stamp on a coarse grid; ignore specks and far-off fragments
+                const G = Math.max(1, Math.ceil(Math.max(w, h) / 220));
+                const gw = Math.ceil(w / G), gh = Math.ceil(h / G);
+                const cell = new Uint8Array(gw * gh);
+                for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+                    if (ink[y * w + x] > 0.25) cell[((y / G) | 0) * gw + ((x / G) | 0)] = 1;
+                }
+                // join neighbouring cells (letters, rings) with a 2-cell dilation
+                const join = new Uint8Array(gw * gh);
+                for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+                    if (!cell[y * gw + x]) continue;
+                    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+                        const yy = y + dy, xx = x + dx;
+                        if (yy >= 0 && yy < gh && xx >= 0 && xx < gw) join[yy * gw + xx] = 1;
+                    }
+                }
+                const label = new Int32Array(gw * gh), sizes = [0], boxes = [null];
+                for (let s0 = 0; s0 < join.length; s0++) {
+                    if (!join[s0] || label[s0]) continue;
+                    const id = sizes.length; let n = 0; const stack = [s0]; label[s0] = id;
+                    const bx = { x0: gw, y0: gh, x1: -1, y1: -1 };
+                    while (stack.length) {
+                        const c = stack.pop(); n++;
+                        const cx = c % gw, cy = (c / gw) | 0;
+                        if (cx < bx.x0) bx.x0 = cx; if (cx > bx.x1) bx.x1 = cx;
+                        if (cy < bx.y0) bx.y0 = cy; if (cy > bx.y1) bx.y1 = cy;
+                        [[1,0],[-1,0],[0,1],[0,-1]].forEach(([ax, ay]) => {
+                            const nx = cx + ax, ny = cy + ay;
+                            if (nx < 0 || ny < 0 || nx >= gw || ny >= gh) return;
+                            const k = ny * gw + nx;
+                            if (join[k] && !label[k]) { label[k] = id; stack.push(k); }
+                        });
+                    }
+                    sizes.push(n); boxes.push(bx);
+                }
+                const biggest = Math.max.apply(null, sizes);
+                if (!(biggest > 0)) { reject(new Error('blank stamp')); return; }
+                // keep the main stamp plus anything sitting inside its outline (a lone "&", a star, a date);
+                // drop pieces that lie outside it (dust, a finger edge, the corner of the paper)
+                const mb = boxes[sizes.indexOf(biggest)], slack = Math.ceil(Math.max(gw, gh) * 0.02);
+                const keep = sizes.map((n, id) => {
+                    if (!id) return false;
+                    const b = boxes[id];
+                    const mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2;
+                    return mx >= mb.x0 - slack && mx <= mb.x1 + slack && my >= mb.y0 - slack && my <= mb.y1 + slack;
+                });
+
+                let minX = w, minY = h, maxX = -1, maxY = -1;
+                for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+                    const p = y * w + x;
+                    if (ink[p] <= 0.05) continue;
+                    const l = label[((y / G) | 0) * gw + ((x / G) | 0)];
+                    if (!l || !keep[l]) { ink[p] = 0; continue; }
+                    if (x < minX) minX = x; if (x > maxX) maxX = x;
+                    if (y < minY) minY = y; if (y > maxY) maxY = y;
+                }
+                if (maxX < 0) { reject(new Error('blank stamp')); return; }
+
+                // 3 — trim, with a little breathing room so edges are never clipped
+                const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.02) + 2;
+                const cx0 = Math.max(0, minX - pad), cy0 = Math.max(0, minY - pad);
+                const cw = Math.min(w, maxX + pad + 1) - cx0, ch = Math.min(h, maxY + pad + 1) - cy0;
+
+                // 5 — solid stamp-blue ink at full resolution (alpha only carries the shape)
+                const full = document.createElement('canvas');
+                full.width = cw; full.height = ch;
+                const fctx = full.getContext('2d');
+                const out = fctx.createImageData(cw, ch), o = out.data;
+                for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+                    const s = ink[(y + cy0) * w + (x + cx0)];
+                    const k = (y * cw + x) * 4;
+                    o[k] = 24; o[k + 1] = 54; o[k + 2] = 160;
+                    o[k + 3] = s <= 0 ? 0 : Math.round(Math.pow(s, 0.8) * 238);
+                }
+                fctx.putImageData(out, 0, 0);
+
+                // 4 — smooth shrink in halving steps (no jagged lines), max 640 px
+                const target = 640;
+                let cur = full;
+                while (Math.max(cur.width, cur.height) > target * 1.5) {
+                    const n = document.createElement('canvas');
+                    n.width = Math.max(1, Math.round(cur.width / 2));
+                    n.height = Math.max(1, Math.round(cur.height / 2));
+                    const nctx = n.getContext('2d');
+                    nctx.imageSmoothingQuality = 'high';
+                    nctx.drawImage(cur, 0, 0, n.width, n.height);
+                    cur = n;
+                }
+                const k = Math.min(target / Math.max(cur.width, cur.height), 2);
+                const fin = document.createElement('canvas');
+                fin.width = Math.max(1, Math.round(cur.width * k));
+                fin.height = Math.max(1, Math.round(cur.height * k));
+                const ictx = fin.getContext('2d');
+                ictx.imageSmoothingQuality = 'high';
+                ictx.drawImage(cur, 0, 0, fin.width, fin.height);
+
+                resolve(fin.toDataURL('image/png'));
+            } catch (e) {
+                reject(e);
+            }
+        };
+        img.src = src;
+    });
+
+    _stampCache.set(src, job);
+    return job;
+}
+
+function loadStampImage(imgId, src) {
+    const el = document.getElementById(imgId);
+    if (!el) return;
+    el.classList.add('stamp-img--hidden');
+    el.removeAttribute('src');
+
+    const show = url => { el.src = url; el.classList.remove('stamp-img--hidden'); };
+    enhanceStamp(src).then(show).catch(err => {
+        if (err && err.message === 'blank stamp') return;       // nothing visible in the file
+        const probe = new Image();                              // browser blocked pixel access: show the file as it is
+        probe.onload  = () => show(src);
+        probe.onerror = () => {};
+        probe.src = src;
+    });
+}
+
 function loadSignatureImage(imgId, src) {
     const el = document.getElementById(imgId);
     if (!el) return;
@@ -165,11 +334,16 @@ const SIG_IDS = {
     teacher: ['teacher-sig-img', 'cum-teacher-sig-img'],
     head:    ['headteacher-sig-img', 'cum-headteacher-sig-img']
 };
+const STAMP_IDS = ['headteacher-stamp-img', 'cum-headteacher-stamp-img'];
 
 function clearSignatures() {
     SIG_IDS.teacher.concat(SIG_IDS.head).forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.src = ''; el.classList.add('sig-img--hidden'); }
+    });
+    STAMP_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.removeAttribute('src'); el.classList.add('stamp-img--hidden'); }
     });
 }
 
@@ -177,25 +351,34 @@ function clearSignatures() {
    locked (report_signatures/{hash}); it never looks at today's signature files.
    Only a LIVE report reads the current files. */
 async function showSignatures(model, frozen, token) {
-    let teacherSrc = null, headSrc = null;
+    let teacherSrc = null, headSrc = null, stampSrc = null;
     if (frozen) {
         const h = model.sigHash || {};
-        [teacherSrc, headSrc] = await Promise.all([
+        [teacherSrc, headSrc, stampSrc] = await Promise.all([
             ReportFreeze.loadSignatureByHash(h.teacher),
-            ReportFreeze.loadSignatureByHash(h.head)
+            ReportFreeze.loadSignatureByHash(h.head),
+            ReportFreeze.loadSignatureByHash(h.stamp)
         ]);
+        // Reports locked before the stamp existed carry no archived stamp: show the school's current one.
+        if (!stampSrc && !h.stamp) {
+            const s = await ReportFreeze.fetchSignatureAsset(ReportFreeze.signatureUrls(null).stamp);
+            stampSrc = s ? s.dataUrl : null;
+        }
     } else {
         const urls = ReportFreeze.signatureUrls(model.student && model.student.className);
-        const [t, h] = await Promise.all([
+        const [t, h, st] = await Promise.all([
             urls.teacher ? ReportFreeze.fetchSignatureAsset(urls.teacher) : null,
-            ReportFreeze.fetchSignatureAsset(urls.head)
+            ReportFreeze.fetchSignatureAsset(urls.head),
+            ReportFreeze.fetchSignatureAsset(urls.stamp)
         ]);
         teacherSrc = t ? t.dataUrl : null;
         headSrc    = h ? h.dataUrl : null;
+        stampSrc   = st ? st.dataUrl : null;
     }
     if (token !== reportToken) return;
     SIG_IDS.teacher.forEach(id => teacherSrc ? loadSignatureImage(id, teacherSrc) : hideSig(id));
     SIG_IDS.head.forEach(id => headSrc ? loadSignatureImage(id, headSrc) : hideSig(id));
+    STAMP_IDS.forEach(id => { if (stampSrc) loadStampImage(id, stampSrc); });
 }
 function hideSig(id) {
     const el = document.getElementById(id);
