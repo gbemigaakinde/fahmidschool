@@ -5,7 +5,7 @@
     <script src="browser-check.js?v=20261130"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.25, user-scalable=yes">
     <meta name="color-scheme" content="light">
-    <title>Termly Report Card – Fahmid Nursery & Primary School</title>
+    <title>Termly Report Card – Fahmid Nursery and Primary School</title>
   <noscript></noscript>
 
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
@@ -336,7 +336,8 @@ body { padding: 14px 8px 40px; }
 }
 .pf-main {
     display: grid;
-    grid-template-columns: 2.2fr 1.7fr 1fr 0.8fr;
+    /* Admission No., Class and Age take the width their text needs; the name gets the rest */
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(19mm, auto);
     min-width: 0;
 }
 .pf-cell {
@@ -364,7 +365,10 @@ body { padding: 14px 8px 40px; }
     line-height: 1.2;
     overflow-wrap: anywhere;
 }
-.pf-main .pf-cell:nth-child(2) .pf-cell__val { white-space: nowrap; }
+.pf-main .pf-cell:nth-child(2) .pf-cell__val,
+.pf-main .pf-cell:nth-child(4) .pf-cell__val { white-space: nowrap; }
+/* Class names break between words only, never inside one */
+.pf-main .pf-cell:nth-child(3) .pf-cell__val { overflow-wrap: normal; max-width: 50mm; }
 
 .pf-att { border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--sky); }
 .pf-att__hd {
@@ -787,7 +791,7 @@ body { padding: 14px 8px 40px; }
 
     <header class="doc-hd">
         <div class="doc-hd__logo">
-            <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
+            <img src="IMG_4629.png" alt="Fahmid Nursery and Primary School Logo">
         </div>
         <div class="doc-hd__id">
             <div class="doc-hd__name">Fahmid Nursery and Primary School</div>
@@ -822,8 +826,8 @@ body { padding: 14px 8px 40px; }
                     <span class="pf-cell__val" id="student-class">Loading…</span>
                 </div>
                 <div class="pf-cell">
-                    <span class="pf-cell__lbl">Gender</span>
-                    <span class="pf-cell__val" id="student-gender">Loading…</span>
+                    <span class="pf-cell__lbl">Age</span>
+                    <span class="pf-cell__val" id="student-age">Loading…</span>
                 </div>
             </div>
             <div class="pf-att">
@@ -1016,10 +1020,10 @@ body { padding: 14px 8px 40px; }
 
     <header class="doc-hd">
         <div class="doc-hd__logo">
-            <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
+            <img src="IMG_4629.png" alt="Fahmid Nursery and Primary School Logo">
         </div>
         <div class="doc-hd__id">
-            <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
+            <div class="doc-hd__name">Fahmid Nursery and Primary School</div>
             <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
             <div class="doc-hd__contact">
                 <span>18 Shittu Street, Adura Bus Stop, Lagos</span>
@@ -1041,7 +1045,7 @@ body { padding: 14px 8px 40px; }
                 <div class="pf-cell"><span class="pf-cell__lbl">Pupil Name</span><span class="pf-cell__val" id="cum-name">–</span></div>
                 <div class="pf-cell"><span class="pf-cell__lbl">Admission No.</span><span class="pf-cell__val" id="cum-adm">–</span></div>
                 <div class="pf-cell"><span class="pf-cell__lbl">Class</span><span class="pf-cell__val" id="cum-class">–</span></div>
-                <div class="pf-cell"><span class="pf-cell__lbl">Gender</span><span class="pf-cell__val" id="cum-gender">–</span></div>
+                <div class="pf-cell"><span class="pf-cell__lbl">Age</span><span class="pf-cell__val" id="cum-age">–</span></div>
             </div>
             <div class="pf-att">
                 <div class="pf-att__hd">Session Attendance</div>
@@ -1173,7 +1177,7 @@ body { padding: 14px 8px 40px; }
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery &amp; Primary School</span>
+        <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery and Primary School</span>
     </div>
 
 </div>
@@ -1185,9 +1189,9 @@ body { padding: 14px 8px 40px; }
 <script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129"></script>
-<script src="js/report-freeze.js?v=20261213"></script>
+<script src="js/report-freeze.js?v=20261216"></script>
 <script src="js/subject-names.js?v=20261215"></script>
-<script src="js/print-results.js?v=20261215"></script>
+<script src="js/print-results.js?v=20261216"></script>
 
 <script>
 /* ════════════════════════════════════════════════════════════════════
