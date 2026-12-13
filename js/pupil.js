@@ -149,7 +149,8 @@ async function loadPupilProfile(user) {
                 welcomeEl.innerHTML = `Hello, <strong>${getFirstNameOnly(data.name)}</strong>!`;
             }
             if (classEl) {
-                classEl.innerHTML = '<span style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: 4px 12px; border-radius: 20px; font-weight: 600;">🎓 Alumni (Graduated!)</span>';
+                classEl.innerHTML = '<span style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: 4px 12px; border-radius: 20px; font-weight: 600;"><i data-lucide="graduation-cap" class="pp-inline-icon" aria-hidden="true"></i> Alumni (Graduated!)</span>';
+                if (typeof lucide !== 'undefined') lucide.createIcons();
             }
             if (sessionEl) {
                 sessionEl.textContent = data.graduationSession || 'Graduated';
@@ -529,7 +530,7 @@ async function loadResults() {
 
     } catch (error) {
         container.innerHTML = `<p style="text-align:center;color:var(--color-danger); padding:var(--space-2xl);">
-            ⚠️ Unable to load results. Try again later.
+            <i data-lucide="triangle-alert" class="pp-inline-icon" aria-hidden="true"></i> Unable to load results. Try again later.
         </p>`;
     }
 }
@@ -723,7 +724,7 @@ async function loadFeeBalance() {
         if (amountDue === 0 && baseFee > 0) {
             specialCaseBadge = `
                 <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
-                    <strong>🎓 FREE EDUCATION APPLIED</strong>
+                    <strong><i data-lucide="graduation-cap" class="pp-inline-icon" aria-hidden="true"></i> FREE EDUCATION APPLIED</strong>
                     <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
                         This pupil is enrolled under free education program
                     </p>
@@ -734,7 +735,7 @@ async function loadFeeBalance() {
             const discountPercent = ((discount / baseFee) * 100).toFixed(0);
             specialCaseBadge = `
                 <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
-                    <strong>💎 SCHOLARSHIP/DISCOUNT APPLIED</strong>
+                    <strong><i data-lucide="badge-percent" class="pp-inline-icon" aria-hidden="true"></i> SCHOLARSHIP/DISCOUNT APPLIED</strong>
                     <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
                         ${discountPercent}% reduction • Saving ₦${discount.toLocaleString()} per term
                     </p>
@@ -841,7 +842,7 @@ async function loadFeeBalance() {
                 <p style="font-weight: 600;">Unable to load fee information</p>
                 <p style="font-size: var(--text-sm);">Error: ${error.message}</p>
                 <button class="btn btn-primary" onclick="loadFeeBalance()" style="margin-top: var(--space-lg);">
-                    🔄 Retry
+                    <i data-lucide="refresh-cw" class="pp-inline-icon" aria-hidden="true"></i> Retry
                 </button>
             </div>
         `;
@@ -976,7 +977,7 @@ async function loadAllPaymentHistory(pupilId) {
                 display: flex; align-items: center; justify-content: space-between;
             `;
             header.innerHTML = `
-                <span>📅 ${session} (${txns.length} payment${txns.length > 1 ? 's' : ''})</span>
+                <span><i data-lucide="calendar" class="pp-inline-icon" aria-hidden="true"></i> ${session} (${txns.length} payment${txns.length > 1 ? 's' : ''})</span>
             `;
             container.appendChild(header);
 
@@ -1293,18 +1294,11 @@ async function loadSessionResults() {
             terms[r.term].push(r);
         });
 
-        ['First Term', 'Second Term', 'Third Term'].forEach(termName => {
-            if (!terms[termName]) return;
+        // Only the latest term that has results starts open.
+        const termsShown = ['First Term', 'Second Term', 'Third Term'].filter(t => terms[t]);
+        const latestTerm = termsShown[termsShown.length - 1];
 
-            const termSection = document.createElement('div');
-            termSection.className = 'results-term-section';
-            termSection.style.marginBottom = 'var(--space-2xl)';
-
-            const heading = document.createElement('h3');
-            heading.textContent = termName;
-            heading.style.marginBottom = 'var(--space-md)';
-            heading.style.color = '#0f172a';
-            termSection.appendChild(heading);
+        termsShown.forEach((termName, index) => {
 
             const table = document.createElement('table');
 table.className = 'results-table';
@@ -1360,19 +1354,59 @@ table.innerHTML += `
                     </tr>`;
             }
 
-            termSection.appendChild(table);
-            container.appendChild(termSection);
+            const average = termTotal / subjectCount;
+            container.appendChild(buildTermPanel({
+                id: `term-panel-${index}`,
+                termName,
+                table,
+                subjectCount,
+                average: average.toFixed(1),
+                grade: getGrade(parseFloat(average.toFixed(1))),
+                open: termName === latestTerm
+            }));
         });
+
+        if (typeof lucide !== 'undefined') lucide.createIcons();
 
     } catch (error) {
         container.innerHTML = `
             <p style="text-align:center; color:var(--color-danger); padding:var(--space-2xl);">
-                ⚠️ Unable to load results. Please try again.
+                <i data-lucide="triangle-alert" class="pp-inline-icon" aria-hidden="true"></i> Unable to load results. Please try again.
             </p>`;
     }
 }
 
 window.loadSessionResults = loadSessionResults;
+
+/* One collapsible term: a header that is always visible, and the score table. */
+function buildTermPanel({ id, termName, table, subjectCount, average, grade, open }) {
+    const panel = document.createElement('section');
+    panel.className = 'term-panel' + (open ? ' is-open' : '');
+    panel.innerHTML = `
+        <h3 class="term-panel__heading">
+            <button type="button" class="term-panel__toggle" aria-expanded="${open}" aria-controls="${id}">
+                <span class="term-panel__title">
+                    <span class="term-panel__name">${termName}</span>
+                    <span class="term-panel__meta">${subjectCount} subject${subjectCount === 1 ? '' : 's'}</span>
+                </span>
+                <span class="term-panel__score">
+                    <span class="term-panel__average">${average}%</span>
+                    <span class="term-panel__grade">Grade ${grade}</span>
+                </span>
+                <i data-lucide="chevron-down" class="term-panel__chevron" aria-hidden="true"></i>
+            </button>
+        </h3>
+        <div class="term-panel__body" id="${id}"><div class="term-panel__inner"></div></div>`;
+
+    panel.querySelector('.term-panel__inner').appendChild(table);
+
+    const toggle = panel.querySelector('.term-panel__toggle');
+    toggle.addEventListener('click', () => {
+        const isOpen = panel.classList.toggle('is-open');
+        toggle.setAttribute('aria-expanded', String(isOpen));
+    });
+    return panel;
+}
 
 function getGrade(score) {
     if (score >= 75) return 'A1';
@@ -1400,7 +1434,7 @@ function scrollToFees() {
   if (feeSection) {
     feeSection.style.display = 'block';
     feeSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    window.showToast?.('📊 Viewing fee balance', 'info', 2000);
+    window.showToast?.('Viewing fee balance', 'info', 2000);
   }
 }
 
