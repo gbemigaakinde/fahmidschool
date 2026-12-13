@@ -1410,3 +1410,41 @@
 /* ── No coloured side stripes on cards or pop-up messages ───── */
 .stat-card::before { display: none; }
 .toast { border: 1px solid rgba(15, 23, 42, 0.1) !important; }
+
+/* ── Inline icons (used where text symbols were before) ─────── */
+.pp-body .pp-inline-icon { width: 1.05em; height: 1.05em; display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
+
+/* ── Collapsible term results ───────────────────────────────── */
+.term-panel {
+  border: 1px solid #e6e8ee;
+  border-radius: 14px;
+  background: var(--pp-white);
+  overflow: hidden;
+  margin-bottom: 10px;
+  transition: border-color var(--pp-base) var(--pp-ease), box-shadow var(--pp-base) var(--pp-ease);
+}
+.term-panel:last-child { margin-bottom: var(--pp-gap-lg); }
+.term-panel.is-open { border-color: #d5dae6; box-shadow: 0 10px 28px -18px rgba(15, 23, 42, .28); }
+.term-panel__heading { margin: 0; }
+.term-panel__toggle {
+  display: flex; align-items: center; gap: 14px;
+  width: 100%; padding: 16px 18px;
+  background: none; border: 0; cursor: pointer; text-align: left;
+  font-family: var(--pp-font-body); color: var(--pp-gray-9);
+}
+.term-panel__toggle:hover { background: #fafbfc; }
+.pp-body .term-panel__toggle:focus-visible { outline-offset: -3px; border-radius: 14px; }
+.term-panel__title, .term-panel__score { display: flex; flex-direction: column; gap: 2px; }
+.term-panel__title { flex: 1; min-width: 0; }
+.term-panel__score { align-items: flex-end; }
+.term-panel__name, .term-panel__average { font-family: var(--pp-font-head); font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.term-panel__average { font-variant-numeric: tabular-nums; }
+.term-panel__meta, .term-panel__grade { font-size: 12px; font-weight: 500; color: var(--pp-gray-5); }
+.pp-body .term-panel__chevron { width: 18px; height: 18px; flex-shrink: 0; color: var(--pp-gray-4); transition: transform var(--pp-base) var(--pp-ease); }
+.pp-body .term-panel.is-open .term-panel__chevron { transform: rotate(180deg); color: var(--pp-gray-8); }
+.term-panel__body { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--pp-base) var(--pp-ease), visibility var(--pp-base); }
+.term-panel.is-open .term-panel__body { grid-template-rows: 1fr; visibility: visible; }
+.term-panel__inner { overflow: hidden; min-height: 0; }
+.term-panel .results-table { margin: 0; border: 0 !important; border-top: 1px solid #eceef3 !important; border-radius: 0 !important; box-shadow: none !important; }
+@media (min-width: 641px) and (max-width: 768px) { .term-panel .results-table { display: table; } }
+@media (prefers-reduced-motion: reduce) { .term-panel__body, .pp-body .term-panel__chevron { transition: none; } }
