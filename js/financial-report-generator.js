@@ -98,7 +98,8 @@ async function gatherFinancialData() {
     const classSummary = {};
     
     // Process each pupil
-    for (const pupilDoc of pupilsSnap.docs) {
+    const activePupilDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
+    for (const pupilDoc of activePupilDocs) {
       const pupilId = pupilDoc.id;
       const pupilData = pupilDoc.data();
       

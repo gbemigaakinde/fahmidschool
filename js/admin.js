@@ -4239,6 +4239,7 @@ async function loadPupilsForPayment() {
     
     snapshot.forEach(doc => {
       const data = doc.data();
+      if (data.status === 'alumni' || data.isActive === false) return;
       const opt = document.createElement('option');
       opt.value = doc.id;
       opt.textContent = data.name;
@@ -5645,7 +5646,7 @@ async function exportFinancialCSV(session, term) {
         // Process pupils in small concurrent batches instead of one at a time.
         // This keeps CSV export fast even as pupil count grows into the hundreds.
         const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs;
+        const allDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
 
         for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
             const batch = allDocs.slice(i, i + CONCURRENCY);
@@ -5787,7 +5788,7 @@ async function exportFinancialPDF(session, term) {
 
         // Process pupils in small concurrent batches instead of one at a time.
         const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs;
+        const allDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
 
         for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
             const batch = allDocs.slice(i, i + CONCURRENCY);
@@ -6559,6 +6560,13 @@ function paginateTable(data, tbodyId, itemsPerPage = 20, renderRowCallback) {
     if (newPage < 1 || newPage > totalPages) return;
     currentPage = newPage;
     renderPage(currentPage);
+
+    // Bring the top of the table into view. Without this, a user who clicked
+    // "Next" at the bottom of a long page stays scrolled below the new rows
+    // and sees an empty area until they scroll.
+    const scrollTarget = tbody.closest('.table-container') || tbody.closest('table') || tbody;
+    scrollTarget.style.scrollMarginTop = '88px';
+    scrollTarget.scrollIntoView({ block: 'start', behavior: 'auto' });
   };
   
   // Initial render
@@ -10525,7 +10533,7 @@ async function confirmStartNewSession() {
         .where('class.name', '==', terminalClassName)
         .get();
       
-      pupilsInTerminalClass = pupilsSnap.size;
+      pupilsInTerminalClass = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; }).length;
     }
   } catch (error) {
     console.error('Error checking terminal class pupils:', error);
@@ -11181,7 +11189,7 @@ async function exportPupilsData() {
             'Parent Name', 'Parent Email', 'Contact', 'Address', 'Email'
         ];
 
-        const rows = snap.docs.map(doc => {
+        const rows = snap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; }).map(doc => {
             const p = doc.data();
             return [
                 p.name || '',

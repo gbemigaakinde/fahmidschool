@@ -10,6 +10,31 @@
    EXCEL EXPORT USING SHEETJS
 ======================================== */
 
+/**
+ * Fetch the pupils who are currently on roll. Alumni (status "alumni") and
+ * deactivated pupils (isActive === false) never belong in pupil data exports.
+ * Returns an object that behaves like a Firestore snapshot (empty, size, docs, forEach).
+ * A 30 second limit stops the button from showing "Generating..." forever
+ * if the connection to the database stalls.
+ */
+async function getActivePupilsSnapshot() {
+  const query = window.db.collection('pupils').orderBy('name').get();
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('The pupil list took too long to load. Please check your connection and try again.')), 30000)
+  );
+  const snap = await Promise.race([query, timeout]);
+  const docs = snap.docs.filter(d => {
+    const p = d.data();
+    return p.status !== 'alumni' && p.isActive !== false;
+  });
+  return {
+    docs,
+    size: docs.length,
+    empty: docs.length === 0,
+    forEach: fn => docs.forEach(fn)
+  };
+}
+
 async function exportPupilsToExcel() {
   const btn = event?.target;
   if (btn) {
@@ -20,9 +45,7 @@ async function exportPupilsToExcel() {
   try {
     window.showToast?.('Preparing Excel export...', 'info', 3000);
     
-    const pupilsSnapshot = await window.db.collection('pupils')
-      .orderBy('name')
-      .get();
+    const pupilsSnapshot = await getActivePupilsSnapshot();
     
     if (pupilsSnapshot.empty) {
       window.showToast?.('No pupils data to export', 'warning');
@@ -316,264 +339,220 @@ function drawBar(doc, x, y, w, h, filled, colour) {
 }
 
 /**
- * Draw the full analysis section on the current page(s).
- * Returns the Y position after all content is drawn.
+ * Draw the enrolment analysis on its own page, so it never collides with the
+ * pupil table or the page footer. Layout (A4 landscape):
+ *   1. title block      2. five summary tiles
+ *   3. three cards: gender split, age groups, record completeness
+ *   4. two tables: enrolment by class, pupils per teacher
+ * Returns the Y position after the last element.
  */
-function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
-  const {
-    total, gender, classCounts, teacherCounts, contact, ageBands, missingDob
-  } = analysis;
+function drawAnalysis(doc, analysis, pageWidth, pageHeight, margin, dateStr) {
+  const { total, gender, classCounts, teacherCounts, contact, ageBands, missingDob } = analysis;
 
-  const colW     = (pageWidth - margin * 2 - 8) / 2; // two-column layout
-  const col1X    = margin;
-  const col2X    = margin + colW + 8;
-  const barW     = colW - 60;                          // width available for bars
-  const barH     = 3.5;
-  const lineH    = 6;
+  const INK = PdfBrand.INK, BRAND = PdfBrand.BRAND, LINE = PdfBrand.LINE;
+  const PAPER = PdfBrand.PAPER, MUTED = PdfBrand.MUTED, TEXT = PdfBrand.TEXT;
+  const FEMALE = [0, 134, 150];
+  const usable = pageWidth - margin * 2;
+  const pct = (n) => (total > 0 ? n / total : 0);
+  const pctText = (n) => `${n} (${(pct(n) * 100).toFixed(1)}%)`;
 
-  // ── Section banner ────────────────────────────────────────────────────────
-  doc.setFillColor(...PdfBrand.BRAND);
-  doc.rect(margin, startY, pageWidth - margin * 2, 10, 'F');
-  doc.setFontSize(11);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(255, 255, 255);
-  doc.text('ENROLMENT ANALYSIS', pageWidth / 2, startY + 7, { align: 'center' });
+  doc.addPage();
+  let y = margin + 4;
 
-  let y = startY + 16;
+  // ── 1. Title block ────────────────────────────────────────────────────────
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(...INK);
+  doc.text('Enrolment analysis', margin, y + 4);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(...MUTED);
+  doc.text(`Based on ${total} pupil${total !== 1 ? 's' : ''} currently on roll (alumni excluded)`, margin, y + 10);
+  doc.text(`Generated ${dateStr}`, pageWidth - margin, y + 4, { align: 'right' });
+  doc.setDrawColor(...INK);
+  doc.setLineWidth(0.6);
+  doc.line(margin, y + 14, pageWidth - margin, y + 14);
+  y += 19;
 
-  // ════════════════════════════════════════════════════════════════════════
-  // ROW 1 — Gender summary (col 1) | Contact completeness (col 2)
-  // ════════════════════════════════════════════════════════════════════════
-
-  // ── Col 1: Gender breakdown ───────────────────────────────────────────────
-  let c1y = y;
-  c1y = drawSectionTitle(doc, 'GENDER BREAKDOWN', col1X, c1y, col1X + colW, PdfBrand.BRAND);
-
-  const genderRows = [
-    { label: 'Male',            count: gender.male,   colour: PdfBrand.BRAND },
-    { label: 'Female',          count: gender.female, colour: [233, 30, 99]  },
-    { label: 'Not specified',   count: gender.other,  colour: [158, 158, 158] }
+  // ── 2. Summary tiles ──────────────────────────────────────────────────────
+  const classNames = Object.keys(classCounts);
+  const teacherNames = Object.keys(teacherCounts);
+  const tiles = [
+    { label: 'Pupils on roll', value: total },
+    { label: 'Boys',           value: gender.male },
+    { label: 'Girls',          value: gender.female },
+    { label: 'Classes',        value: classNames.filter(n => n !== 'Unassigned').length },
+    { label: 'Teachers',       value: teacherNames.filter(n => n !== 'Unassigned').length }
   ];
-
-  genderRows.forEach(row => {
-    const pct     = total > 0 ? row.count / total : 0;
-    const pctText = `${row.count} (${(pct * 100).toFixed(1)}%)`;
-
-    doc.setFontSize(8);
-    doc.setFont(undefined, 'normal');
-    doc.setTextColor(30, 30, 30);
-    doc.text(row.label, col1X + 2, c1y + 3.5);
-
-    drawBar(doc, col1X + 38, c1y + 0.5, barW, barH, pct, row.colour);
-
-    doc.setFontSize(7.5);
-    doc.setTextColor(...row.colour);
-    doc.text(pctText, col1X + 40 + barW, c1y + 3.5, { align: 'left' });
-
-    c1y += lineH;
+  const tileGap = 5;
+  const tileW = (usable - tileGap * (tiles.length - 1)) / tiles.length;
+  const tileH = 17;
+  tiles.forEach((t, i) => {
+    const x = margin + i * (tileW + tileGap);
+    doc.setFillColor(...PAPER);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, tileW, tileH, 2, 2, 'FD');
+    doc.setFillColor(...BRAND);
+    doc.rect(x, y + 3, 1.2, tileH - 6, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.setTextColor(...INK);
+    doc.text(String(t.value), x + 6, y + 10);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...MUTED);
+    doc.text(t.label, x + 6, y + 14.5);
   });
+  y += tileH + 6;
 
-  // Totals line
-  doc.setFontSize(8);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(...PdfBrand.BRAND);
-  doc.text(`Total enrolled: ${total}`, col1X + 2, c1y + 2);
-  c1y += lineH;
+  // ── 3. Three cards ────────────────────────────────────────────────────────
+  const cardGap = 6;
+  const cardW = (usable - cardGap * 2) / 3;
+  const cardH = 60;
 
-  // ── Col 2: Contact completeness ───────────────────────────────────────────
-  let c2y = y;
-  c2y = drawSectionTitle(doc, 'CONTACT RECORD COMPLETENESS', col2X, c2y, col2X + colW, [76, 175, 80]);
-
-  const contactRows = [
-    {
-      label:   'Email on file',
-      count:   total - contact.missingEmail,
-      missing: contact.missingEmail,
-      colour:  [76, 175, 80]
-    },
-    {
-      label:   'Phone on file',
-      count:   total - contact.missingPhone,
-      missing: contact.missingPhone,
-      colour:  [76, 175, 80]
-    }
-  ];
-
-  contactRows.forEach(row => {
-    const pct     = total > 0 ? row.count / total : 0;
-    const pctText = `${row.count}/${total}`;
-
-    doc.setFontSize(8);
-    doc.setFont(undefined, 'normal');
-    doc.setTextColor(30, 30, 30);
-    doc.text(row.label, col2X + 2, c2y + 3.5);
-
-    drawBar(doc, col2X + 38, c2y + 0.5, barW, barH, pct, row.colour);
-
-    doc.setFontSize(7.5);
-    doc.setTextColor(...row.colour);
-    doc.text(pctText, col2X + 40 + barW, c2y + 3.5);
-
-    c2y += lineH;
-  });
-
-  // Data quality alert
-  if (contact.missingBoth > 0 || missingDob > 0) {
-    doc.setFillColor(255, 243, 205);
-    doc.rect(col2X, c2y, colW, 10, 'F');
-    doc.setDrawColor(255, 193, 7);
-    doc.setLineWidth(0.4);
-    doc.rect(col2X, c2y, colW, 10, 'S');
-    doc.setFontSize(7.5);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(133, 100, 4);
-    doc.text(' Data Quality Flags', col2X + 3, c2y + 4);
-    doc.setFont(undefined, 'normal');
-    const flags = [];
-    if (contact.missingBoth > 0) flags.push(`${contact.missingBoth} pupil(s) missing both email & phone`);
-    if (missingDob > 0)          flags.push(`${missingDob} pupil(s) missing date of birth`);
-    doc.text(flags.join('   |   '), col2X + 3, c2y + 8.5);
-    c2y += 14;
+  function card(i, title) {
+    const x = margin + i * (cardW + cardGap);
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(x, y, cardW, cardH, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(...BRAND);
+    doc.text(title, x + 5, y + 7);
+    doc.setDrawColor(...LINE);
+    doc.line(x + 5, y + 10, x + cardW - 5, y + 10);
+    return x + 5;
   }
 
-  y = Math.max(c1y, c2y) + 6;
+  /** One labelled bar: label on its own line, bar below, value at the right. */
+  function barRow(x, rowY, label, value, fraction, colour) {
+    const w = cardW - 10;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TEXT);
+    doc.text(label, x, rowY);
+    doc.setTextColor(...MUTED);
+    doc.text(value, x + w, rowY, { align: 'right' });
+    drawBar(doc, x, rowY + 1.6, w, 2.4, fraction, colour);
+  }
 
-  // ════════════════════════════════════════════════════════════════════════
-  // ROW 2 — Enrolment by class (full width table)
-  // ════════════════════════════════════════════════════════════════════════
+  // Card 1: gender
+  let cx = card(0, 'Gender split');
+  let cy = y + 17;
+  barRow(cx, cy,      'Boys',          pctText(gender.male),   pct(gender.male),   BRAND);
+  barRow(cx, cy + 12, 'Girls',         pctText(gender.female), pct(gender.female), FEMALE);
+  if (gender.other > 0) {
+    barRow(cx, cy + 24, 'Not specified', pctText(gender.other), pct(gender.other), MUTED);
+  }
 
-  y = drawSectionTitle(doc, 'ENROLMENT BY CLASS', col1X, y, pageWidth - margin, [103, 58, 183]);
-
-  // Sort classes by total descending
-  const sortedClasses = Object.entries(classCounts)
-    .sort((a, b) => b[1].total - a[1].total);
-
-  // Mini table header
-  const classColX   = [col1X + 2, col1X + 60, col1X + 85, col1X + 108, col1X + 135];
-  const classHdrY   = y + 1;
-
-  doc.setFillColor(236, 231, 255);
-  doc.rect(col1X, y - 1, pageWidth - margin * 2, 7, 'F');
-
-  doc.setFontSize(7.5);
-  doc.setFont(undefined, 'bold');
-  doc.setTextColor(103, 58, 183);
-  ['Class', 'Total', 'Male', 'Female', '% of School'].forEach((h, i) => {
-    doc.text(h, classColX[i], classHdrY + 4);
+  // Card 2: age groups (hide empty bands, keep Unknown only if used)
+  cx = card(1, 'Age groups');
+  cy = y + 17;
+  const bands = Object.entries(ageBands).filter(([k, v]) => v > 0 || (k !== 'Unknown' && ['3 – 5', '6 – 8', '9 – 11'].includes(k)));
+  const bandStep = Math.min(9, (cardH - 21) / Math.max(1, bands.length));
+  bands.forEach(([label, count], i) => {
+    barRow(cx, cy + i * bandStep, label === 'Unknown' ? 'Date of birth missing' : `${label} years`.replace('Under 3 years', 'Under 3 years'), pctText(count), pct(count), BRAND);
   });
 
-  y += 8;
+  // Card 3: record completeness
+  cx = card(2, 'Record completeness');
+  cy = y + 17;
+  const emailOk = total - contact.missingEmail;
+  const phoneOk = total - contact.missingPhone;
+  const dobOk   = total - missingDob;
+  const okColour = PdfBrand.OK;
+  barRow(cx, cy,      'Parent email on file', `${emailOk} of ${total}`, pct(emailOk), okColour);
+  barRow(cx, cy + 12, 'Contact number on file', `${phoneOk} of ${total}`, pct(phoneOk), okColour);
+  barRow(cx, cy + 24, 'Date of birth on file', `${dobOk} of ${total}`, pct(dobOk), okColour);
+  const flags = [];
+  if (contact.missingBoth > 0) flags.push(`${contact.missingBoth} with no email and no phone`);
+  if (missingDob > 0)          flags.push(`${missingDob} with no date of birth`);
+  doc.setFontSize(8);
+  if (flags.length) {
+    doc.setTextColor(...PdfBrand.WARN);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Needs attention', cx, cy + 33);
+    doc.setFont('helvetica', 'normal');
+    flags.forEach((f, i) => doc.text(f, cx, cy + 37.5 + i * 4));
+  } else {
+    doc.setTextColor(...PdfBrand.OK);
+    doc.setFont('helvetica', 'bold');
+    doc.text('All records are complete', cx, cy + 33);
+  }
+  y += cardH + 6;
 
-  sortedClasses.forEach(([name, counts], idx) => {
-    const pct    = total > 0 ? ((counts.total / total) * 100).toFixed(1) : '0.0';
-    const barFill = total > 0 ? counts.total / total : 0;
-    const rowBg   = idx % 2 === 0 ? [250, 248, 255] : [255, 255, 255];
-
-    doc.setFillColor(...rowBg);
-    doc.rect(col1X, y - 1, pageWidth - margin * 2, 6.5, 'F');
-
-    doc.setFontSize(7.5);
-    doc.setFont(undefined, 'normal');
-    doc.setTextColor(30, 30, 30);
-
-    doc.text(name,                col1X + 2,   y + 3.5);
-    doc.text(String(counts.total),col1X + 60,  y + 3.5);
-    doc.text(String(counts.male), col1X + 85,  y + 3.5);
-    doc.text(String(counts.female),col1X + 108, y + 3.5);
-
-    // Inline mini bar for % of school
-    drawBar(doc, col1X + 135, y + 0.8, 40, 3, barFill, [103, 58, 183]);
-    doc.setFontSize(7);
-    doc.setTextColor(103, 58, 183);
-    doc.text(`${pct}%`, col1X + 178, y + 3.5);
-
-    y += 7;
+  // ── 4. Tables: classes and teachers side by side ─────────────────────────
+  const maxRows = 9;
+  function topRows(map, valueOf) {
+    const rows = Object.entries(map).sort((a, b) => valueOf(b[1]) - valueOf(a[1]) || a[0].localeCompare(b[0]));
+    if (rows.length <= maxRows) return rows;
+    const rest = rows.slice(maxRows - 1);
+    const sum = rest.reduce((s, r) => s + valueOf(r[1]), 0);
+    return rows.slice(0, maxRows - 1).concat([[`Other (${rest.length})`, sum]]);
+  }
+  const classRows = topRows(classCounts, c => (typeof c === 'number' ? c : c.total)).map(([name, c]) => {
+    const t = typeof c === 'number' ? c : c.total;
+    return [name, String(t), typeof c === 'number' ? '' : String(c.male), typeof c === 'number' ? '' : String(c.female), t];
   });
+  const teacherRows = topRows(teacherCounts, n => n).map(([name, n]) => [name, String(n), n]);
 
-  y += 4;
+  const halfW = (usable - cardGap) / 2;
+  const tableStartY = y;
+  const common = {
+    theme: 'plain',
+    styles: { fontSize: 8.5, cellPadding: { top: 1.3, bottom: 1.3, left: 3, right: 3 }, textColor: TEXT, lineColor: LINE, lineWidth: 0 },
+    headStyles: { fillColor: INK, textColor: 255, fontStyle: 'bold', fontSize: 8.5 },
+    alternateRowStyles: { fillColor: PAPER },
+    pageBreak: 'avoid'
+  };
 
-  // ════════════════════════════════════════════════════════════════════════
-  // ROW 3 — Teacher load (col 1) | Age distribution (col 2)
-  // ════════════════════════════════════════════════════════════════════════
+  function barCell(maxVal, colour) {
+    return function (data) {
+      if (data.section !== 'body') return;
+      const row = data.row.raw;
+      const val = row[row.length - 1];
+      if (data.column.index !== data.table.columns.length - 1) return;
+      const c = data.cell;
+      const bw = c.width - 6;
+      drawBar(doc, c.x + 3, c.y + c.height / 2 - 1.2, bw, 2.4, maxVal > 0 ? val / maxVal : 0, colour);
+    };
+  }
 
-  const row3StartY = y;
+  const classMax = Math.max(1, ...classRows.map(r => r[4]));
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...BRAND);
+  doc.text('Enrolment by class', margin, tableStartY);
+  doc.autoTable(Object.assign({}, common, {
+    startY: tableStartY + 3,
+    margin: { left: margin, right: pageWidth - margin - halfW },
+    head: [['Class', 'Total', 'Boys', 'Girls', 'Share']],
+    body: classRows.map(r => [r[0], r[1], r[2], r[3], r[4]]),
+    columnStyles: {
+      0: { cellWidth: 36 }, 1: { halign: 'center', cellWidth: 16 }, 2: { halign: 'center', cellWidth: 16 },
+      3: { halign: 'center', cellWidth: 16 }, 4: { cellWidth: 'auto', textColor: [255, 255, 255, 0] }
+    },
+    willDrawCell: d => { if (d.section === 'body' && d.column.index === 4) d.cell.text = ['']; },
+    didDrawCell: barCell(classMax, BRAND)
+  }));
+  const classEnd = doc.lastAutoTable.finalY;
 
-  // ── Col 1: Teacher pupil load ─────────────────────────────────────────────
-  c1y = row3StartY;
-  c1y = drawSectionTitle(doc, 'PUPILS PER TEACHER', col1X, c1y, col1X + colW, [255, 87, 34]);
+  const teacherMax = Math.max(1, ...teacherRows.map(r => r[2]));
+  const rightX = margin + halfW + cardGap;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...BRAND);
+  doc.text('Pupils per teacher', rightX, tableStartY);
+  doc.autoTable(Object.assign({}, common, {
+    startY: tableStartY + 3,
+    margin: { left: rightX, right: margin },
+    head: [['Teacher', 'Pupils', 'Share']],
+    body: teacherRows.map(r => [r[0], r[1], r[2]]),
+    columnStyles: { 0: { cellWidth: 50 }, 1: { halign: 'center', cellWidth: 18 }, 2: { cellWidth: 'auto' } },
+    willDrawCell: d => { if (d.section === 'body' && d.column.index === 2) d.cell.text = ['']; },
+    didDrawCell: barCell(teacherMax, FEMALE)
+  }));
 
-  const sortedTeachers = Object.entries(teacherCounts)
-    .sort((a, b) => b[1] - a[1]);
-
-  const maxTeacherCount = sortedTeachers.length > 0 ? sortedTeachers[0][1] : 1;
-
-  sortedTeachers.forEach(([name, count]) => {
-    const fill     = maxTeacherCount > 0 ? count / maxTeacherCount : 0;
-    const isUnassigned = name === 'Unassigned';
-    const barColour   = isUnassigned ? [200, 200, 200] : [255, 87, 34];
-
-    doc.setFontSize(7.5);
-    doc.setFont(undefined, isUnassigned ? 'italic' : 'normal');
-    doc.setTextColor(isUnassigned ? 150 : 30, isUnassigned ? 150 : 30, isUnassigned ? 150 : 30);
-
-    // Truncate long teacher names
-    const displayName = name.length > 22 ? name.substring(0, 20) + '…' : name;
-    doc.text(displayName, col1X + 2, c1y + 3.5);
-
-    drawBar(doc, col1X + 48, c1y + 0.5, barW - 10, barH, fill, barColour);
-
-    doc.setFontSize(7.5);
-    doc.setTextColor(...barColour);
-    doc.text(String(count), col1X + 50 + barW - 10, c1y + 3.5);
-
-    c1y += lineH;
-  });
-
-  // ── Col 2: Age distribution ────────────────────────────────────────────────
-  c2y = row3StartY;
-  c2y = drawSectionTitle(doc, 'AGE DISTRIBUTION', col2X, c2y, col2X + colW, [0, 150, 136]);
-
-  const ageBandEntries = Object.entries(ageBands);
-  const maxAgeBand = Math.max(...ageBandEntries.map(e => e[1]), 1);
-
-  ageBandEntries.forEach(([band, count]) => {
-    const fill      = count / maxAgeBand;
-    const pct       = total > 0 ? ((count / total) * 100).toFixed(1) : '0.0';
-    const isUnknown = band === 'Unknown';
-    const barColour = isUnknown ? [200, 200, 200] : [0, 150, 136];
-
-    doc.setFontSize(7.5);
-    doc.setFont(undefined, isUnknown ? 'italic' : 'normal');
-    doc.setTextColor(isUnknown ? 150 : 30, isUnknown ? 150 : 30, isUnknown ? 150 : 30);
-    doc.text(`${band} yrs`, col2X + 2, c2y + 3.5);
-
-    drawBar(doc, col2X + 30, c2y + 0.5, barW, barH, fill, barColour);
-
-    doc.setFontSize(7.5);
-    doc.setTextColor(...barColour);
-    doc.text(`${count} (${pct}%)`, col2X + 32 + barW, c2y + 3.5);
-
-    c2y += lineH;
-  });
-
-  y = Math.max(c1y, c2y) + 4;
-
-  // ── Closing footnote ──────────────────────────────────────────────────────
-  doc.setDrawColor(...PdfBrand.BRAND);
-  doc.setLineWidth(0.4);
-  doc.line(margin, y, pageWidth - margin, y);
-  y += 4;
-  doc.setFontSize(7);
-  doc.setFont(undefined, 'italic');
-  doc.setTextColor(150, 150, 150);
-  doc.text(
-    `Analysis generated from ${total} pupil record(s) as at ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.  ` +
-    'Age bands based on date of birth where available.',
-    margin,
-    y
-  );
-
-  return y + 6;
+  doc.setTextColor(...TEXT);
+  return Math.max(classEnd, doc.lastAutoTable.finalY);
 }
 
 /* ── Main PDF export function ────────────────────────────────────────────── */
@@ -588,9 +567,7 @@ async function exportPupilsToPDF() {
   try {
     window.showToast?.('Preparing PDF export...', 'info', 3000);
     
-    const pupilsSnapshot = await window.db.collection('pupils')
-      .orderBy('name')
-      .get();
+    const pupilsSnapshot = await getActivePupilsSnapshot();
     
     if (pupilsSnapshot.empty) {
       window.showToast?.('No pupils data to export', 'warning');
@@ -719,15 +696,8 @@ async function exportPupilsToPDF() {
     doc.text(`Total Pupils: ${tableData.length}`, margin, currentY);
     currentY += 10;
 
-    // ── Analysis section ─────────────────────────────────────────────────────
-    // Estimate space needed (~120mm). If insufficient on current page, add new page.
-    const analysisHeight = 125;
-    if (currentY + analysisHeight > pageHeight - 18) {
-      doc.addPage();
-      currentY = 15;
-    }
-
-    drawAnalysis(doc, analysis, currentY, pageWidth, pageHeight, margin);
+    // ── Analysis section (always on its own page) ───────────────────────────
+    drawAnalysis(doc, analysis, pageWidth, pageHeight, margin, dateStr);
     
     // ── Page footers — stamped after ALL content is drawn ────────────────────
     const totalPages = doc.internal.getNumberOfPages();
