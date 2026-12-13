@@ -13,7 +13,7 @@ const SHEETS = `<div class="page-fit" id="page-fit">
 
     <header class="doc-hd">
         <div class="doc-hd__logo">
-            <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
+            <img src="IMG_4629.png" alt="Fahmid Nursery and Primary School Logo">
         </div>
         <div class="doc-hd__id">
             <div class="doc-hd__name">Fahmid Nursery and Primary School</div>
@@ -48,8 +48,8 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                     <span class="pf-cell__val" id="student-class">Loading…</span>
                 </div>
                 <div class="pf-cell">
-                    <span class="pf-cell__lbl">Gender</span>
-                    <span class="pf-cell__val" id="student-gender">Loading…</span>
+                    <span class="pf-cell__lbl">Age</span>
+                    <span class="pf-cell__val" id="student-age">Loading…</span>
                 </div>
             </div>
             <div class="pf-att">
@@ -242,10 +242,10 @@ const SHEETS = `<div class="page-fit" id="page-fit">
 
     <header class="doc-hd">
         <div class="doc-hd__logo">
-            <img src="IMG_4629.png" alt="Fahmid Nursery &amp; Primary School Logo">
+            <img src="IMG_4629.png" alt="Fahmid Nursery and Primary School Logo">
         </div>
         <div class="doc-hd__id">
-            <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
+            <div class="doc-hd__name">Fahmid Nursery and Primary School</div>
             <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
             <div class="doc-hd__contact">
                 <span>18 Shittu Street, Adura Bus Stop, Lagos</span>
@@ -267,7 +267,7 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                 <div class="pf-cell"><span class="pf-cell__lbl">Pupil Name</span><span class="pf-cell__val" id="cum-name">–</span></div>
                 <div class="pf-cell"><span class="pf-cell__lbl">Admission No.</span><span class="pf-cell__val" id="cum-adm">–</span></div>
                 <div class="pf-cell"><span class="pf-cell__lbl">Class</span><span class="pf-cell__val" id="cum-class">–</span></div>
-                <div class="pf-cell"><span class="pf-cell__lbl">Gender</span><span class="pf-cell__val" id="cum-gender">–</span></div>
+                <div class="pf-cell"><span class="pf-cell__lbl">Age</span><span class="pf-cell__val" id="cum-age">–</span></div>
             </div>
             <div class="pf-att">
                 <div class="pf-att__hd">Session Attendance</div>
@@ -399,7 +399,7 @@ const SHEETS = `<div class="page-fit" id="page-fit">
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery &amp; Primary School</span>
+        <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery and Primary School</span>
     </div>
 
 </div>
@@ -587,6 +587,10 @@ function buildCumulativeModel(byTerm, attDocs) {
     };
 }
 
+  function ageText(age) {
+    return typeof age === 'number' ? age + (age === 1 ? ' year' : ' years') : '-';
+  }
+
   function formatResumption(v) {
     var date = null;
     if (v && typeof v.toDate === 'function') date = v.toDate();
@@ -615,7 +619,7 @@ function gradeTile(html, id, grade) {
 function renderMain(html, model) {
   const st = model.student || {};
   const values = {
-    'student-name': st.name || '-', 'student-gender': st.gender || '-',
+    'student-name': st.name || '-', 'student-age': ageText(st.age),
     'admission-no': st.admissionNo || '-', 'student-class': st.className || '-',
     'header-term-badge': model.term, 'header-session': 'Session: ' + model.session,
     'resumption-date': model.resumption || '-'
@@ -689,7 +693,7 @@ function renderCumulative(html, model) {
   set('cum-name', st.name || '-');
   set('cum-adm', st.admissionNo || '-');
   set('cum-class', st.className || '-');
-  set('cum-gender', st.gender || '-');
+  set('cum-age', ageText(st.age));
   set('cum-session', 'Session: ' + model.session);
   set('cum-resumption', model.resumption || '-');
   set('cum-basis', m.termsWithData.length === 3 ? 'Based on all 3 terms' : `Based on ${m.termsWithData.length} of 3 terms`);

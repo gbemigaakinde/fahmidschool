@@ -251,6 +251,10 @@ async function buildReport(env, db, site, uid, wanted) {
     if (snap) { model = snap.data; frozen = true; }
   }
   if (!model) model = await liveModel(env, db, uid, pupil, rows, period);
+  // Locked before ages were recorded: work it out for the same term-end date.
+  else if (model.student && typeof model.student.age !== 'number') {
+    model.student.age = ageAt(pupil.dob, period.session, period.term);
+  }
   if (isCurrent) model.resumption = formatResumption(lagos(settings.resumptionDate));
   model.term = period.term;
   model.session = period.session;
@@ -262,6 +266,32 @@ const docId = (uid, session, term) => `${uid}_${session.replace(/\//g, '-')}_${t
 // The server clock is UTC; the school's dates are Lagos time.
 const lagos = v => v instanceof Date ? new Date(v.getTime() + 60 * 60 * 1000) : v;
 const num = v => typeof v === 'number' ? v : null;
+
+// Age at the end of the term on the card. Same rules as js/report-freeze.js.
+const TERM_END = { 'First Term': [0, 12, 15], 'Second Term': [1, 4, 15], 'Third Term': [1, 7, 31] };
+
+function birthDate(v) {
+  let y, m, d, x;
+  if (v instanceof Date) {
+    const t = lagos(v);
+    if (isNaN(t)) return null;
+    y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; d = t.getUTCDate();
+  } else if ((x = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(v || ''))) {
+    y = +x[1]; m = +x[2]; d = +x[3];
+  } else if ((x = /^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\s*$/.exec(v || ''))) {
+    d = +x[1]; m = +x[2]; y = +x[3];             // day first
+  } else return null;
+  const c = new Date(Date.UTC(y, m - 1, d));
+  return c.getUTCFullYear() === y && c.getUTCMonth() === m - 1 && c.getUTCDate() === d ? [y, m, d] : null;
+}
+
+function ageAt(dob, session, term) {
+  const b = birthDate(dob), end = TERM_END[term], s = /^\s*(\d{4})/.exec(session || '');
+  if (!b || !end || !s) return null;
+  const y = +s[1] + end[0], m = end[1], d = end[2];
+  const age = y - b[0] - (m < b[1] || (m === b[1] && d < b[2]) ? 1 : 0);
+  return age >= 1 && age <= 20 ? age : null;
+}
 
 // Same data as ReportFreeze.buildModel() in js/report-freeze.js
 async function liveModel(env, db, uid, pupil, rows, period) {
@@ -279,7 +309,10 @@ async function liveModel(env, db, uid, pupil, rows, period) {
   ]);
 
   const model = {
-    student: { name: pupil.name || '-', gender: pupil.gender || '-', admissionNo: pupil.admissionNo || '-', className },
+    student: {
+      name: pupil.name || '-', gender: pupil.gender || '-', age: ageAt(pupil.dob, period.session, period.term),
+      admissionNo: pupil.admissionNo || '-', className
+    },
     rows: mine.map(r => {
       const d = r.data;
       return Object.assign({
@@ -410,7 +443,7 @@ function page(site, title, body, opts) {
 <title>${esc(title)} – Fahmid Nursery &amp; Primary School</title>
 <link rel="icon" type="image/jpeg" href="${esc(site)}/IMG_4628.jpeg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap">
-${((opts && opts.styles) || ['css/result-slip.css?v=3']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
+${((opts && opts.styles) || ['css/result-slip.css?v=4']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
 </head>
 <body${opts && opts.bodyClass ? ` class="${opts.bodyClass}"` : ''}>
 ${body}
