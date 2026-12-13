@@ -309,7 +309,8 @@ body { padding: 14px 8px 40px; }
 }
 .pf-main {
     display: grid;
-    grid-template-columns: 2.2fr 1.7fr 1fr 0.8fr;
+    /* Admission No., Class and Age take the width their text needs; the name gets the rest */
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(19mm, auto);
     min-width: 0;
 }
 .pf-cell {
@@ -337,7 +338,10 @@ body { padding: 14px 8px 40px; }
     line-height: 1.2;
     overflow-wrap: anywhere;
 }
-.pf-main .pf-cell:nth-child(2) .pf-cell__val { white-space: nowrap; }
+.pf-main .pf-cell:nth-child(2) .pf-cell__val,
+.pf-main .pf-cell:nth-child(4) .pf-cell__val { white-space: nowrap; }
+/* Class names break between words only, never inside one */
+.pf-main .pf-cell:nth-child(3) .pf-cell__val { overflow-wrap: normal; max-width: 50mm; }
 
 .pf-att { border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--sky); }
 .pf-att__hd {
