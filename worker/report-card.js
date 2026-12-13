@@ -152,7 +152,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                 <div class="section section--grow">
                     <div class="section__hd">
                         <span class="section__title">Behavioral &amp; Affective Traits</span>
-                        <span class="section__note">1 Poor · 5 Excellent</span>
                     </div>
                     <div class="tr-grid">
                         <div class="tr-item"><span class="tr-item__lbl">Punctuality</span><span class="trait-value" id="trait-punctuality">–</span></div>
@@ -171,7 +170,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                 <div class="section section--grow">
                     <div class="section__hd">
                         <span class="section__title">Psychomotor Skills</span>
-                        <span class="section__note">1 Poor · 5 Excellent</span>
                     </div>
                     <div class="tr-grid">
                         <div class="tr-item"><span class="tr-item__lbl">Handwriting</span><span class="trait-value" id="skill-handwriting">–</span></div>
@@ -183,6 +181,14 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                     </div>
                 </div>
 
+                <div class="key key--rating">
+                    <span class="key__title">Rating Key</span>
+                    <span class="key__item"><strong>5</strong><span class="lbl">Excellent</span></span>
+                    <span class="key__item"><strong>4</strong><span class="lbl">Very Good</span></span>
+                    <span class="key__item"><strong>3</strong><span class="lbl">Good</span></span>
+                    <span class="key__item"><strong>2</strong><span class="lbl">Fair</span></span>
+                    <span class="key__item"><strong>1</strong><span class="lbl">Poor</span></span>
+                </div>
             </aside>
         </div>
 
@@ -229,7 +235,7 @@ const SHEETS = `<div class="page-fit" id="page-fit">
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Official Academic Document — To verify, visit: <a href="https://www.fahmidschool.com.ng/check-result" style="color:var(--blue-deep);font-weight:700;text-decoration:underline;text-underline-offset:2px;">www.fahmidschool.com.ng/check-result</a></span>
+        <span class="doc-ft__txt">Official Academic Document — To verify this result, visit: <a href="https://www.fahmidschool.com.ng/check-result" style="color:var(--blue-deep);font-weight:700;text-decoration:underline;text-underline-offset:2px;">www.fahmidschool.com.ng/check-result</a></span>
     </div>
 
 </div>

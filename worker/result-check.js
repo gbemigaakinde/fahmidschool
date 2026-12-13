@@ -443,7 +443,7 @@ function page(site, title, body, opts) {
 <title>${esc(title)} – Fahmid Nursery &amp; Primary School</title>
 <link rel="icon" type="image/jpeg" href="${esc(site)}/IMG_4628.jpeg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap">
-${((opts && opts.styles) || ['css/result-slip.css?v=5']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
+${((opts && opts.styles) || ['css/result-slip.css?v=6']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
 </head>
 <body${opts && opts.bodyClass ? ` class="${opts.bodyClass}"` : ''}>
 ${body}
