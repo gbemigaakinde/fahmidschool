@@ -232,6 +232,57 @@
     return out;
   }
 
+  /* ── Age ───────────────────────────────────────────────────────────
+     Age in completed years at the END OF THE TERM on the card, never "today",
+     so a report reprinted years later still shows the same age.
+     Keep these rules identical to worker/result-check.js. */
+  var TERM_END = { 'First Term': [0, 12, 15], 'Second Term': [1, 4, 15], 'Third Term': [1, 7, 31] };
+
+  // Date of birth -> [year, month, day], or null if missing or not a real date.
+  function birthDate(v) {
+    if (v && typeof v.toDate === 'function') v = v.toDate();
+    var y, m, d, x;
+    if (v instanceof Date) {                     // timestamps are read in Lagos time
+      var t = new Date(v.getTime() + 60 * 60 * 1000);
+      if (isNaN(t)) return null;
+      y = t.getUTCFullYear(); m = t.getUTCMonth() + 1; d = t.getUTCDate();
+    } else if ((x = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/.exec(v || ''))) {
+      y = +x[1]; m = +x[2]; d = +x[3];
+    } else if ((x = /^\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})\s*$/.exec(v || ''))) {
+      d = +x[1]; m = +x[2]; y = +x[3];           // day first
+    } else return null;
+    var c = new Date(Date.UTC(y, m - 1, d));
+    return c.getUTCFullYear() === y && c.getUTCMonth() === m - 1 && c.getUTCDate() === d ? [y, m, d] : null;
+  }
+
+  function ageAt(dob, session, term) {
+    var b = birthDate(dob), end = TERM_END[term], s = /^\s*(\d{4})/.exec(session || '');
+    if (!b || !end || !s) return null;
+    var y = +s[1] + end[0], m = end[1], d = end[2];
+    var age = y - b[0] - (m < b[1] || (m === b[1] && d < b[2]) ? 1 : 0);
+    return age >= 1 && age <= 20 ? age : null;   // anything else is a typing mistake
+  }
+
+  function ageText(age) {
+    return typeof age === 'number' ? age + (age === 1 ? ' year' : ' years') : '-';
+  }
+
+  /* A locked report without an age (locked before ages were shown, or the date of
+     birth was missing then) gets one from the pupil record. An admin's visit
+     saves it into the locked record; an age already saved is never changed. */
+  async function fillAge(snap, pupilId, session, term, save) {
+    if (!snap || !snap.student || typeof snap.student.age === 'number') return snap;
+    var p = await readDoc('pupils', pupilId);
+    var age = p ? ageAt(p.dob, session, term) : null;
+    if (age === null) return snap;
+    snap.student.age = age;
+    if (save) {
+      try { await db().collection(SNAP).doc(snapshotId(pupilId, session, term)).update({ 'student.age': age }); }
+      catch (e) { console.warn('Could not save age on locked report:', e && e.message); }
+    }
+    return snap;
+  }
+
   /* Everything the report card shows, as plain data. */
   async function buildModel(pupilId, session, term) {
     var pDoc = await db().collection('pupils').doc(pupilId).get();
@@ -259,7 +310,8 @@
 
     var model = {
       pupilId: pupilId, session: session, term: term,
-      student: { name: p.name || '-', gender: p.gender || '-', admissionNo: p.admissionNo || '-' },
+      student: { name: p.name || '-', gender: p.gender || '-', age: ageAt(p.dob, session, term),
+        admissionNo: p.admissionNo || '-' },
       rows: rows, attendance: null, traits: {}, skills: {},
       remarks: { teacher: '-', head: '-' }, resumption: '-', cumulative: null
     };
@@ -327,10 +379,17 @@
     o = o || {};
     var ref = db().collection(SNAP).doc(snapshotId(pupilId, session, term));
     var ex = await ref.get(), prev = ex.exists ? ex.data() : null;
-    if (prev && !o.force) return { status: 'exists' };
+    if (prev && !o.force) {
+      await fillAge(prev, pupilId, session, term, true);
+      return { status: 'exists' };
+    }
 
     var model = await buildModel(pupilId, session, term);
     if (!model.rows.length) return { status: 'skipped' };
+    // A re-lock never wipes a recorded age just because the date of birth has since been cleared.
+    if (model.student.age === null && prev && prev.student && typeof prev.student.age === 'number') {
+      model.student.age = prev.student.age;
+    }
 
     if (o.resumption !== undefined) model.resumption = formatResumption(o.resumption);
     else if (prev && prev.resumption) model.resumption = prev.resumption;
@@ -506,6 +565,7 @@
 
   window.ReportFreeze = {
     TERMS: TERMS, snapshotId: snapshotId, formatResumption: formatResumption, slugOf: slugOf,
+    ageAt: ageAt, ageText: ageText, fillAge: fillAge,
     buildModel: buildModel, getSnapshot: getSnapshot, freezePupil: freezePupil, freezeTerm: freezeTerm,
     freezeBeforeTransition: freezeBeforeTransition, ensureSessionFrozen: ensureSessionFrozen,
     refreeze: refreeze, setResumption: setResumption,

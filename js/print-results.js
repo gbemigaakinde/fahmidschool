@@ -448,7 +448,10 @@ async function loadReportData() {
         if (!isCurrent) {
             try {
                 const snap = await ReportFreeze.getSnapshot(currentPupilId, session, term);
-                if (snap) { model = snap; frozen = true; note = 'locked'; }
+                if (snap) {
+                    model = await ReportFreeze.fillAge(snap, currentPupilId, session, term, isAdminUser);
+                    frozen = true; note = 'locked';
+                }
             } catch (e) {
                 console.warn('Could not read locked report:', e && e.message);
             }
@@ -489,7 +492,7 @@ async function loadReportData() {
 function renderModel(model, frozen, isCurrent) {
     const st = model.student || {};
     setText('student-name',   st.name        || '-');
-    setText('student-gender', st.gender      || '-');
+    setText('student-age',    ReportFreeze.ageText(st.age));
     setText('admission-no',   st.admissionNo || '-');
     setText('student-class',  st.className   || '-');
     setText('class-teacher',  st.teacherName || '-');
@@ -846,7 +849,7 @@ function renderCumulative(m) {
     copy('cum-name',       'student-name');
     copy('cum-adm',        'admission-no');
     copy('cum-class',      'student-class');
-    copy('cum-gender',     'student-gender');
+    copy('cum-age',        'student-age');
     copy('cum-session',    'header-session');
     copy('cum-resumption', 'resumption-date');
 
