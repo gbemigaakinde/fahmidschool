@@ -49,9 +49,13 @@ window.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
   .catch((error) => {});
 
 try {
-  window.db.enablePersistence({
-    synchronizeTabs: true
-  }).catch((err) => {});
+  // synchronizeTabs is deliberately OFF. With it on, a tab that is not the
+  // "primary" tab hands its reads to the primary tab, and when that tab is in
+  // the background or closed the read can wait forever (spinner never stops
+  // until the page is refreshed). Without it, every tab reads straight from
+  // the server; a second tab simply skips the offline cache.
+  window.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
+  window.db.enablePersistence().catch((err) => {});
 } catch (error) {}
 
 // If a user logged in on this device within SESSION_TIMEFRAME_MS, they are
