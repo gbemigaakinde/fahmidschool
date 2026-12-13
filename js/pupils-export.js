@@ -332,7 +332,7 @@ function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
   const lineH    = 6;
 
   // ── Section banner ────────────────────────────────────────────────────────
-  doc.setFillColor(33, 150, 243);
+  doc.setFillColor(...PdfBrand.BRAND);
   doc.rect(margin, startY, pageWidth - margin * 2, 10, 'F');
   doc.setFontSize(11);
   doc.setFont(undefined, 'bold');
@@ -347,10 +347,10 @@ function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
 
   // ── Col 1: Gender breakdown ───────────────────────────────────────────────
   let c1y = y;
-  c1y = drawSectionTitle(doc, 'GENDER BREAKDOWN', col1X, c1y, col1X + colW, [33, 150, 243]);
+  c1y = drawSectionTitle(doc, 'GENDER BREAKDOWN', col1X, c1y, col1X + colW, PdfBrand.BRAND);
 
   const genderRows = [
-    { label: 'Male',            count: gender.male,   colour: [33, 150, 243] },
+    { label: 'Male',            count: gender.male,   colour: PdfBrand.BRAND },
     { label: 'Female',          count: gender.female, colour: [233, 30, 99]  },
     { label: 'Not specified',   count: gender.other,  colour: [158, 158, 158] }
   ];
@@ -376,7 +376,7 @@ function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
   // Totals line
   doc.setFontSize(8);
   doc.setFont(undefined, 'bold');
-  doc.setTextColor(33, 150, 243);
+  doc.setTextColor(...PdfBrand.BRAND);
   doc.text(`Total enrolled: ${total}`, col1X + 2, c1y + 2);
   c1y += lineH;
 
@@ -559,7 +559,7 @@ function drawAnalysis(doc, analysis, startY, pageWidth, pageHeight, margin) {
   y = Math.max(c1y, c2y) + 4;
 
   // ── Closing footnote ──────────────────────────────────────────────────────
-  doc.setDrawColor(33, 150, 243);
+  doc.setDrawColor(...PdfBrand.BRAND);
   doc.setLineWidth(0.4);
   doc.line(margin, y, pageWidth - margin, y);
   y += 4;
@@ -600,31 +600,27 @@ async function exportPupilsToPDF() {
     // Build analysis before drawing anything
     const analysis = buildAnalysis(pupilsSnapshot);
     
+    await PdfBrand.load();
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF('landscape', 'mm', 'a4');
-    
+    PdfBrand.apply(doc);
+
     const pageWidth  = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
     const margin     = 8;
-    
+
     // ── Report header (page 1) ───────────────────────────────────────────────
-    doc.setFontSize(18);
-    doc.setFont(undefined, 'bold');
-    doc.setTextColor(33, 150, 243);
-    doc.text('FAHMID NURSERY & PRIMARY SCHOOL', pageWidth / 2, 15, { align: 'center' });
-    
-    doc.setFontSize(14);
-    doc.setTextColor(100, 100, 100);
-    doc.text('Pupils Data Report', pageWidth / 2, 23, { align: 'center' });
-    
-    doc.setFontSize(10);
-    doc.setFont(undefined, 'normal');
     const today = new Date();
     const dateStr = today.toLocaleDateString('en-GB', {
       year: 'numeric', month: 'long', day: 'numeric'
     });
-    doc.text(`Generated: ${dateStr}`, pageWidth / 2, 29, { align: 'center' });
-    
+    const headY = PdfBrand.header(doc, {
+      title: 'Pupils data report',
+      subtitle: `${pupilsSnapshot.size} pupil${pupilsSnapshot.size !== 1 ? 's' : ''} on roll`,
+      meta: `Generated ${dateStr}`,
+      margin: 10
+    });
+
     // ── Build table rows ─────────────────────────────────────────────────────
     const tableData = [];
     let serialNumber = 1;
@@ -674,10 +670,10 @@ async function exportPupilsToPDF() {
         'Class', 'Teacher', 'Parent Name', 'Parent Email', 'Contact', 'Address'
       ]],
       body: tableData,
-      startY: 35,
+      startY: headY,
       theme: 'grid',
       headStyles: {
-        fillColor:     [33, 150, 243],
+        fillColor:     PdfBrand.INK,
         textColor:     [255, 255, 255],
         fontStyle:     'bold',
         fontSize:      8,
@@ -685,7 +681,7 @@ async function exportPupilsToPDF() {
         minCellHeight: 14
       },
       bodyStyles:          { fontSize: 7, cellPadding: 2 },
-      alternateRowStyles:  { fillColor: [245, 247, 250] },
+      alternateRowStyles:  { fillColor: PdfBrand.PAPER },
       columnStyles: {
         0:  { halign: 'center', cellWidth: 10 },
         1:  { cellWidth: 32 },
@@ -719,7 +715,7 @@ async function exportPupilsToPDF() {
     let currentY = (doc.lastAutoTable.finalY || 35) + 8;
     doc.setFontSize(10);
     doc.setFont(undefined, 'bold');
-    doc.setTextColor(33, 150, 243);
+    doc.setTextColor(...PdfBrand.BRAND);
     doc.text(`Total Pupils: ${tableData.length}`, margin, currentY);
     currentY += 10;
 

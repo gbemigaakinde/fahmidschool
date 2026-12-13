@@ -240,8 +240,7 @@ function _lnAdminRenderTable(notes) {
   if (notes.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="9"
-          style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
+        <td colspan="9" class="empty-state-desc">
           No lesson notes match the current filters.
         </td>
       </tr>
@@ -277,7 +276,7 @@ function _lnAdminBuildRow(note) {
     <td data-label="Subject">${_esc(note.subject      || '-')}</td>
     <td data-label="Topic">${_esc(note.topic        || '-')}</td>
     <td data-label="Term">${_esc(note.term         || '-')}</td>
-    <td data-label="Week" style="text-align:center;">${note.weekNumber || '-'}</td>
+    <td data-label="Week" class="cell-center">${note.weekNumber || '-'}</td>
     <td data-label="Status">${statusBadge}</td>
     <td data-label="Updated">${updatedAt}</td>
     <td data-label="Actions">
@@ -292,11 +291,11 @@ function _lnAdminBuildRow(note) {
       ${isPending ? `
         <button class="btn-small btn-success"
           onclick="lnAdminApproveNote('${note.id}')">
-          ✓ Approve
+          Approve
         </button>
         <button class="btn-small btn-danger"
           onclick="lnAdminRejectNote('${note.id}')">
-          ✗ Reject
+          Reject
         </button>
       ` : ''}
     </td>
@@ -310,21 +309,84 @@ function _lnAdminBuildRow(note) {
 
 function _lnStatusBadge(status) {
   const map = {
-    draft:    { bg: '#94a3b8', label: 'Draft' },
-    pending:  { bg: '#f59e0b', label: 'Pending' },
-    approved: { bg: '#10b981', label: 'Approved' },
-    rejected: { bg: '#ef4444', label: 'Rejected' },
+    draft:    { cls: '',                label: 'Draft' },
+    pending:  { cls: 'status-pending',  label: 'Pending' },
+    approved: { cls: 'status-approved', label: 'Approved' },
+    rejected: { cls: 'status-rejected', label: 'Rejected' },
   };
-  const cfg = map[status] || { bg: '#64748b', label: status || 'Unknown' };
-  return `<span style="
-    background:${cfg.bg};
-    color:white;
-    padding:3px 10px;
-    border-radius:20px;
-    font-size:12px;
-    font-weight:600;
-    white-space:nowrap;
-  ">${cfg.label}</span>`;
+  const cfg = map[status] || { cls: '', label: status || 'Unknown' };
+  return `<span class="status-badge ${cfg.cls}">${cfg.label}</span>`;
+}
+
+/* ============================================================
+   MODAL HELPERS (shared look with the rest of the admin portal)
+   ============================================================ */
+
+function _lnOpenModal(innerHTML, opts = {}) {
+  const returnFocus = document.activeElement;
+  const modal = document.createElement('div');
+  modal.className = 'modal ln-modal';
+  modal.style.display = 'block';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.innerHTML = `
+    <div class="modal-content${opts.small ? ' modal-content--sm' : ''}">
+      <button type="button" class="modal-close" aria-label="Close">&times;</button>
+      ${innerHTML}
+    </div>`;
+
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    modal.remove();
+    if (typeof opts.onClose === 'function') opts.onClose();
+    if (returnFocus && typeof returnFocus.focus === 'function') { try { returnFocus.focus(); } catch (e) {} }
+  };
+  modal.querySelector('.modal-close').addEventListener('click', close);
+  modal.addEventListener('mousedown', e => { if (e.target === modal) close(); });
+  document.body.appendChild(modal);
+
+  const box = modal.querySelector('.modal-content');
+  box.setAttribute('tabindex', '-1');
+  const first = modal.querySelector('textarea, input, select') || box;
+  first.focus({ preventScroll: true });
+  return { modal, close };
+}
+
+/** In-app replacement for window.prompt(): resolves to the text, or null if dismissed. */
+function _lnAsk({ title, label, placeholder, required, confirmText, danger }) {
+  return new Promise(resolve => {
+    let answered = false;
+    const { modal, close } = _lnOpenModal(`
+      <h2>${title}</h2>
+      <form class="ln-ask" novalidate>
+        <div class="form-group">
+          <label for="ln-ask-input">${label}${required ? ' <span class="required">*</span>' : ''}</label>
+          <textarea id="ln-ask-input" rows="4" placeholder="${placeholder || ''}"></textarea>
+          <small class="form-warning" id="ln-ask-error" hidden>A reason is required.</small>
+        </div>
+        <div class="modal-actions">
+          <button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-success'}">${confirmText}</button>
+          <button type="button" class="btn btn-secondary" data-cancel>Cancel</button>
+        </div>
+      </form>`, { small: true, onClose: () => { if (!answered) resolve(null); } });
+
+    const input = modal.querySelector('#ln-ask-input');
+    modal.querySelector('[data-cancel]').addEventListener('click', close);
+    modal.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const value = input.value;
+      if (required && !value.trim()) {
+        modal.querySelector('#ln-ask-error').hidden = false;
+        input.focus();
+        return;
+      }
+      answered = true;
+      resolve(value);
+      close();
+    });
+  });
 }
 
 /* ============================================================
@@ -354,101 +416,56 @@ window.lnAdminViewNote = async function (docId) {
     const fieldRows = fields
       .filter(([, val]) => val && val.trim())
       .map(([label, val]) => `
-        <tr>
-          <td style="
-            width:170px; padding:8px 12px;
-            background:#f8fafc; font-weight:600;
-            vertical-align:top; border:1px solid #e2e8f0;
-            white-space:nowrap;">
-            ${label}
-          </td>
-          <td style="padding:8px 12px; border:1px solid #e2e8f0; white-space:pre-wrap;">
-            ${_esc(val)}
-          </td>
-        </tr>
+        <div class="ln-field">
+          <dt>${label}</dt>
+          <dd>${_esc(val)}</dd>
+        </div>
       `).join('');
 
     const rejectionBanner = d.status === 'rejected' && d.adminFeedback ? `
-      <div style="
-        background:#fef2f2; border-left:4px solid #ef4444;
-        padding:var(--space-md); border-radius:var(--radius-sm);
-        margin-bottom:var(--space-lg);">
-        <strong style="color:#991b1b;">Rejection Reason:</strong>
-        <p style="margin:4px 0 0; color:#7f1d1d;">${_esc(d.adminFeedback)}</p>
+      <div class="alert alert-danger">
+        <strong>Rejection reason</strong>
+        <p>${_esc(d.adminFeedback)}</p>
       </div>
     ` : '';
 
-    const modal = document.createElement('div');
-    modal.style.cssText = `
-      position:fixed; top:0; left:0; right:0; bottom:0;
-      background:rgba(0,0,0,0.55);
-      display:flex; align-items:center; justify-content:center;
-      z-index:10000; padding:var(--space-lg);
-      overflow-y:auto;
-    `;
+    const closeSelf = 'this.closest(\'.modal\').remove()';
 
-    modal.innerHTML = `
-      <div style="
-        background:white; border-radius:var(--radius-lg);
-        max-width:780px; width:100%; max-height:85vh;
-        overflow-y:auto; padding:var(--space-2xl);">
-
-        <div style="
-          display:flex; justify-content:space-between;
-          align-items:flex-start; margin-bottom:var(--space-lg);">
-          <div>
-            <h3 style="margin:0 0 4px;">Lesson Note</h3>
-            <p style="margin:0; font-size:var(--text-sm); color:var(--color-gray-600);">
-              ${_esc(d.teacherName || 'Unknown')} &nbsp;·&nbsp;
-              ${_esc(d.className  || '-')} &nbsp;·&nbsp;
-              ${_esc(d.term       || '-')} Week ${d.weekNumber || '-'} &nbsp;·&nbsp;
-              ${_esc(d.session    || '-')}
-            </p>
-          </div>
-          ${_lnStatusBadge(d.status)}
+    const { modal } = _lnOpenModal(`
+      <div class="ln-head">
+        <div>
+          <h2>Lesson note</h2>
+          <p class="ln-sub">
+            ${_esc(d.teacherName || 'Unknown')} &middot;
+            ${_esc(d.className  || '-')} &middot;
+            ${_esc(d.term       || '-')}, Week ${d.weekNumber || '-'} &middot;
+            ${_esc(d.session    || '-')}
+          </p>
         </div>
-
-        ${rejectionBanner}
-
-        <table style="width:100%; border-collapse:collapse; margin-bottom:var(--space-xl);">
-          ${fieldRows || '<tr><td colspan="2" style="padding:8px; color:#94a3b8;">No content recorded.</td></tr>'}
-        </table>
-
-        <div style="
-          font-size:var(--text-sm); color:var(--color-gray-600);
-          margin-bottom:var(--space-xl);">
-          Version ${d.version || 1} &nbsp;·&nbsp;
-          Last updated: ${d.updatedAt ? d.updatedAt.toDate().toLocaleString('en-GB') : '-'}
-        </div>
-
-        <div style="display:flex; gap:var(--space-md); flex-wrap:wrap;">
-          <button class="btn btn-secondary"
-            onclick="lnAdminPrintNote('${docId}')">Print</button>
-          ${d.status === 'pending' ? `
-            <button class="btn btn-success"
-              onclick="lnAdminApproveNote('${docId}'); this.closest('[style*=position]').remove()">
-              ✓ Approve
-            </button>
-            <button class="btn btn-danger"
-              onclick="lnAdminRejectNote('${docId}'); this.closest('[style*=position]').remove()">
-              ✗ Reject
-            </button>
-          ` : ''}
-          <button class="btn btn-secondary"
-            onclick="this.closest('[style*=position]').remove()">
-            Close
-          </button>
-        </div>
+        ${_lnStatusBadge(d.status)}
       </div>
-    `;
 
-    document.body.appendChild(modal);
+      ${rejectionBanner}
 
-    /* Close on Escape */
-    const esc = e => {
-      if (e.key === 'Escape') { modal.remove(); document.removeEventListener('keydown', esc); }
-    };
-    document.addEventListener('keydown', esc);
+      ${fieldRows ? `<dl class="ln-fields">${fieldRows}</dl>` : '<p class="form-note">No content recorded.</p>'}
+
+      <p class="ln-version">
+        Version ${d.version || 1} &middot;
+        Last updated ${d.updatedAt ? d.updatedAt.toDate().toLocaleString('en-GB') : '-'}
+      </p>
+
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="lnAdminPrintNote('${docId}')">Print</button>
+        ${d.status === 'pending' ? `
+          <button class="btn btn-success"
+            onclick="${closeSelf}; lnAdminApproveNote('${docId}')">Approve</button>
+          <button class="btn btn-danger"
+            onclick="${closeSelf}; lnAdminRejectNote('${docId}')">Reject</button>
+        ` : ''}
+        <button class="btn btn-secondary" onclick="this.closest('.modal').querySelector('.modal-close').click()">Close</button>
+      </div>
+    `);
+    modal.setAttribute('aria-label', 'Lesson note details');
 
   } catch (error) {
     console.error('❌ lnAdminViewNote error:', error);
@@ -461,11 +478,14 @@ window.lnAdminViewNote = async function (docId) {
    ============================================================ */
 
 window.lnAdminApproveNote = async function (docId) {
-  const optionalFeedback = prompt(
-    'Optional message to teacher (leave blank to approve silently):'
-  );
+  const optionalFeedback = await _lnAsk({
+    title: 'Approve lesson note',
+    label: 'Message to teacher (optional)',
+    placeholder: 'Leave blank to approve without a message',
+    confirmText: 'Approve note'
+  });
 
-  /* Cancelled prompt returns null — treat as user backing out if null */
+  /* Dismissed dialog returns null: the admin backed out */
   if (optionalFeedback === null) return;
 
   try {
@@ -507,7 +527,14 @@ window.lnAdminApproveNote = async function (docId) {
    ============================================================ */
 
 window.lnAdminRejectNote = async function (docId) {
-  const reason = prompt('Reason for rejection (required — teacher will see this):');
+  const reason = await _lnAsk({
+    title: 'Reject lesson note',
+    label: 'Reason for rejection (the teacher will see this)',
+    placeholder: 'Explain what needs to change',
+    required: true,
+    danger: true,
+    confirmText: 'Reject note'
+  });
 
   if (!reason || !reason.trim()) {
     window.showToast?.('Rejection cancelled — a reason is required', 'info');
@@ -572,89 +599,90 @@ window.lnAdminPrintNote = async function (docId) {
       ['Assignment',          d.assignment],
     ];
 
-    const fieldRows = fields
+    const fieldBlocks = fields
       .filter(([, v]) => v && v.trim())
       .map(([label, val]) => `
-        <tr>
-          <td class="label">${label}</td>
-          <td class="value">${_esc(val).replace(/\n/g, '<br>')}</td>
-        </tr>
+        <section class="field">
+          <h3>${label}</h3>
+          <p>${_esc(val).replace(/\n/g, '<br>')}</p>
+        </section>
       `).join('');
 
-    const statusLabel = (d.status || 'unknown').toUpperCase();
+    const statusLabel = (d.status || 'unknown');
+    const statusText = statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1);
+    const origin = window.location.origin;
 
     const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Lesson Note — ${_esc(d.teacherName || '')} — Week ${d.weekNumber}</title>
+  <title>Lesson note - ${_esc(d.teacherName || '')} - Week ${d.weekNumber || ''}</title>
   <style>
+
+    @page { size: A4; margin: 16mm 15mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: Arial, sans-serif; font-size: 11pt; color: #111; padding: 20mm 18mm; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { font-family: Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #171a3b; }
 
-    .school-header { text-align: center; border-bottom: 2px solid #003366; padding-bottom: 10px; margin-bottom: 18px; }
-    .school-header h1 { font-size: 15pt; font-weight: bold; color: #003366; letter-spacing: 0.5px; }
-    .school-header h2 { font-size: 12pt; font-weight: normal; color: #444; margin-top: 4px; }
+    .masthead { display: flex; align-items: center; gap: 12pt; padding-bottom: 10pt; border-bottom: 2pt solid #15173a; }
+    .masthead img { width: 17mm; height: 17mm; object-fit: contain; }
+    .masthead h1 { font-family: Arial, sans-serif; font-size: 17pt; font-weight: 650; letter-spacing: -.01em; line-height: 1.15; }
+    .masthead p { font-size: 10pt; color: #474b6b; margin-top: 1pt; }
+    .doc-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12pt; margin: 11pt 0 8pt; }
+    .doc-title h2 { font-family: Arial, sans-serif; font-size: 15pt; font-weight: 650; letter-spacing: -.01em; }
+    .chip { display: inline-block; padding: 1pt 9pt; border: 1pt solid currentColor; border-radius: 99pt; font-size: 9.5pt; font-weight: 700; }
+    .chip.approved { color: #12795a; background: #e4f4ec; }
+    .chip.pending  { color: #8f5600; background: #fcf1d9; }
+    .chip.rejected { color: #c0262f; background: #fcebed; }
+    .chip.draft, .chip.unknown { color: #474b6b; background: #eef0f6; }
 
-    .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin-bottom: 18px; font-size: 10pt; }
-    .meta-grid .meta-item { display: flex; gap: 6px; }
-    .meta-item .meta-key { font-weight: bold; min-width: 80px; color: #333; }
+    .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5pt 16pt; margin-bottom: 11pt; padding: 9pt 11pt; background: #f3f4f9; border: .75pt solid #cdd0e0; border-radius: 5pt; }
+    .meta div span { display: block; font-size: 8.5pt; color: #666a88; }
+    .meta div strong { font-size: 10.5pt; font-weight: 650; overflow-wrap: anywhere; }
 
-    .status-badge {
-      display: inline-block;
-      padding: 2px 10px;
-      border-radius: 20px;
-      font-size: 9pt;
-      font-weight: bold;
-      color: white;
-      background: ${d.status === 'approved' ? '#10b981' : d.status === 'rejected' ? '#ef4444' : d.status === 'pending' ? '#f59e0b' : '#94a3b8'};
-    }
+    .alert { margin-bottom: 12pt; padding: 8pt 11pt; background: #fcebed; border: .75pt solid #f3c4c8; border-radius: 5pt; font-size: 10pt; color: #7a1a21; }
+    .alert strong { color: #c0262f; }
 
-    table.content-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-    table.content-table td { border: 1px solid #ccc; padding: 7px 10px; vertical-align: top; }
-    td.label { width: 160px; font-weight: bold; background: #f1f5f9; white-space: nowrap; }
-    td.value { white-space: pre-wrap; line-height: 1.5; }
+    .field { padding: 5.5pt 0; border-bottom: .75pt solid #e3e5ee; break-inside: avoid; }
+    .field:last-of-type { border-bottom: 0; }
+    .field h3 { font-size: 8.5pt; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: #3a3da0; margin-bottom: 2pt; }
+    .field p { font-size: 10.5pt; overflow-wrap: anywhere; }
 
-    .rejection-box { background: #fef2f2; border-left: 4px solid #ef4444; padding: 8px 12px; margin-bottom: 14px; font-size: 10pt; }
-    .rejection-box strong { color: #991b1b; }
-
-    .print-footer { margin-top: 24px; padding-top: 8px; border-top: 1px solid #ccc; font-size: 9pt; color: #666; display: flex; justify-content: space-between; }
-
-    @media print {
-      body { padding: 10mm; }
-      button { display: none; }
-    }
+    .foot { display: flex; justify-content: space-between; margin-top: 16pt; padding-top: 7pt; border-top: .75pt solid #cdd0e0; font-size: 8.5pt; color: #666a88; }
   </style>
 </head>
 <body>
 
-  <div class="school-header">
-    <h1>Fahmid Nursery &amp; Primary School</h1>
-    <h2>Weekly Lesson Note</h2>
+  <header class="masthead">
+    <img src="${origin}/icons/crest-144.png" alt="">
+    <div>
+      <h1>Fahmid Nursery &amp; Primary School</h1>
+      <p>Academic Excellence; Our Duty, Our Right</p>
+    </div>
+  </header>
+
+  <div class="doc-title">
+    <h2>Weekly lesson note</h2>
+    <span class="chip ${_esc(statusLabel)}">${_esc(statusText)}</span>
   </div>
 
-  <div class="meta-grid">
-    <div class="meta-item"><span class="meta-key">Teacher:</span><span>${_esc(d.teacherName || '-')}</span></div>
-    <div class="meta-item"><span class="meta-key">Class:</span><span>${_esc(d.className || '-')}</span></div>
-    <div class="meta-item"><span class="meta-key">Term:</span><span>${_esc(d.term || '-')}</span></div>
-    <div class="meta-item"><span class="meta-key">Session:</span><span>${_esc(d.session || '-')}</span></div>
-    <div class="meta-item"><span class="meta-key">Week:</span><span>${d.weekNumber || '-'}</span></div>
-    <div class="meta-item"><span class="meta-key">Version:</span><span>${d.version || 1}</span></div>
-    <div class="meta-item"><span class="meta-key">Status:</span><span class="status-badge">${statusLabel}</span></div>
+  <div class="meta">
+    <div><span>Teacher</span><strong>${_esc(d.teacherName || '-')}</strong></div>
+    <div><span>Class</span><strong>${_esc(d.className || '-')}</strong></div>
+    <div><span>Session</span><strong>${_esc(d.session || '-')}</strong></div>
+    <div><span>Term</span><strong>${_esc(d.term || '-')}</strong></div>
+    <div><span>Week</span><strong>${d.weekNumber || '-'}</strong></div>
+    <div><span>Version</span><strong>${d.version || 1}</strong></div>
   </div>
 
   ${d.status === 'rejected' && d.adminFeedback ? `
-    <div class="rejection-box">
-      <strong>Rejection Reason:</strong> ${_esc(d.adminFeedback)}
-    </div>
+    <div class="alert"><strong>Rejection reason:</strong> ${_esc(d.adminFeedback)}</div>
   ` : ''}
 
-  <table class="content-table">
-    ${fieldRows}
-  </table>
+  ${fieldBlocks || '<p>No content recorded.</p>'}
 
-  <div class="print-footer">
-    <span>Printed: ${new Date().toLocaleString('en-GB')}</span>
+  <div class="foot">
+    <span>Printed ${new Date().toLocaleString('en-GB')}</span>
     <span>Fahmid Nursery &amp; Primary School</span>
   </div>
 
@@ -667,10 +695,13 @@ window.lnAdminPrintNote = async function (docId) {
     win.document.write(html);
     win.document.close();
 
-    setTimeout(() => {
+    /* Wait for the crest image before printing */
+    const doPrint = () => {
       try { win.focus(); win.print(); }
       catch (e) { console.warn('Auto-print skipped:', e); }
-    }, 500);
+    };
+    const ready = (win.document.fonts && win.document.fonts.ready) ? win.document.fonts.ready : Promise.resolve();
+    Promise.race([ready, new Promise(r => setTimeout(r, 2500))]).then(() => setTimeout(doPrint, 250));
 
   } catch (error) {
     console.error('❌ lnAdminPrintNote error:', error);

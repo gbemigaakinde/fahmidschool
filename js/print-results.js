@@ -293,53 +293,34 @@ async function initPrintResultsWrapper() {
 
             if (isAdmin && !currentPupilId) {
                 document.body.innerHTML = `
-                    <div style="display:flex;flex-direction:column;align-items:center;
-                                justify-content:center;min-height:80vh;font-family:sans-serif;
-                                color:#374151;text-align:center;padding:2rem;">
-                      <div style="font-size:3rem;margin-bottom:1rem;">🔍</div>
-                      <h2 style="margin:0 0 .5rem;">No Pupil Selected</h2>
-                      <p style="color:#6b7280;margin-bottom:1.5rem;">
-                        Use the <strong>View Results</strong> section in the admin portal
-                        and click <em>Open Full Report / Print</em>.
-                      </p>
-                      <a href="admin.html"
-                         style="background:#00B2FF;color:white;padding:.6rem 1.4rem;
-                                border-radius:6px;text-decoration:none;font-weight:600;">
-                        ← Back to Admin Portal
-                      </a>
-                    </div>`;
+                     <div class="empty-report">
+                       <h2>No pupil selected</h2>
+                       <p>
+                         Use the <strong>View Results</strong> section in the admin portal
+                         and click <em>Open Full Report / Print</em>.
+                       </p>
+                       <a href="admin.html" class="abar-btn abar-btn--solid">Back to admin portal</a>
+                     </div>`;
                 return;
             }
 
             if (isAdmin) {
                 const bar = document.createElement('div');
                 bar.id = 'admin-view-bar';
-                bar.style.cssText =
-                    'position:fixed;top:0;left:0;right:0;z-index:9999;' +
-                    'background:#1e40af;color:white;padding:10px 20px;' +
-                    'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;' +
-                    'font-family:sans-serif;font-size:14px;font-weight:600;' +
-                    'box-shadow:0 2px 8px rgba(0,0,0,.25);';
-                const btn = 'background:rgba(255,255,255,.2);border:none;color:white;' +
-                    'padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:600;font-size:13px;';
+                bar.className = 'admin-view-bar';
                 bar.innerHTML = `
-                    <span>🔐 Admin View</span>
-                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-                        <span id="admin-lock-tools" style="display:none;gap:10px;">
-                            <button id="btn-edit-resume" style="${btn}" title="Correct the 'Next Term Resumes' date on this locked report">✎ Next-term date</button>
-                            <button id="btn-relock" style="${btn}" title="Rebuild this locked report from today's data">♻ Re-lock</button>
+                    <span class="abar-title">Admin view</span>
+                    <div class="abar-actions">
+                        <span id="admin-lock-tools" class="abar-lock-tools">
+                            <button type="button" id="btn-edit-resume" class="abar-btn" title="Correct the 'Next Term Resumes' date on this locked report">Edit next-term date</button>
+                            <button type="button" id="btn-relock" class="abar-btn" title="Rebuild this locked report from today's data">Re-lock report</button>
                         </span>
-                        <button onclick="window.print()" style="${btn}">🖨️ Print</button>
-                        <a href="admin.html"
-                            style="background:rgba(255,255,255,.2);color:white;
-                                   padding:6px 14px;border-radius:4px;text-decoration:none;
-                                   font-weight:600;font-size:13px;">← Back to Admin</a>
+                        <a href="admin.html" class="abar-btn abar-btn--link">Back to admin</a>
                     </div>`;
                 document.body.insertBefore(bar, document.body.firstChild);
-                document.body.style.paddingTop = '48px';
-                const ps = document.createElement('style');
-                ps.textContent = '@media print{#admin-view-bar{display:none!important}body{padding-top:0!important}}';
-                document.head.appendChild(ps);
+                const fitBar = () => { document.body.style.paddingTop = bar.offsetHeight + 'px'; };
+                fitBar();
+                window.addEventListener('resize', fitBar);
                 document.getElementById('btn-relock').addEventListener('click', adminRelock);
                 document.getElementById('btn-edit-resume').addEventListener('click', adminEditResumption);
             }
@@ -458,14 +439,14 @@ function setLockNote(kind, model) {
     let text = '', cls = '';
     if (kind === 'locked') {
         const when = lockedOn(model);
-        text = '🔒 Locked record' + (when ? ' · saved ' + when : '') +
+        text = 'Locked record' + (when ? ' · saved ' + when : '') +
                ' — this report can no longer change, whatever happens to the class, teacher or signatures.';
         cls = 'is-locked';
     } else if (kind === 'live' && isAdminUser) {
-        text = "✏️ Live report — it follows teachers' edits and locks automatically when the term changes.";
+        text = "Live report — it follows teachers' edits and locks automatically when the term changes.";
         cls = 'is-live';
     } else if (kind === 'lockfail' && isAdminUser) {
-        text = '⚠️ This past report could not be locked (check the Firestore rules for report_snapshots). Showing current data.';
+        text = 'This past report could not be locked (check the Firestore rules for report_snapshots). Showing current data.';
         cls = 'is-warn';
     }
     el.hidden = !text;
@@ -754,7 +735,7 @@ function emptyRow(text) {
 }
 
 function errorRow(text) {
-    return `<tr><td colspan="11" style="text-align:center;padding:12px;color:#dc2626;">⚠️ ${text}</td></tr>`;
+    return `<tr><td colspan="11" style="text-align:center;padding:12px;color:#dc2626;">${text}</td></tr>`;
 }
 
 function getGrade(score) {

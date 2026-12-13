@@ -1114,19 +1114,19 @@ async function loadPromotionRequests() {
         <td data-label="Teacher">${teacherName}</td>
         <td data-label="From Class">${data.fromClass?.name || '-'}</td>
         <td data-label="To Class">${data.toClass?.name || '-'}</td>
-        <td data-label="Promote" style="text-align:center;">${data.promotedPupils?.length || 0}</td>
-        <td data-label="Hold" style="text-align:center;">${data.heldBackPupils?.length || 0}</td>
+        <td data-label="Promote" class="cell-center">${data.promotedPupils?.length || 0}</td>
+        <td data-label="Hold" class="cell-center">${data.heldBackPupils?.length || 0}</td>
         <td data-label="Status">${statusBadge}</td>
         <td data-label="Actions">
-          <button class="btn-small btn-primary" onclick="viewPromotionDetails('${doc.id}')">
+          <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${doc.id}')">
             View Details
           </button>
           ${data.status === 'pending' ? `
             <button class="btn-small btn-success" onclick="quickApprovePromotion('${doc.id}')">
-              ✓ Approve
+              Approve
             </button>
             <button class="btn-small btn-danger" onclick="quickRejectPromotion('${doc.id}')">
-              ✗ Reject
+              Reject
             </button>
           ` : ''}
         </td>
@@ -1138,7 +1138,7 @@ async function loadPromotionRequests() {
     console.error('Error loading promotion requests:', error);
     window.showToast?.('Failed to load promotion requests', 'danger');
     document.getElementById('promotion-requests-table').innerHTML = 
-      '<tr><td colspan="7" style="text-align:center; color:var(--color-danger);">Error loading requests</td></tr>';
+      '<tr><td colspan="7" class="cell-error">Could not load promotion requests. Please refresh.</td></tr>';
   }
 }
 
@@ -1205,92 +1205,74 @@ async function viewPromotionDetails(promotionId) {
     if (!modal || !content) return;
     
     // Build details HTML
+    const statusKey = (currentPromotionData.status || '').toLowerCase();
+    const statusChip = `<span class="status-${statusKey || 'pending'}">${statusKey ? statusKey.charAt(0).toUpperCase() + statusKey.slice(1) : 'Unknown'}</span>`;
+    const promoteCount = currentPromotionData.promotedPupils?.length || 0;
+    const holdCount = currentPromotionData.heldBackPupils?.length || 0;
+
+    const pupilRows = (list, cls, checked) => list.map(pupil => `
+          <label class="pupil-list-item">
+            <input type="checkbox"
+                   class="${cls}"
+                   data-pupil-id="${pupil.id}"
+                   ${checked ? 'checked' : ''}
+                   onchange="handlePromotionOverride()">
+            <span>${pupil.name}</span>
+          </label>
+        `).join('');
+
+    const promoted = currentPromotionData.promotedPupilsDetails || [];
+    const held = currentPromotionData.heldBackPupilsDetails || [];
+
     let html = `
       <div class="promotion-details-section">
-        <h3>Request Information</h3>
-        <p><strong>Submitted by:</strong> ${teacherName}</p>
-        <p><strong>From Class:</strong> ${currentPromotionData.fromClass?.name || '-'}</p>
-        <p><strong>To Class:</strong> ${currentPromotionData.toClass?.name || '-'}</p>
-        <p><strong>Session:</strong> ${currentPromotionData.fromSession || '-'}</p>
-        <p><strong>Status:</strong> ${currentPromotionData.status.toUpperCase()}</p>
-        ${currentPromotionData.isTerminalClass ? '<p><strong>Terminal Class:</strong> Pupils will be moved to Alumni</p>' : ''}
+        <h3>Request information</h3>
+        <dl class="kv kv--cols">
+          <div class="kv-row"><dt>Submitted by</dt><dd>${teacherName}</dd></div>
+          <div class="kv-row"><dt>Status</dt><dd>${statusChip}</dd></div>
+          <div class="kv-row"><dt>From class</dt><dd>${currentPromotionData.fromClass?.name || '-'}</dd></div>
+          <div class="kv-row"><dt>To class</dt><dd>${currentPromotionData.toClass?.name || '-'}</dd></div>
+          <div class="kv-row"><dt>Session</dt><dd>${currentPromotionData.fromSession || '-'}</dd></div>
+        </dl>
+        ${currentPromotionData.isTerminalClass ? '<div class="alert alert-info promotion-terminal-note"><strong>Terminal class.</strong> Promoted pupils will be moved to Alumni.</div>' : ''}
       </div>
-      
+
       <div class="promotion-details-section">
-        <h3>Pupils to Promote (${currentPromotionData.promotedPupils?.length || 0})</h3>
+        <h3>Pupils to promote <span class="count-chip">${promoteCount}</span></h3>
         <div class="pupil-list">
-    `;
-    
-    if (currentPromotionData.promotedPupilsDetails && currentPromotionData.promotedPupilsDetails.length > 0) {
-      currentPromotionData.promotedPupilsDetails.forEach(pupil => {
-        html += `
-          <div class="pupil-list-item">
-            <input type="checkbox" 
-                   class="override-promote-checkbox" 
-                   data-pupil-id="${pupil.id}" 
-                   checked 
-                   onchange="handlePromotionOverride()">
-            <span>${pupil.name}</span>
-          </div>
-        `;
-      });
-    } else {
-      html += '<p style="color:var(--color-gray-600);">No pupils selected for promotion</p>';
-    }
-    
-    html += `
+          ${promoted.length ? pupilRows(promoted, 'override-promote-checkbox', true) : '<p class="form-note">No pupils selected for promotion.</p>'}
         </div>
       </div>
-      
+
       <div class="promotion-details-section">
-        <h3>Pupils to Hold Back (${currentPromotionData.heldBackPupils?.length || 0})</h3>
+        <h3>Pupils to hold back <span class="count-chip">${holdCount}</span></h3>
         <div class="pupil-list">
-    `;
-    
-    if (currentPromotionData.heldBackPupilsDetails && currentPromotionData.heldBackPupilsDetails.length > 0) {
-      currentPromotionData.heldBackPupilsDetails.forEach(pupil => {
-        html += `
-          <div class="pupil-list-item">
-            <input type="checkbox" 
-                   class="override-hold-checkbox" 
-                   data-pupil-id="${pupil.id}" 
-                   onchange="handlePromotionOverride()">
-            <span>${pupil.name}</span>
-          </div>
-        `;
-      });
-    } else {
-      html += '<p style="color:var(--color-gray-600);">No pupils held back</p>';
-    }
-    
-    html += `
+          ${held.length ? pupilRows(held, 'override-hold-checkbox', false) : '<p class="form-note">No pupils held back.</p>'}
         </div>
       </div>
-      
+
       <div class="override-section">
-        <h3>Manual Overrides</h3>
-        <p style="margin-bottom:var(--space-md);">You can override the teacher's recommendations by checking/unchecking pupils above, or manually move individual pupils to different classes below.</p>
+        <h3>Manual overrides</h3>
+        <p class="form-note">Tick or untick pupils above to change the teacher's recommendation, or move an individual pupil to a different class below.</p>
         <div class="override-controls">
           <div class="form-group">
-            <label>Move Pupil:</label>
-            <select id="override-pupil-select" style="width:100%;">
+            <label for="override-pupil-select">Move pupil</label>
+            <select id="override-pupil-select">
               <option value="">-- Select Pupil --</option>
             </select>
           </div>
           <div class="form-group">
-            <label>To Class:</label>
-            <select id="override-class-select" style="width:100%;">
+            <label for="override-class-select">To class</label>
+            <select id="override-class-select">
               <option value="">-- Select Class --</option>
             </select>
           </div>
-          <button class="btn btn-secondary" onclick="addManualOverride()" style="align-self: flex-end;">
-            Add Override
-          </button>
+          <button class="btn btn-secondary override-add" onclick="addManualOverride()">Add override</button>
         </div>
-        <div id="manual-overrides-list" style="margin-top:var(--space-md);"></div>
+        <div id="manual-overrides-list"></div>
       </div>
     `;
-    
+
     content.innerHTML = html;
     
     // Populate override dropdowns
@@ -1298,8 +1280,8 @@ async function viewPromotionDetails(promotionId) {
     
     // Show/hide buttons based on status
     if (currentPromotionData.status === 'pending') {
-      approveBtn.style.display = 'inline-block';
-      rejectBtn.style.display = 'inline-block';
+      approveBtn.style.display = 'inline-flex';
+      rejectBtn.style.display = 'inline-flex';
     } else {
       approveBtn.style.display = 'none';
       rejectBtn.style.display = 'none';
@@ -1409,13 +1391,13 @@ function renderManualOverrides() {
     return;
   }
   
-  container.innerHTML = '<p style="margin-bottom:var(--space-sm);"><strong>Manual Overrides:</strong></p>';
+  container.innerHTML = '<p class="override-list-title">Pending overrides</p>';
   
   manualOverrides.forEach((override, index) => {
     const div = document.createElement('div');
-    div.style.cssText = 'padding:var(--space-sm); background:white; border-radius:var(--radius-sm); margin-bottom:var(--space-xs); display:flex; justify-content:space-between; align-items:center;';
+    div.className = 'override-item';
     div.innerHTML = `
-      <span>${override.pupilName} → ${override.className}</span>
+      <span>${override.pupilName} <span class="override-arrow" aria-hidden="true">→</span> ${override.className}</span>
       <button class="btn-small btn-danger" onclick="removeManualOverride(${index})">Remove</button>
     `;
     container.appendChild(div);
@@ -5857,19 +5839,16 @@ async function exportFinancialPDF(session, term) {
 
         console.log(`✓ PDF data prepared: ${processedCount} pupils`);
 
+        await PdfBrand.load();
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF();
+        PdfBrand.apply(doc);
 
-        // Header
-        doc.setFontSize(18);
-        doc.text('FAHMID NURSERY & PRIMARY SCHOOL', 105, 15, { align: 'center' });
-        
-        doc.setFontSize(14);
-        doc.text('Financial Report', 105, 25, { align: 'center' });
-        
-        doc.setFontSize(10);
-        doc.text(`Session: ${session} | Term: ${term}`, 105, 32, { align: 'center' });
-        doc.text(`Generated: ${new Date().toLocaleDateString('en-GB')}`, 105, 38, { align: 'center' });
+        const headY = PdfBrand.header(doc, {
+            title: 'Financial report',
+            subtitle: `Session ${session}  |  ${term}`,
+            meta: `Generated ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
+        });
 
         // Table
         const tableData = reportData.map(p => [
@@ -5883,12 +5862,14 @@ async function exportFinancialPDF(session, term) {
         ]);
 
         doc.autoTable({
-            startY: 45,
+            startY: headY,
             head: [['Pupil', 'Class', 'Fee', 'Arrears', 'Paid', 'Balance', 'Status']],
             body: tableData,
             theme: 'grid',
-            styles: { fontSize: 8 },
-            headStyles: { fillColor: [0, 178, 255] }
+            styles: { fontSize: 8.5, cellPadding: 2.2, lineColor: PdfBrand.LINE, lineWidth: 0.2, textColor: PdfBrand.TEXT },
+            headStyles: { fillColor: PdfBrand.INK, textColor: 255, fontStyle: 'bold' },
+            alternateRowStyles: { fillColor: PdfBrand.PAPER },
+            columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } }
         });
 
         // Summary
@@ -5899,16 +5880,31 @@ async function exportFinancialPDF(session, term) {
 
         const finalY = doc.lastAutoTable.finalY + 12;
         
+        doc.setFont('helvetica', 'bold');
         doc.setFontSize(12);
+        doc.setTextColor(...PdfBrand.BRAND);
         doc.text('Summary', 14, finalY);
-        
+
         doc.setFontSize(10);
-        doc.text(`Pupils Processed:   ${processedCount}`, 14, finalY + 8);
-        doc.text(`Pupils Skipped:     ${skippedCount}`, 14, finalY + 14);
-        doc.text(`Total Expected:     ₦${totalExpected.toLocaleString()}`, 14, finalY + 20);
-        doc.text(`Total Collected:    ₦${totalCollected.toLocaleString()}`, 14, finalY + 26);
-        doc.text(`Total Outstanding:  ₦${totalOutstanding.toLocaleString()}`, 14, finalY + 32);
-        doc.text(`Collection Rate:    ${collectionRate}%`, 14, finalY + 38);
+        doc.setTextColor(...PdfBrand.TEXT);
+        const summaryRows = [
+            ['Pupils processed', String(processedCount)],
+            ['Pupils skipped', String(skippedCount)],
+            ['Total expected', `₦${totalExpected.toLocaleString()}`],
+            ['Total collected', `₦${totalCollected.toLocaleString()}`],
+            ['Total outstanding', `₦${totalOutstanding.toLocaleString()}`],
+            ['Collection rate', `${collectionRate}%`]
+        ];
+        summaryRows.forEach(([label, value], i) => {
+            const rowY = finalY + 8 + i * 6;
+            doc.setFont('helvetica', 'normal');
+            doc.setTextColor(...PdfBrand.MUTED);
+            doc.text(label, 14, rowY);
+            doc.setFont('helvetica', 'bold');
+            doc.setTextColor(...PdfBrand.TEXT);
+            doc.text(value, 70, rowY, { align: 'right' });
+        });
+        PdfBrand.footer(doc, `${reportData.length} pupils`);
 
         doc.save(`Financial_Report_${session.replace(/\//g, '-')}_${term}_${new Date().toISOString().split('T')[0]}.pdf`);
         
@@ -7739,20 +7735,17 @@ async function exportTeachersPDF() {
       return;
     }
 
+    await PdfBrand.load();
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'landscape' });
+    PdfBrand.apply(doc);
 
     // ── Header ────────────────────────────────────────────────────────────
-    doc.setFontSize(16);
-    doc.setFont('helvetica', 'bold');
-    doc.text('FAHMID NURSERY & PRIMARY SCHOOL', 148, 14, { align: 'center' });
-
-    doc.setFontSize(12);
-    doc.text('Staff Directory', 148, 22, { align: 'center' });
-
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Generated: ${new Date().toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}`, 148, 28, { align: 'center' });
+    const headY = PdfBrand.header(doc, {
+      title: 'Staff directory',
+      subtitle: `${snapshot.size} staff member${snapshot.size !== 1 ? 's' : ''}`,
+      meta: `Generated ${new Date().toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}`
+    });
 
     // ── Table ─────────────────────────────────────────────────────────────
     const tableData = [];
@@ -7773,7 +7766,7 @@ async function exportTeachersPDF() {
     });
 
     doc.autoTable({
-      startY: 34,
+      startY: headY,
       head: [[
         'Full Name',
         'Gender',
@@ -7789,19 +7782,22 @@ async function exportTeachersPDF() {
       body: tableData,
       theme: 'grid',
       styles: {
-        fontSize: 7.5,
+        fontSize: 8,
         cellPadding: 2.5,
         valign: 'middle',
-        overflow: 'linebreak'
+        overflow: 'linebreak',
+        lineColor: PdfBrand.LINE,
+        lineWidth: 0.2,
+        textColor: PdfBrand.TEXT
       },
       headStyles: {
-        fillColor: [26, 58, 110],
+        fillColor: PdfBrand.INK,
         textColor: 255,
         fontStyle: 'bold',
         fontSize: 8
       },
       alternateRowStyles: {
-        fillColor: [245, 247, 250]
+        fillColor: PdfBrand.PAPER
       },
       columnStyles: {
         0: { cellWidth: 36 },  // Name
@@ -7817,19 +7813,7 @@ async function exportTeachersPDF() {
       }
     });
 
-    // ── Footer on each page ───────────────────────────────────────────────
-    const pageCount = doc.internal.getNumberOfPages();
-    for (let i = 1; i <= pageCount; i++) {
-      doc.setPage(i);
-      doc.setFontSize(8);
-      doc.setTextColor(150);
-      doc.text(
-        `Page ${i} of ${pageCount}   |   Total Staff: ${snapshot.size}   |   Fahmid Nursery & Primary School`,
-        148,
-        doc.internal.pageSize.getHeight() - 6,
-        { align: 'center' }
-      );
-    }
+    PdfBrand.footer(doc, `Total staff: ${snapshot.size}`);
 
     doc.save(`Teachers_Directory_${new Date().toISOString().split('T')[0]}.pdf`);
 
@@ -7989,8 +7973,10 @@ async function generatePupilCredentialsPDF() {
       console.warn('Could not load class hierarchy for sorting, using alphabetical order:', e.message);
     }
 
+    await PdfBrand.load();
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    PdfBrand.apply(doc);
 
     const pageWidth = 210;
     const pageHeight = 297;
@@ -8009,7 +7995,7 @@ async function generatePupilCredentialsPDF() {
     const rows = Math.max(1, Math.floor((usableHeightForCards + gapY) / (cardHeight + gapY)));
 
     function drawClassHeader(className, pupilCount) {
-      doc.setFillColor(26, 86, 219);
+      doc.setFillColor(...PdfBrand.INK);
       doc.rect(margin, margin, usableWidth, headerHeight - 4, 'F');
       doc.setTextColor(255, 255, 255);
       doc.setFontSize(12);
@@ -8029,7 +8015,7 @@ async function generatePupilCredentialsPDF() {
       // School name header
       doc.setFontSize(6.5);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(26, 86, 219);
+      doc.setTextColor(...PdfBrand.BRAND);
       doc.text('FAHMID NURSERY & PRIMARY SCHOOL', x + cardWidth / 2, y + 5, { align: 'center' });
 
       doc.setDrawColor(230, 230, 230);
@@ -8039,7 +8025,7 @@ async function generatePupilCredentialsPDF() {
       // Pupil name (wraps up to 2 lines if long)
       doc.setFontSize(10.5);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(...PdfBrand.TEXT);
       const nameLines = doc.splitTextToSize(pupil.name, cardWidth - 8);
       doc.text(nameLines, x + cardWidth / 2, y + 13, { align: 'center' });
 
@@ -8049,10 +8035,10 @@ async function generatePupilCredentialsPDF() {
       // Admission number
       doc.setFontSize(8);
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(100, 116, 139);
+      doc.setTextColor(...PdfBrand.MUTED);
       doc.text('Admission No:', x + 5, cursorY);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 23, 42);
+      doc.setTextColor(...PdfBrand.TEXT);
       doc.text(pupil.admissionNo, x + cardWidth - 5, cursorY, { align: 'right' });
 
       cursorY += 6;
@@ -8060,10 +8046,10 @@ async function generatePupilCredentialsPDF() {
       // Password
       doc.setFontSize(8);
       doc.setFont('helvetica', 'normal');
-      doc.setTextColor(100, 116, 139);
+      doc.setTextColor(...PdfBrand.MUTED);
       doc.text('Password:', x + 5, cursorY);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(15, 118, 110);
+      doc.setTextColor(...PdfBrand.OK);
       doc.text(pupil.password, x + cardWidth - 5, cursorY, { align: 'right' });
 
       // Footer separator 
@@ -8077,7 +8063,7 @@ async function generatePupilCredentialsPDF() {
       // Website — the call to action for parents
       doc.setFontSize(7);
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(26, 86, 219);
+      doc.setTextColor(...PdfBrand.BRAND);
       doc.text('Visit www.fahmidschool.com.ng/login for portal access', x + cardWidth / 2, footerTextY, { align: 'center' });
 
       doc.setTextColor(0, 0, 0);

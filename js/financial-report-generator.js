@@ -37,6 +37,7 @@ window.generateComprehensiveFinancialReport = async function() {
     const charts = await generateCharts(reportData, analytics);
     
     // Step 4: Create PDF document
+    await PdfBrand.load();
     const pdf = createPDFReport(reportData, analytics, charts);
     
     // Step 5: Download
@@ -706,30 +707,17 @@ function createPDFReport(reportData, analytics, charts) {
   
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
-  
-  let yPos = 20;
-  
+  PdfBrand.apply(doc);
+
   // ─────────────────────────────────────────────────────────
   // HEADER
   // ─────────────────────────────────────────────────────────
-  doc.setFontSize(18);
-  doc.setFont('helvetica', 'bold');
-  doc.text('FAHMID NURSERY & PRIMARY SCHOOL', 105, yPos, { align: 'center' });
-  
-  yPos += 10;
-  doc.setFontSize(14);
-  doc.text('Comprehensive Financial Report', 105, yPos, { align: 'center' });
-  
-  yPos += 8;
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Session: ${reportData.session} | Term: ${reportData.term}`, 105, yPos, { align: 'center' });
-  
-  yPos += 5;
-  doc.text(`Generated: ${reportData.generatedAt.toLocaleDateString('en-GB')} ${reportData.generatedAt.toLocaleTimeString('en-GB')}`, 105, yPos, { align: 'center' });
-  
-  yPos += 15;
-  
+  let yPos = PdfBrand.header(doc, {
+    title: 'Comprehensive financial report',
+    subtitle: `Session ${reportData.session}  |  ${reportData.term}`,
+    meta: `Generated ${reportData.generatedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
+  }) + 4;
+
   // ─────────────────────────────────────────────────────────
   // EXECUTIVE SUMMARY
   // ─────────────────────────────────────────────────────────
@@ -755,7 +743,7 @@ function createPDFReport(reportData, analytics, charts) {
     head: [['Metric', 'Value']],
     body: summaryData,
     theme: 'grid',
-    headStyles: { fillColor: [0, 178, 255], fontStyle: 'bold' },
+    headStyles: { fillColor: PdfBrand.INK, fontStyle: 'bold' },
     margin: { left: 14, right: 14 }
   });
   
@@ -772,7 +760,7 @@ function createPDFReport(reportData, analytics, charts) {
   // REVENUE OVERVIEW CHART
   // ─────────────────────────────────────────────────────────
   if (charts.revenueOverview) {
-    checkPageBreak(doc, yPos, 100);
+    yPos = checkPageBreak(doc, yPos, 100);
     
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
@@ -786,7 +774,7 @@ function createPDFReport(reportData, analytics, charts) {
   // ─────────────────────────────────────────────────────────
   // COLLECTION ANALYSIS
   // ─────────────────────────────────────────────────────────
-  checkPageBreak(doc, yPos, 80);
+  yPos = checkPageBreak(doc, yPos, 80);
   
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
@@ -809,7 +797,7 @@ function createPDFReport(reportData, analytics, charts) {
     head: [['Payment Status', 'Count']],
     body: statusData,
     theme: 'striped',
-    headStyles: { fillColor: [0, 178, 255] },
+    headStyles: { fillColor: PdfBrand.INK },
     margin: { left: 14, right: 14 }
   });
   
@@ -817,7 +805,7 @@ function createPDFReport(reportData, analytics, charts) {
   
   // Payment methods chart
   if (charts.paymentMethods) {
-    checkPageBreak(doc, yPos, 100);
+    yPos = checkPageBreak(doc, yPos, 100);
     
     doc.addImage(charts.paymentMethods, 'PNG', 14, yPos, 180, 90);
     yPos += 100;
@@ -826,7 +814,7 @@ function createPDFReport(reportData, analytics, charts) {
   // ─────────────────────────────────────────────────────────
   // STATISTICAL INSIGHTS
   // ─────────────────────────────────────────────────────────
-  checkPageBreak(doc, yPos, 60);
+  yPos = checkPageBreak(doc, yPos, 60);
   
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
@@ -848,7 +836,7 @@ function createPDFReport(reportData, analytics, charts) {
     head: [['Metric', 'Value']],
     body: insightsData,
     theme: 'grid',
-    headStyles: { fillColor: [0, 178, 255] },
+    headStyles: { fillColor: PdfBrand.INK },
     margin: { left: 14, right: 14 }
   });
   
@@ -857,7 +845,7 @@ function createPDFReport(reportData, analytics, charts) {
   // ─────────────────────────────────────────────────────────
   // CLASS-LEVEL BREAKDOWN
   // ─────────────────────────────────────────────────────────
-  checkPageBreak(doc, yPos, 80);
+  yPos = checkPageBreak(doc, yPos, 80);
   
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
@@ -878,7 +866,7 @@ function createPDFReport(reportData, analytics, charts) {
     head: [['Class', 'Pupils', 'Expected', 'Collected', 'Outstanding', 'Rate']],
     body: classTableData,
     theme: 'striped',
-    headStyles: { fillColor: [0, 178, 255], fontSize: 9 },
+    headStyles: { fillColor: PdfBrand.INK, fontSize: 9 },
     bodyStyles: { fontSize: 8 },
     margin: { left: 14, right: 14 }
   });
@@ -887,7 +875,7 @@ function createPDFReport(reportData, analytics, charts) {
   
   // Class efficiency chart
   if (charts.classEfficiency) {
-    checkPageBreak(doc, yPos, 100);
+    yPos = checkPageBreak(doc, yPos, 100);
     
     doc.addImage(charts.classEfficiency, 'PNG', 14, yPos, 180, 90);
     yPos += 100;
@@ -925,7 +913,7 @@ function createPDFReport(reportData, analytics, charts) {
   // METHODOLOGY
   // ─────────────────────────────────────────────────────────
   yPos += 10;
-  checkPageBreak(doc, yPos, 60);
+  yPos = checkPageBreak(doc, yPos, 60);
   
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
