@@ -229,11 +229,7 @@ const SHEETS = `<div class="page-fit" id="page-fit">
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Official academic document — Fahmid Nursery &amp; Primary School</span>
-        <div class="doc-ft__badge">
-            <span class="doc-ft__dot"></span>
-            <span class="doc-ft__badge-txt">Verified &amp; Approved</span>
-        </div>
+        <span class="doc-ft__txt">Official Academic Document — To verify, visit: <a href="https://www.fahmidschool.com.ng/check-result" style="color:var(--blue-deep);font-weight:700;text-decoration:underline;text-underline-offset:2px;">www.fahmidschool.com.ng/check-result</a></span>
     </div>
 
 </div>
@@ -404,10 +400,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
 
     <div class="doc-ft">
         <span class="doc-ft__txt">Cumulative performance report — Fahmid Nursery &amp; Primary School</span>
-        <div class="doc-ft__badge">
-            <span class="doc-ft__dot"></span>
-            <span class="doc-ft__badge-txt">Verified &amp; Approved</span>
-        </div>
     </div>
 
 </div>
