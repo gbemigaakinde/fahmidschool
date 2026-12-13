@@ -249,7 +249,8 @@ body { padding: 14px 8px 40px; }
 }
 .doc-hd__contact span { display: inline-flex; align-items: center; gap: 1.2mm; white-space: nowrap; }
 .doc-hd__contact svg {
-    width: 3.1mm; height: 3.1mm; flex: none;
+    width: 2.9mm; height: 2.9mm; flex: none;
+    position: relative; top: -0.22mm;   /* centre on the capitals and numbers, not the line box */
     fill: none; stroke: var(--navy-2); stroke-width: 2.2;
     stroke-linecap: round; stroke-linejoin: round;
 }
