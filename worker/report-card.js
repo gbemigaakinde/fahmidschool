@@ -597,6 +597,16 @@ function buildCumulativeModel(byTerm, attDocs) {
     return typeof age === 'number' ? age + (age === 1 ? ' year' : ' years') : '-';
   }
 
+  /* "Primary 4" -> "Primary IV" for the card only; stored class names are left as they are. */
+  function romanClass(name) {
+      return String(name || '-').replace(/([A-Za-z])?(?<!\d)(\d{1,2})(?!\d|st|nd|rd|th)([A-Za-z](?![A-Za-z]))?/g, (all, before, digits, arm) => {
+          let n = Number(digits), out = '';
+          if (n < 1 || n > 39) return all;
+          [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
+          return (before ? before + ' ' : '') + out + (arm ? ' ' + arm : '');
+      });
+  }
+
   function formatResumption(v) {
     var date = null;
     if (v && typeof v.toDate === 'function') date = v.toDate();
@@ -626,7 +636,7 @@ function renderMain(html, model) {
   const st = model.student || {};
   const values = {
     'student-name': st.name || '-', 'student-age': ageText(st.age),
-    'admission-no': st.admissionNo || '-', 'student-class': st.className || '-',
+    'admission-no': st.admissionNo || '-', 'student-class': romanClass(st.className),
     'header-term-badge': model.term, 'header-session': 'Session: ' + model.session,
     'resumption-date': model.resumption || '-'
   };
@@ -698,7 +708,7 @@ function renderCumulative(html, model) {
   const set = (id, v) => { html = fill(html, id, text(v)); };
   set('cum-name', st.name || '-');
   set('cum-adm', st.admissionNo || '-');
-  set('cum-class', st.className || '-');
+  set('cum-class', romanClass(st.className));
   set('cum-age', ageText(st.age));
   set('cum-session', 'Session: ' + model.session);
   set('cum-resumption', model.resumption || '-');
