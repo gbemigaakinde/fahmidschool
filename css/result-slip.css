@@ -220,15 +220,11 @@ body { padding: 14px 8px 40px; }
     font-weight: 500;
     color: var(--ink-2);
 }
-.doc-hd__contact span + span::before {
-    content: '';
-    display: inline-block;
-    width: 1.2mm; height: 1.2mm;
-    border-radius: 50%;
-    background: var(--navy-2);
-    opacity: .55;
-    margin-right: 4mm;
-    vertical-align: middle;
+.doc-hd__contact span { display: inline-flex; align-items: center; gap: 1.2mm; white-space: nowrap; }
+.doc-hd__contact svg {
+    width: 3.1mm; height: 3.1mm; flex: none;
+    fill: none; stroke: var(--navy-2); stroke-width: 2.2;
+    stroke-linecap: round; stroke-linejoin: round;
 }
 .doc-hd__right { text-align: center; min-width: 58mm; }
 .doc-hd__doctitle {
@@ -375,6 +371,8 @@ body { padding: 14px 8px 40px; }
 .ac-table-wrap { flex: 1 1 auto; min-width: 0; }
 
 .ac-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+/* Stop phone browsers enlarging some text on their own */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .ac-table thead tr { background: var(--sky); }
 .ac-table th {
     padding: 0.6mm 0.8mm;
