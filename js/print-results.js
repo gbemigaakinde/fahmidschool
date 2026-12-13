@@ -37,48 +37,6 @@ function formatResumptionDate(date) {
     return window.ReportFreeze ? window.ReportFreeze.formatResumption(date) : '-';
 }
 
-function abbreviateSubject(name) {
-    if (!name) return '-';
-
-    const cleanName = name.trim().toLowerCase().replace(/\s+/g, ' ');
-
-    const abbr = {
-        'christian religious knowledge': 'C.R.K',
-        'christian religious studies':   'C.R.S',
-        'islamic religious knowledge':   'I.R.K',
-        'islamic religious studies':     'I.R.S',
-        'social studies':                'Social Studies',
-        'physical and health education': 'P.H.E',
-        'physical education':            'Phys. Edu.',
-        'health education':              'Health Edu.',
-        'cultural and creative arts':    'C.C.A',
-        'creative arts':                 'Creative Arts',
-        'basic science and technology':  'Basic Sci. & Tech.',
-        'basic science':                 'Basic Science',
-        'basic technology':              'Basic Tech.',
-        'agricultural science':          'Agric. Science',
-        'computer studies':              'Computer Stud.',
-        'information technology':        'ICT',
-        'civic education':               'Civic Edu.',
-        'home economics':                'Home Econ.',
-        'vocational aptitude':           'Vocational Apt.',
-        'quantitative reasoning':        'Quant. Reasoning',
-        'verbal reasoning':              'Verbal Reasoning',
-        'english language':              'English Lang.',
-        'literature in english':         'Literature',
-        'business studies':              'Business Stud.'
-    };
-
-    if (abbr[cleanName]) return abbr[cleanName];
-
-    // The subject column is wider in the landscape layout.
-    if (name.length > 26) {
-        return name.substring(0, 23) + '...';
-    }
-
-    return name;
-}
-
 function escapeHtml(s) {
     return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -437,7 +395,7 @@ function setLockNote(kind, model) {
     if (tools) tools.style.display = (kind === 'locked' && isAdminUser) ? 'inline-flex' : 'none';
     if (!el) return;
     let text = '', cls = '';
-    if (kind === 'locked') {
+    if (kind === 'locked' && isAdminUser) {
         const when = lockedOn(model);
         text = 'Locked record' + (when ? ' · saved ' + when : '') +
                ' — this report can no longer change, whatever happens to the class, teacher or signatures.';

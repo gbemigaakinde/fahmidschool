@@ -468,7 +468,7 @@ function renderProfile(profile) {
         }
         if (subjectsDisplay) {
             const subjectList = profile.subjects && profile.subjects.length > 0
-                ? profile.subjects.join(', ')
+                ? profile.subjects.map(abbreviateSubject).join(', ')
                 : '-';
             subjectsDisplay.textContent = subjectList;
             subjectsDisplay.style.color = '';
@@ -480,7 +480,7 @@ function renderSubjects(subjects, teacher) {
     const subjectsDisplay = document.getElementById('pupil-subjects-display');
     if (subjectsDisplay) {
         const subjectList = subjects && subjects.length > 0
-            ? subjects.join(', ')
+            ? subjects.map(abbreviateSubject).join(', ')
             : '-';
         subjectsDisplay.textContent = subjectList;
     }
@@ -1335,7 +1335,7 @@ table.innerHTML += `
                     const grade = getGrade(r.total);
                     tbody.innerHTML += `
                         <tr>
-                            <td><strong>${r.subject}</strong></td>
+                            <td title="${r.subject}"><strong>${abbreviateSubject(r.subject)}</strong></td>
                             <td style="text-align:center;">${r.caScore}</td>
                             <td style="text-align:center;">${r.examScore}</td>
                             <td style="text-align:center;font-weight:bold;">${r.total}</td>
