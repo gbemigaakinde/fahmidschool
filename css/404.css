@@ -1,0 +1,159 @@
+/* 404 page. Uses the tokens in styles.css. */
+
+.nf {
+  padding: calc(var(--nav-height) + clamp(2.5rem, 5vw, 5rem)) 0 clamp(3.5rem, 7vw, 6rem);
+}
+
+.nf-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-12);
+  align-items: center;
+}
+
+/* ---- Message ---- */
+.nf .nf-code {
+  font-family: var(--font-display);
+  font-size: clamp(6rem, 17vw, 11.5rem);
+  line-height: .85;
+  letter-spacing: -.04em;
+  color: var(--accent);
+  font-variant-numeric: lining-nums;
+  margin-bottom: var(--s-8);
+}
+
+/* short gold rule under the numerals */
+.nf .nf-code::after {
+  content: '';
+  display: block;
+  width: 56px;
+  height: 3px;
+  margin-top: var(--s-8);
+  background: var(--gold);
+}
+
+.nf h1 {
+  font-size: clamp(2.125rem, 4.2vw, 3.25rem);
+  line-height: 1.1;
+  max-width: 15ch;
+  margin-bottom: var(--s-5);
+}
+
+.nf-lead {
+  font-size: var(--text-lg);
+  color: var(--ink-600);
+  max-width: 44ch;
+}
+
+.nf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-top: var(--s-8);
+}
+.nf-actions [hidden] { display: none; }
+.nf-actions svg { width: 17px; height: 17px; }
+
+/* ---- Register sheet ---- */
+.nf-sheet {
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.nf-absent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding: var(--s-6);
+  border-bottom: 3px double var(--ink-200);
+}
+
+.nf-label {
+  font-size: var(--text-sm);
+  color: var(--ink-500);
+}
+
+.nf-path {
+  font-size: var(--text-md);
+  font-weight: var(--w-semibold);
+  color: var(--ink-900);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* the teacher's red-ink mark */
+.nf-mark {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: var(--text-xl);
+  line-height: 1;
+  color: var(--red);
+  padding: var(--s-2) var(--s-4) var(--s-3);
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  transform: rotate(-6deg);
+}
+
+.nf-sheet h2.nf-list-title {
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: var(--w-semibold);
+  letter-spacing: 0;
+  color: var(--ink-500);
+  padding: var(--s-5) var(--s-6) var(--s-2);
+}
+
+.nf-list li + li { border-top: 1px solid var(--ink-100); }
+
+.nf-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-4) var(--s-6);
+  transition: background var(--t-fast);
+}
+.nf-row:hover { background: var(--accent-pale); }
+.nf-row:focus-visible { outline-offset: -3px; }
+
+.nf-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.nf-row-icon { width: 20px; height: 20px; flex-shrink: 0; color: var(--accent); stroke-width: 1.75; }
+.nf-row-name { font-weight: var(--w-semibold); color: var(--ink-900); }
+.nf-row-note { font-size: var(--text-sm); color: var(--ink-500); }
+
+.nf-row-arrow {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--ink-300);
+  transition: transform var(--t-base) var(--ease-out), color var(--t-base);
+}
+.nf-row:hover .nf-row-arrow,
+.nf-row:focus-visible .nf-row-arrow { color: var(--accent); transform: translateX(4px); }
+
+@media (max-width: 479px) {
+  .nf-actions .btn { width: 100%; }
+  .nf-absent, .nf-row { padding-inline: var(--s-5); }
+  .nf-sheet h2.nf-list-title { padding-inline: var(--s-5); }
+}
+
+@media (min-width: 960px) {
+  .nf-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
+    gap: clamp(3rem, 7vw, 7rem);
+  }
+}
