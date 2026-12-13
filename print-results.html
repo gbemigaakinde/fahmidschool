@@ -546,6 +546,23 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .key__item strong { font-size: 8pt; margin-right: 0.8mm; }
 .key__item .rng { font-weight: 600; color: var(--ink-2); margin-right: 0.8mm; }
 .key__item .lbl { font-weight: 500; }
+/* Rating key: a small centred caption over a hand-drawn highlighter stroke */
+.key--rating {
+    align-self: center;
+    justify-content: center;
+    gap: 2.2mm;
+    margin-top: -1.2mm;
+    padding: 0.7mm 3.4mm 0.8mm;
+    border: none;
+    border-radius: 0;
+    font-size: 6.5pt;
+    line-height: 1.1;
+    background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20300%2024%22%20preserveAspectRatio=%22none%22%3E%3Cpath%20fill=%22%23ffe27a%22%20fill-opacity=%22.34%22%20d=%22M7%205.6C48%202.4%2096%204.6%20148%203.2S246%201.4%20293%203.8C297%204%20296%207%20294%209.4C297%2013%20295%2016.6%20290%2019.2C244%2021.8%20198%2019.4%20150%2020.8S58%2022.6%2010%2020.4C5%2020%207%2017%206%2015.2C2%2012.4%203%208%207%205.6Z%22/%3E%3Cpath%20fill=%22%23ffd84d%22%20fill-opacity=%22.20%22%20d=%22M16%209C70%206.6%20124%208.8%20176%207.2S252%206.4%20284%208.2C288%2010%20286%2014%20282%2015.6C232%2017.4%20182%2015.6%20128%2017.2S52%2017.8%2018%2016.6C13%2015%2012%2011%2016%209Z%22/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+.key--rating .key__title { font-size: 6.5pt; color: var(--navy); margin-right: 0.2mm; }
+.key--rating .key__item strong { font-size: 6.8pt; color: var(--navy); margin-right: 0.6mm; }
 
 /* Remarks + resumption */
 .bottom-strip {
@@ -928,7 +945,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
                 <div class="section section--grow">
                     <div class="section__hd">
                         <span class="section__title">Behavioral &amp; Affective Traits</span>
-                        <span class="section__note">1 Poor · 5 Excellent</span>
                     </div>
                     <div class="tr-grid">
                         <div class="tr-item"><span class="tr-item__lbl">Punctuality</span><span class="trait-value" id="trait-punctuality">–</span></div>
@@ -947,7 +963,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
                 <div class="section section--grow">
                     <div class="section__hd">
                         <span class="section__title">Psychomotor Skills</span>
-                        <span class="section__note">1 Poor · 5 Excellent</span>
                     </div>
                     <div class="tr-grid">
                         <div class="tr-item"><span class="tr-item__lbl">Handwriting</span><span class="trait-value" id="skill-handwriting">–</span></div>
@@ -959,6 +974,14 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
                     </div>
                 </div>
 
+                <div class="key key--rating">
+                    <span class="key__title">Rating Key</span>
+                    <span class="key__item"><strong>5</strong><span class="lbl">Excellent</span></span>
+                    <span class="key__item"><strong>4</strong><span class="lbl">Very Good</span></span>
+                    <span class="key__item"><strong>3</strong><span class="lbl">Good</span></span>
+                    <span class="key__item"><strong>2</strong><span class="lbl">Fair</span></span>
+                    <span class="key__item"><strong>1</strong><span class="lbl">Poor</span></span>
+                </div>
             </aside>
         </div>
 
@@ -1005,7 +1028,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     </div>
 
     <div class="doc-ft">
-        <span class="doc-ft__txt">Official Academic Document — To verify, visit: <a href="https://www.fahmidschool.com.ng/check-result" style="color:var(--blue-deep);font-weight:700;text-decoration:underline;text-underline-offset:2px;">www.fahmidschool.com.ng/check-result</a></span>
+        <span class="doc-ft__txt">Official Academic Document — To verify this result, visit: <a href="https://www.fahmidschool.com.ng/check-result" style="color:var(--blue-deep);font-weight:700;text-decoration:underline;text-underline-offset:2px;">www.fahmidschool.com.ng/check-result</a></span>
     </div>
 
 </div>
