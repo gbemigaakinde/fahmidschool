@@ -12,7 +12,7 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
-<link rel="stylesheet" href="css/pupil-portal.css?v=20261213">
+<link rel="stylesheet" href="css/pupil-portal.css?v=20261215">
 <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
 <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
 
@@ -84,9 +84,6 @@
 /* ── H: Hero tag overflow ───────────────────────────────────── */
 .pp-tag { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 480px) { .pp-hero__tags { flex-direction: column; align-items: flex-start; gap: 6px; } .pp-tag { max-width: 100%; white-space: normal; } }
-
-/* ── I: Footer nav wrapper ──────────────────────────────────── */
-.pp-footer-nav { display: flex; justify-content: center; padding: 16px 0 32px; }
 
 /* ── J: Results container min-height ────────────────────────── */
 #results-container { min-height: 200px; }
@@ -520,7 +517,7 @@
   }
 
   /* Bottom nav clearance */
-  .pp-main { padding-bottom: calc(var(--pp-gap-2xl, 48px) + 72px) !important; }
+  .pp-main { padding-bottom: var(--pp-gap-lg) !important; }
 }
 
 /* ── Term heading — mobile ───────────────────────────────────── */
@@ -1444,13 +1441,6 @@ button.btn-small.btn-secondary:disabled {
   </section>
   <div id="fee-balance-section" style="display:none;" aria-hidden="true"></div>
 
-  <div class="pp-footer-nav">
-    <a href="index.html" class="pp-btn pp-btn--ghost">
-      <i data-lucide="home" aria-hidden="true"></i>
-      Back to Website
-    </a>
-  </div>
-
 </main>
 
 
@@ -1489,7 +1479,8 @@ button.btn-small.btn-secondary:disabled {
 <script src="js/api.js?v=20261205"></script>
 <script src="script.js?v=20261129"></script>
 <script src="js/finance.js?v=20261208"></script>
-<script src="js/pupil.js?v=20261206"></script>
+<script src="js/subject-names.js?v=20261215"></script>
+<script src="js/pupil.js?v=20261215"></script>
 <script src="js/announcements.js?v=20261213"></script>
 
 <script>
