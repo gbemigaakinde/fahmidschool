@@ -216,13 +216,14 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                     <div class="sig-blk__line">Class Teacher's Signature</div>
                 </div>
             </div>
-            <div class="remark-blk">
+            <div class="remark-blk remark-blk--head">
                 <div class="remark-blk__body">
                     <div class="remark-blk__lbl">Head Teacher's Remark</div>
                     <div class="remark-blk__txt" id="head-remark">–</div>
                 </div>
                 <div class="remark-blk__sig">
                     <img id="headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
+                    <img id="headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
@@ -390,9 +391,10 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                     <div class="sig-blk__line">Class Teacher's Signature</div>
                 </div>
             </div>
-            <div class="remark-blk">
+            <div class="remark-blk remark-blk--head">
                 <div class="remark-blk__sig">
                     <img id="cum-headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
+                    <img id="cum-headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
