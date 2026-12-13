@@ -6,7 +6,7 @@
   <title>Payment Receipt — Fahmid School</title>
   <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#0A0A0A">
+  <meta name="theme-color" content="#15173a">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="Fahmid School">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -21,16 +21,16 @@
 
   <style>
     :root {
-      --ink:        #0A0A0A;
-      --ink-mid:    #3D3D3D;
-      --ink-muted:  #8A8A8A;
-      --ink-faint:  #C4C4C4;
-      --accent:     #0077B6;
-      --accent-dk:  #005B8A;
-      --accent-lt:  #E8F4FB;
-      --paper:      #F7FAFD;
+      --ink:        #15173a;
+      --ink-mid:    #474b6b;
+      --ink-muted:  #666a88;
+      --ink-faint:  #cdd0e0;
+      --accent:     #3a3da0;
+      --accent-dk:  #2c2f88;
+      --accent-lt:  #eceefb;
+      --paper:      #f8f9fc;
       --white:      #FFFFFF;
-      --rule:       #D1D9E0;
+      --rule:       #e3e5ee;
       --serif:      'Playfair Display', Georgia, serif;
       --sans:       'DM Sans', system-ui, sans-serif;
     }
@@ -38,7 +38,7 @@
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      background: #EBEBEA;
+      background: #f3f4f9;
       font-family: var(--sans);
       font-size: 13px;
       color: var(--ink);
@@ -129,19 +129,17 @@
     }
 
     .receipt__logo {
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      object-fit: cover;
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
       flex-shrink: 0;
-      border: 2px solid var(--rule);
     }
 
     .receipt__school-info { flex: 1; }
 
     .receipt__school-name {
       font-family: var(--serif);
-      font-size: 1.05rem;
+      font-size: 1.3125rem;
       font-weight: 700;
       color: var(--ink);
       letter-spacing: 0.01em;
@@ -150,7 +148,7 @@
 
     .receipt__school-contact {
       margin-top: 0.3rem;
-      font-size: 0.67rem;
+      font-size: 0.8125rem;
       color: var(--ink-muted);
       line-height: 1.6;
       font-weight: 400;
@@ -216,7 +214,7 @@
     .meta-cell:last-child { border-right: none; }
 
     .meta-cell__label {
-      font-size: 0.4rem;
+      font-size: 0.6875rem;
       font-weight: 600;
       letter-spacing: 0.08em;
       text-transform: uppercase;
@@ -225,7 +223,7 @@
     }
 
     .meta-cell__value {
-      font-size: 0.48rem;
+      font-size: 0.875rem;
       font-weight: 600;
       color: var(--ink);
       line-height: 1.2;
@@ -234,7 +232,7 @@
     .meta-cell--receipt .meta-cell__value { color: var(--accent); }
 
     .section-head {
-      font-size: 0.47rem;
+      font-size: 0.6875rem;
       font-weight: 600;
       letter-spacing: 0.13em;
       text-transform: uppercase;
@@ -252,7 +250,7 @@
     .field { display: flex; flex-direction: column; gap: 0.08rem; }
 
     .field__label {
-      font-size: 0.47rem;
+      font-size: 0.6875rem;
       font-weight: 500;
       letter-spacing: 0.07em;
       text-transform: uppercase;
@@ -260,13 +258,13 @@
     }
 
     .field__value {
-      font-size: 0.7rem;
+      font-size: 1.0625rem;
       font-weight: 600;
       color: var(--ink);
       line-height: 1.2;
     }
 
-    .field__value--class { font-size: 0.7rem; }
+    .field__value--class { font-size: 1.0625rem; }
 
     .payment-section {
       border-top: 1.5px solid var(--ink);
@@ -285,13 +283,13 @@
     .payment-row:last-child { border-bottom: none; }
 
     .payment-row__label {
-      font-size: 0.72rem;
+      font-size: 0.9375rem;
       font-weight: 400;
       color: var(--ink-mid);
     }
 
     .payment-row__value {
-      font-size: 0.72rem;
+      font-size: 0.9375rem;
       font-weight: 500;
       color: var(--ink);
     }
@@ -306,13 +304,13 @@
     }
 
     .amount-hero__label {
-      font-size: 0.72rem;
+      font-size: 0.9375rem;
       font-weight: 400;
       color: var(--ink-mid);
     }
 
     .amount-hero__amount {
-      font-size: 0.95rem;
+      font-size: 1.875rem;
       font-weight: 600;
       color: var(--ink);
       line-height: 1;
@@ -331,12 +329,12 @@
       justify-content: space-between;
       padding: 0.45rem 1rem;
       background: var(--accent-lt);
-      border: 1px solid #B3D7EC;
+      border: 1px solid #cfd2f0;
       margin-bottom: 0.5rem;
     }
 
     .balance-strip__label {
-      font-size: 0.6rem;
+      font-size: 0.75rem;
       font-weight: 600;
       letter-spacing: 0.1em;
       text-transform: uppercase;
@@ -344,7 +342,7 @@
     }
 
     .balance-strip__value {
-      font-size: 0.82rem;
+      font-size: 1.125rem;
       font-weight: 500;
       color: var(--accent-dk);
     }
@@ -376,7 +374,7 @@
     }
 
     .sig-block__label {
-      font-size: 0.57rem;
+      font-size: 0.6875rem;
       font-weight: 500;
       letter-spacing: 0.06em;
       text-transform: uppercase;
@@ -395,7 +393,7 @@
     }
 
     .footer__note {
-      font-size: 0.62rem;
+      font-size: 0.75rem;
       color: var(--ink-muted);
       line-height: 1.5;
     }
@@ -408,8 +406,8 @@
     }
 
     .footer__timestamp {
-      font-size: 0.58rem;
-      color: var(--ink-faint);
+      font-size: 0.6875rem;
+      color: var(--ink-muted);
       white-space: nowrap;
       text-align: right;
       flex-shrink: 0;
@@ -449,7 +447,7 @@
         max-width: none !important;
         width: 100% !important;
         box-shadow: none !important;
-        border: 0.5pt solid #ccc !important;
+        border: 0.5pt solid #cdd0e0 !important;
         page-break-inside: avoid;
         position: relative !important;
         overflow: hidden !important;
@@ -466,67 +464,67 @@
         print-color-adjust: exact;
       }
       .accent-bar {
-        background: #111 !important;
+        background: #15173a !important;
         height: 3pt !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
       .accent-bar--bottom {
-        background: #888 !important;
+        background: #3a3da0 !important;
         height: 2pt !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
       .receipt__header { padding: 9pt 12pt 8pt !important; }
       .receipt__logo { width: 36pt !important; height: 36pt !important; }
-      .receipt__school-name { font-size: 10pt !important; }
-      .receipt__school-contact { font-size: 6.5pt !important; }
-      .receipt__doc-type strong { font-size: 11pt !important; }
-      .receipt__doc-type span { font-size: 5.5pt !important; }
+      .receipt__school-name { font-size: 14.5pt !important; }
+      .receipt__school-contact { font-size: 9.5pt !important; }
+      .receipt__doc-type strong { font-size: 16pt !important; }
+      .receipt__doc-type span { font-size: 8pt !important; }
       .receipt__body { padding: 9pt 12pt !important; }
       .h-rule { margin: 0 12pt !important; }
       .meta-row {
-        background: #f5f5f5 !important;
+        background: #f3f4f9 !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
         margin-bottom: 8pt !important;
       }
-      .meta-cell { padding: 1.5pt 3pt !important; border-right-color: #ccc !important; }
-      .meta-cell__label { font-size: 4.5pt !important; }
-      .meta-cell__value { font-size: 5.5pt !important; }
-      .section-head { font-size: 4.5pt !important; margin-bottom: 2pt !important; }
-      .field__label { font-size: 4.5pt !important; }
-      .field__value { font-size: 7pt !important; }
+      .meta-cell { padding: 1.5pt 3pt !important; border-right-color: #cdd0e0 !important; }
+      .meta-cell__label { font-size: 7.5pt !important; }
+      .meta-cell__value { font-size: 8pt !important; }
+      .section-head { font-size: 7.5pt !important; margin-bottom: 2pt !important; }
+      .field__label { font-size: 7.5pt !important; }
+      .field__value { font-size: 10pt !important; }
       .student-grid { margin-bottom: 6pt !important; }
       .payment-section { padding-top: 5pt !important; margin-bottom: 5pt !important; }
       .payment-row { padding: 2.5pt 0 !important; }
-      .payment-row__label { font-size: 7pt !important; }
-      .payment-row__value { font-size: 7pt !important; }
+      .payment-row__label { font-size: 10pt !important; }
+      .payment-row__value { font-size: 10pt !important; }
       .amount-hero { padding: 2.5pt 0 !important; background: none !important; margin-bottom: 0 !important; }
-      .amount-hero__label { font-size: 7pt !important; color: #3D3D3D !important; }
-      .amount-hero__amount { font-size: 8pt !important; color: #0A0A0A !important; }
+      .amount-hero__label { font-size: 10pt !important; color: #474b6b !important; }
+      .amount-hero__amount { font-size: 11.5pt !important; color: #15173a !important; }
       .balance-strip {
-        background: #e8f4fb !important;
-        border-color: #a0c8e0 !important;
+        background: #eceefb !important;
+        border-color: #b8bce6 !important;
         padding: 3.5pt 8pt !important;
         margin-bottom: 4pt !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      .balance-strip__label { font-size: 6pt !important; color: #005B8A !important; }
-      .balance-strip__value { font-size: 8pt !important; color: #005B8A !important; }
-      .notes-block { font-size: 6.5pt !important; padding: 3pt 6pt !important; }
+      .balance-strip__label { font-size: 8.5pt !important; color: #2c2f88 !important; }
+      .balance-strip__value { font-size: 11.5pt !important; color: #2c2f88 !important; }
+      .notes-block { font-size: 9.5pt !important; padding: 3pt 6pt !important; }
       .signature-section { padding-top: 7pt !important; }
       .sig-block__line { height: 26pt !important; margin-bottom: 2.5pt !important; }
-      .sig-block__label { font-size: 6pt !important; }
+      .sig-block__label { font-size: 8.5pt !important; }
       .receipt__footer {
-        background: #f5f5f5 !important;
+        background: #f3f4f9 !important;
         padding: 4pt 12pt !important;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      .footer__note { font-size: 6pt !important; }
-      .footer__timestamp { font-size: 5.5pt !important; }
+      .footer__note { font-size: 8.5pt !important; }
+      .footer__timestamp { font-size: 8pt !important; }
     }
   </style>
 </head>
@@ -547,7 +545,7 @@
       <div class="accent-bar"></div>
 
       <header class="receipt__header">
-        <img class="receipt__logo" src="IMG_4628.jpeg" alt="Fahmid School Logo">
+        <img class="receipt__logo" src="icons/crest-144.png" alt="Fahmid School crest" width="56" height="56">
         <div class="receipt__school-info">
           <h1 class="receipt__school-name">Fahmid Nursery &amp; Primary School</h1>
           <p class="receipt__school-contact">
