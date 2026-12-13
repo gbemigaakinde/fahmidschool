@@ -12,7 +12,7 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
-<link rel="stylesheet" href="css/pupil-portal.css?v=20261215">
+<link rel="stylesheet" href="css/pupil-portal.css?v=20261216">
 <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
 <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
 
@@ -1475,12 +1475,12 @@ button.btn-small.btn-secondary:disabled {
 <!-- ═══════════════════════════════════════
      SCRIPTS
 ═══════════════════════════════════════ -->
-<script src="firebase-init.js?v=20261129"></script>
+<script src="firebase-init.js?v=20261216"></script>
 <script src="js/api.js?v=20261205"></script>
-<script src="script.js?v=20261129"></script>
+<script src="script.js?v=20261216"></script>
 <script src="js/finance.js?v=20261208"></script>
 <script src="js/subject-names.js?v=20261215"></script>
-<script src="js/pupil.js?v=20261215"></script>
+<script src="js/pupil.js?v=20261216"></script>
 <script src="js/announcements.js?v=20261213"></script>
 
 <script>
@@ -1587,7 +1587,7 @@ function scrollToSection(id) {
   el.style.display = 'block';
   if (window.__ppRegisterFeesObserver) window.__ppRegisterFeesObserver(el);
   requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  window.showToast?.('📊 Viewing fee balance', 'info', 2000);
+  window.showToast?.('Viewing fee balance', 'info', 2000);
 }
 window.scrollToFees    = () => scrollToSection('fee-balance-section');
 window.scrollToSection = scrollToSection;
@@ -1828,14 +1828,14 @@ async function renderPupilTestsPage() {
     }
 
     const statusPill = resit
-      ? '<span class="cbt-status-pill cbt-status-pill--open">↻ Retake allowed</span>'
+      ? '<span class="cbt-status-pill cbt-status-pill--open"><i data-lucide="rotate-ccw" class="pp-inline-icon" aria-hidden="true"></i> Retake allowed</span>'
       : done
-      ? '<span class="cbt-status-pill cbt-status-pill--done">✓ Completed</span>'
+      ? '<span class="cbt-status-pill cbt-status-pill--done"><i data-lucide="check" class="pp-inline-icon" aria-hidden="true"></i> Completed</span>'
       : windowStatus === 'upcoming'
-        ? '<span class="cbt-status-pill cbt-status-pill--upcoming">⏳ Scheduled</span>'
+        ? '<span class="cbt-status-pill cbt-status-pill--upcoming"><i data-lucide="clock" class="pp-inline-icon" aria-hidden="true"></i> Scheduled</span>'
         : windowStatus === 'expired'
           ? '<span class="cbt-status-pill cbt-status-pill--expired">Expired</span>'
-          : '<span class="cbt-status-pill cbt-status-pill--open">● Open</span>';
+          : '<span class="cbt-status-pill cbt-status-pill--open"><span class="cbt-status-dot" aria-hidden="true"></span> Open</span>';
 
     const canTake = !done && windowStatus === 'open';
 
@@ -1854,7 +1854,7 @@ async function renderPupilTestsPage() {
       actionHTML = `
         <div class="cbt-test-card__action">
           <span class="pp-action-btn" style="opacity:0.6;cursor:not-allowed;display:inline-flex;align-items:center;justify-content:center;padding:10px 20px;background:#f1f5f9;color:#64748b;border:1.5px solid #e2e8f0;">
-            ${windowStatus === 'upcoming' ? '⏳ Not yet open' : '✗ Expired'}
+            ${windowStatus === 'upcoming' ? '<i data-lucide="clock" class="pp-inline-icon" aria-hidden="true"></i>&nbsp;Not yet open' : '<i data-lucide="circle-x" class="pp-inline-icon" aria-hidden="true"></i>&nbsp;Expired'}
           </span>
         </div>`;
     }

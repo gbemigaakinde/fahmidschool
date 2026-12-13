@@ -402,7 +402,14 @@ window.showToast = function (message, type = 'info', duration = 3000) {
   toast.setAttribute('role', 'alert');
 
   const icons = { success: '✓', danger: '✕', warning: '⚠', info: 'ℹ' };
-  if (icons[type]) {
+  const lucideIcons = { success: 'circle-check', danger: 'circle-x', warning: 'triangle-alert', info: 'info' };
+  if (window.lucide && lucideIcons[type]) {
+    // Pages that load the Lucide icon library get a drawn icon.
+    const holder = document.createElement('span');
+    holder.style.cssText = 'display:inline-flex;flex-shrink:0;';
+    holder.innerHTML = `<i data-lucide="${lucideIcons[type]}" aria-hidden="true" style="width:18px;height:18px;"></i>`;
+    toast.appendChild(holder);
+  } else if (icons[type]) {
     const icon = document.createElement('span');
     icon.textContent = icons[type];
     icon.style.cssText = 'font-size:1.1em;flex-shrink:0;';
@@ -414,6 +421,7 @@ window.showToast = function (message, type = 'info', duration = 3000) {
   toast.appendChild(msg);
 
   container.appendChild(toast);
+  if (window.lucide) window.lucide.createIcons();
   requestAnimationFrame(() => toast.classList.add('show'));
 
   setTimeout(() => {

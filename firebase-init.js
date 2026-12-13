@@ -174,7 +174,7 @@ window.handleError = function(error, fallbackMessage = 'An error occurred') {
   }
 
   if (errorCode === 'unauthenticated' || errorCode === 'auth/unauthenticated') {
-    userMessage = '🔒 You must be logged in to perform this action.';
+    userMessage = 'You must be logged in to perform this action.';
     if (window.showToast) {
       window.showToast(userMessage, 'danger', 3000);
     } else {
