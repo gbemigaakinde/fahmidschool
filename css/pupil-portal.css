@@ -1291,8 +1291,9 @@
     display: flex;
   }
 
+  /* The footer already leaves room for the bottom menu. */
   .pp-main {
-    padding-bottom: calc(var(--pp-gap-2xl) + 72px);
+    padding-bottom: var(--pp-gap-lg);
   }
 
   .pp-footer {
