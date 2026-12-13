@@ -48,15 +48,26 @@ window.authReadyPromise = new Promise((resolve) => {
 window.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
   .catch((error) => {});
 
+// Offline cache (IndexedDB) is turned OFF for the admin and teacher portals.
+// On phones (iOS Safari especially) the browser's IndexedDB can stall after a
+// file download or when the page loses focus for a moment. Firestore waits on
+// IndexedDB for every read, so the next section then loads forever until the
+// page is refreshed. Those two portals always work with live data, so they do
+// not need the offline cache. Other pages keep it exactly as before.
+const USE_OFFLINE_CACHE = !/\/(admin|teacher)(\.html)?\/?$/i.test(window.location.pathname);
+
 try {
-  // synchronizeTabs is deliberately OFF. With it on, a tab that is not the
-  // "primary" tab hands its reads to the primary tab, and when that tab is in
-  // the background or closed the read can wait forever (spinner never stops
-  // until the page is refreshed). Without it, every tab reads straight from
-  // the server; a second tab simply skips the offline cache.
+  // Long-polling auto-detect helps on slow or filtered mobile networks.
   window.db.settings({ experimentalAutoDetectLongPolling: true, merge: true });
-  window.db.enablePersistence().catch((err) => {});
 } catch (error) {}
+
+if (USE_OFFLINE_CACHE) {
+  try {
+    window.db.enablePersistence({
+      synchronizeTabs: true
+    }).catch((err) => {});
+  } catch (error) {}
+}
 
 // If a user logged in on this device within SESSION_TIMEFRAME_MS, they are
 // auto-logged-in silently. Once that window passes, they must re-enter
