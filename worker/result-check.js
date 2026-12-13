@@ -14,6 +14,8 @@
  * "too many wrong passwords" counter (collection: result_check_attempts).
  */
 
+import { reportSheets, formatResumption } from './report-card.js';
+
 const TERMS = ['First Term', 'Second Term', 'Third Term'];
 const TICKET_SECONDS = 10 * 60;            // other terms can be viewed this long without typing again
 const WINDOW_MS = 15 * 60 * 1000;
@@ -76,8 +78,9 @@ export async function handleResultCheck(request, env, db) {
       ticket = await makeTicket(env, uid);
     }
 
-    const card = await buildReport(env, db, uid, String(form.get('period') || ''));
-    return page(site, 'Report Card', reportHtml(site, card, ticket), { zoom: true });
+    const card = await buildReport(env, db, site, uid, String(form.get('period') || ''));
+    return page(site, 'Termly Report Card', reportHtml(site, card, ticket),
+      card.periods.length ? { script: true, crest: await imageData(site + '/IMG_4629.png') } : {});
   } catch (err) {
     const known = err instanceof Stop;
     if (!known) console.error('Result check error:', err && err.stack ? err.stack : err);
@@ -219,7 +222,7 @@ async function readTicket(env, ticket) {
 const sessionYear = s => parseInt(String(s).split('/')[0], 10) || 0;
 const norm = s => String(s || '').trim().toLowerCase();
 
-async function buildReport(env, db, uid, wanted) {
+async function buildReport(env, db, site, uid, wanted) {
   const [pupilDoc, rows, settingsDoc] = await Promise.all([
     db.fsGet(env, 'pupils/' + uid),
     db.fsQuery(env, 'results', [['pupilId', uid], ['status', 'approved']]),
@@ -239,56 +242,124 @@ async function buildReport(env, db, uid, wanted) {
   if (!periods.length) return { name: pupil.name || '', periods };
 
   const period = map.get(wanted) || periods[0];       // newest approved result by default
-  const mine = rows.filter(r => r.data.session === period.session && r.data.term === period.term);
-  const docId = `${uid}_${period.session.replace(/\//g, '-')}_${period.term}`;
-  const optional = p => p.catch(() => null);
+  const isCurrent = period.session === settings.session && period.term === settings.term;
 
-  const [klass, attendance, traits, skills, remarks] = await Promise.all([
-    classInfo(env, db, pupil),
-    optional(db.fsGet(env, 'attendance/' + docId)),
-    optional(db.fsGet(env, 'behavioral_traits/' + docId)),
-    optional(db.fsGet(env, 'psychomotor_skills/' + docId)),
-    optional(db.fsGet(env, 'remarks/' + docId))
-  ]);
+  // Same rule as print-results: a past term comes from its locked record, if it has one.
+  let model = null, frozen = false;
+  if (!isCurrent) {
+    const snap = await db.fsGet(env, 'report_snapshots/' + docId(uid, period.session, period.term)).catch(() => null);
+    if (snap) { model = snap.data; frozen = true; }
+  }
+  if (!model) model = await liveModel(env, db, uid, pupil, rows, period);
+  if (isCurrent) model.resumption = formatResumption(lagos(settings.resumptionDate));
+  model.term = period.term;
+  model.session = period.session;
 
-  const stats = await optional(classStats(env, db, uid, mine, pupil, period)) || {};
-  const num = v => typeof v === 'number' ? v : null;
-  const subjects = mine.map(r => {
-    const d = r.data;
-    return Object.assign({
-      subject: d.subject || 'Unknown Subject',
-      assignment: num(d.assignment), midterm: num(d.midterm), project: num(d.project),
-      ca: num(d.caScore) || 0, exam: num(d.examScore) || 0
-    }, stats[norm(d.subject)]);
-  }).sort((a, b) => a.subject.localeCompare(b.subject));
-
-  return {
-    name: pupil.name || '-', periods, period, subjects, klass,
-    gender: pupil.gender || '-', admissionNo: pupil.admissionNo || '-',
-    attendance: attendance ? attendance.data : {},
-    traits: lowerKeys(traits), skills: lowerKeys(skills),
-    remarks: remarks ? remarks.data : {},
-    resumption: period.session === settings.session ? formatDate(settings.resumptionDate) : '-'
-  };
+  return { periods, period, currentSession: settings.session, model, signatures: await signaturesFor(env, db, site, model, frozen) };
 }
 
-function lowerKeys(doc) {
+const docId = (uid, session, term) => `${uid}_${session.replace(/\//g, '-')}_${term}`;
+// The server clock is UTC; the school's dates are Lagos time.
+const lagos = v => v instanceof Date ? new Date(v.getTime() + 60 * 60 * 1000) : v;
+const num = v => typeof v === 'number' ? v : null;
+
+// Same data as ReportFreeze.buildModel() in js/report-freeze.js
+async function liveModel(env, db, uid, pupil, rows, period) {
+  const mine = rows.filter(r => r.data.session === period.session && r.data.term === period.term);
+  const id = docId(uid, period.session, period.term);
+  const read = path => db.fsGet(env, path).then(d => d ? d.data : null).catch(() => null);
+
+  const [className, attendance, traits, skills, remarks, stats] = await Promise.all([
+    classNameFor(env, db, pupil, mine),
+    read('attendance/' + id),
+    read('behavioral_traits/' + id),
+    read('psychomotor_skills/' + id),
+    read('remarks/' + id),
+    classStats(env, db, uid, mine, pupil, period).catch(() => ({}))
+  ]);
+
+  const model = {
+    student: { name: pupil.name || '-', gender: pupil.gender || '-', admissionNo: pupil.admissionNo || '-', className },
+    rows: mine.map(r => {
+      const d = r.data;
+      return Object.assign({
+        subject: d.subject || 'Unknown Subject',
+        assignment: num(d.assignment), midterm: num(d.midterm), project: num(d.project),
+        caScore: num(d.caScore) || 0, examScore: num(d.examScore) || 0,
+        classAverage: null, position: null, classSize: null
+      }, stats[norm(d.subject)]);
+    }),
+    attendance,
+    traits: keyed(traits),
+    skills: keyed(skills),
+    remarks: {
+      teacher: remarks && typeof remarks.teacherRemark === 'string' ? remarks.teacherRemark : '-',
+      head: remarks && typeof remarks.headRemark === 'string' ? remarks.headRemark : '-'
+    },
+    resumption: '-'
+  };
+
+  if (period.term === 'Third Term') {              // whole-session summary sheet
+    const byTerm = { 'First Term': [], 'Second Term': [], 'Third Term': [] };
+    rows.forEach(r => {
+      const d = r.data;
+      if (d.session !== period.session || !byTerm[d.term]) return;
+      byTerm[d.term].push({ subject: d.subject || 'Unknown Subject', total: (num(d.caScore) || 0) + (num(d.examScore) || 0) });
+    });
+    model.cumulative = { byTerm, attendance: await Promise.all(TERMS.map(t => read('attendance/' + docId(uid, period.session, t)))) };
+  }
+  return model;
+}
+
+const SKIP_KEYS = new Set(['pupilId', 'term', 'teacherId', 'updatedAt', 'session', 'sessionStartYear', 'sessionEndYear', 'sessionTerm']);
+function keyed(data) {
   const out = {};
-  Object.entries(doc ? doc.data : {}).forEach(([k, v]) => { out[k.toLowerCase()] = v; });
+  Object.entries(data || {}).forEach(([k, v]) => { if (!SKIP_KEYS.has(k)) out[k] = v instanceof Date ? null : v; });
   return out;
 }
 
-async function classInfo(env, db, pupil) {
-  let id = null, name = '-';
-  if (pupil.class && typeof pupil.class === 'object') {
-    id = pupil.class.id || null;
-    name = pupil.class.name || '-';
-  } else if (typeof pupil.class === 'string') {
-    name = pupil.class;
-    const found = await db.fsQuery(env, 'classes', [['name', name]], 1).catch(() => []);
-    if (found.length) id = found[0].id;
+// Same order of preference as resolveClass() in js/report-freeze.js
+async function classNameFor(env, db, pupil, mine) {
+  const first = field => { const r = mine.find(x => x.data[field]); return r ? r.data[field] : null; };
+  const byId = id => db.fsGet(env, 'classes/' + id).then(d => d ? d.data.name || '' : '').catch(() => '');
+  const resultClassId = first('classId');
+  let name = resultClassId ? await byId(resultClassId) : '';
+  if (!name) name = first('className') || '';
+  if (!name && pupil.class) {
+    if (typeof pupil.class === 'object') name = pupil.class.name || (pupil.class.id ? await byId(pupil.class.id) : '');
+    else name = String(pupil.class);
   }
-  return { id, name };
+  return name || pupil.finalClass || '-';
+}
+
+// Locked records use the signatures archived with them; the live term uses today's files.
+async function signaturesFor(env, db, site, model, frozen) {
+  if (frozen) {
+    const hashes = model.sigHash || {};
+    const load = h => h ? db.fsGet(env, 'report_signatures/' + h).then(d => d ? d.data.dataUrl : null).catch(() => null) : null;
+    const [teacher, head] = await Promise.all([load(hashes.teacher), load(hashes.head)]);
+    return { teacher, head };
+  }
+  const slug = String(model.student.className || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const [teacher, head] = await Promise.all([
+    slug ? imageData(site + '/images/teacher-signature/' + slug + '.png') : null,
+    imageData(site + '/images/headteacher-signature/signature.png')
+  ]);
+  return { teacher, head };
+}
+
+// The image is embedded in the page, because the browser may not read the pixels of another site's image.
+async function imageData(url) {
+  try {
+    const res = await fetch(url);
+    const type = (res.headers.get('content-type') || '').split(';')[0];
+    if (!res.ok || !type.startsWith('image/')) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length < 64) return null;
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return `data:${type};base64,${btoa(s)}`;
+  } catch (e) { return null; }
 }
 
 async function classStats(env, db, uid, mine, pupil, period) {
@@ -317,52 +388,6 @@ async function classStats(env, db, uid, mine, pupil, period) {
   return stats;
 }
 
-/* ───────────── grading and wording (same rules as print-results) ───────────── */
-
-function grade(score) {
-  if (score >= 75) return 'A1';
-  if (score >= 70) return 'B2';
-  if (score >= 65) return 'B3';
-  if (score >= 60) return 'C4';
-  if (score >= 55) return 'C5';
-  if (score >= 50) return 'C6';
-  if (score >= 45) return 'D7';
-  if (score >= 40) return 'D8';
-  return 'F9';
-}
-const REMARK = { A1: 'Excellent', B2: 'Very Good', B3: 'Good', C4: 'Credit', C5: 'Credit', C6: 'Credit', D7: 'Pass', D8: 'Pass', F9: 'Fail' };
-
-const ABBR = {
-  'christian religious knowledge': 'C.R.K', 'christian religious studies': 'C.R.S',
-  'islamic religious knowledge': 'I.R.K', 'islamic religious studies': 'I.R.S',
-  'social studies': 'Social Studies', 'physical and health education': 'P.H.E',
-  'physical education': 'Phys. Edu.', 'health education': 'Health Edu.',
-  'cultural and creative arts': 'C.C.A', 'creative arts': 'Creative Arts',
-  'basic science and technology': 'Basic Sci. & Tech.', 'basic science': 'Basic Science',
-  'basic technology': 'Basic Tech.', 'agricultural science': 'Agric. Science',
-  'computer studies': 'Computer Stud.', 'information technology': 'ICT',
-  'civic education': 'Civic Edu.', 'home economics': 'Home Econ.',
-  'vocational aptitude': 'Vocational Apt.', 'quantitative reasoning': 'Quant. Reasoning',
-  'verbal reasoning': 'Verbal Reasoning', 'english language': 'English Lang.',
-  'literature in english': 'Literature', 'business studies': 'Business Stud.'
-};
-function shortSubject(name) {
-  const key = norm(name).replace(/\s+/g, ' ');
-  if (ABBR[key]) return ABBR[key];
-  return name.length > 22 ? name.substring(0, 19) + '...' : name;
-}
-function ordinal(n) {
-  const t = n % 100;
-  if (t >= 11 && t <= 13) return n + 'th';
-  return n + (['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-}
-function formatDate(v) {
-  if (!(v instanceof Date)) return v || '-';
-  const d = new Date(v.getTime() + 60 * 60 * 1000);      // Lagos time
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  return `${ordinal(d.getUTCDate())} ${months[d.getUTCMonth()]}, ${d.getUTCFullYear()}`;
-}
-
 /* ───────────── HTML ───────────── */
 
 // Everything that comes from the database or the visitor goes through this.
@@ -379,19 +404,18 @@ function page(site, title, body, opts) {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="${opts && opts.script ? 'width=device-width, initial-scale=1.0, minimum-scale=0.25, user-scalable=yes' : 'width=device-width, initial-scale=1'}">
+<meta name="color-scheme" content="light">
 <meta name="robots" content="noindex, nofollow">
 <title>${esc(title)} – Fahmid Nursery &amp; Primary School</title>
 <link rel="icon" type="image/jpeg" href="${esc(site)}/IMG_4628.jpeg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap">
-${((opts && opts.styles) || ['css/result-slip.css?v=1']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
+${((opts && opts.styles) || ['css/result-slip.css?v=3']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
 </head>
 <body${opts && opts.bodyClass ? ` class="${opts.bodyClass}"` : ''}>
 ${body}
-<script nonce="${nonce}">
-var b = document.getElementById('print-btn');
-if (b) { b.hidden = false; b.addEventListener('click', function () { window.print(); }); }
-</script>
+${opts && opts.script ? `<script nonce="${nonce}">window.reportCrest=${JSON.stringify(opts.crest || '')};</script>
+<script nonce="${nonce}" src="${esc(site)}/js/result-slip.js?v=1"></script>` : ''}
 </body>
 </html>`;
   return new Response(html, {
@@ -400,7 +424,7 @@ if (b) { b.hidden = false; b.addEventListener('click', function () { window.prin
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store, max-age=0',
       'Content-Security-Policy': `default-src 'none'; style-src ${site} https://fonts.googleapis.com 'unsafe-inline'; ` +
-        `font-src https://fonts.gstatic.com; img-src ${site}; script-src 'nonce-${nonce}'; form-action 'self'; ` +
+        `font-src https://fonts.gstatic.com; img-src ${site} data:; script-src 'nonce-${nonce}'; form-action 'self'; ` +
         `base-uri 'none'; frame-ancestors 'none'`,
       'Referrer-Policy': 'same-origin',
       'X-Content-Type-Options': 'nosniff',
@@ -456,135 +480,35 @@ function errorHtml(site, message, identifier) {
 </footer>`;
 }
 
-function periodPicker(card, ticket) {
-  if (card.periods.length < 2) return '';
-  return `<div class="periods no-print"><p>See another term:</p>
-<form method="post" action="/results/check">
-<input type="hidden" name="ticket" value="${esc(ticket)}">
-${card.periods.map(p => `<button name="period" value="${esc(p.key)}" aria-current="${p.key === card.period.key}">${esc(p.term)} ${esc(p.session)}</button>`).join('\n')}
-</form></div>`;
-}
-
+// Toolbar (same controls as print-results) followed by the report card itself.
 function reportHtml(site, card, ticket) {
-  const done = `<a href="${esc(site)}/check-result.html" class="btn btn-ghost">✓ Done – close my result</a>`;
+  const close = `${esc(site)}/check-result.html`;
   if (!card.periods.length) {
-    return `<div class="notice"><p><strong>${esc(card.name)}</strong>, there is no approved result for you yet.</p>
-<p style="margin:10px 0 18px">Please check again later or ask your class teacher.</p>${done}</div>`;
+    return `<div class="empty-report">
+  <h2>No result yet</h2>
+  <p><strong>${esc(card.name)}</strong>, there is no approved result for you yet. Please check again later or ask your class teacher.</p>
+  <a href="${close}" class="abar-btn abar-btn--solid">Done – close my result</a>
+</div>`;
   }
-
-  const s = card.subjects;
-  const total = s.reduce((a, r) => a + r.ca + r.exam, 0);
-  const average = (total / s.length).toFixed(1);
-  const avgGrade = grade(parseFloat(average));
-  const sizes = {};
-  s.forEach(r => { if (r.classSize != null) sizes[r.classSize] = (sizes[r.classSize] || 0) + 1; });
-  const classSize = (Object.entries(sizes).sort((a, b) => b[1] - a[1])[0] || [])[0];
-
-  const rows = s.map(r => {
-    const score = r.ca + r.exam;
-    const g = grade(score);
-    return `<tr><td>${esc(shortSubject(r.subject))}</td><td>${dash(r.assignment)}</td><td>${dash(r.midterm)}</td><td>${dash(r.project)}</td>` +
-      `<td class="col-total">${esc(r.ca)}</td><td>${esc(r.exam)}</td><td class="col-total">${esc(score)}</td>` +
-      `<td>${dash(r.classAverage)}</td><td>${r.position != null ? ordinal(r.position) + '/' + r.classSize : '–'}</td>` +
-      `<td class="grade-${g}">${g}</td><td>${REMARK[g]}</td></tr>`;
-  }).join('\n');
-
-  const items = (list, data) => list.map(([label, key]) =>
-    `<div class="tr-item"><span class="tr-item__lbl">${label}</span><span class="trait-value">${dash(data[key])}</span></div>`).join('');
-  const count = k => typeof card.attendance[k] === 'number' ? card.attendance[k] : '–';
-  const text = v => typeof v === 'string' && v ? esc(v) : '–';
-  const slug = card.klass.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  const img = p => `<img class="sig-img" alt="" src="${esc(site)}/${p}">`;
-  // Shrink long report cards so they always print on one A4 page.
-  const zoom = Math.min(1, 1040 / (760 + 22 * s.length)).toFixed(3);
-  const cell = (label, value) => `<div class="id-cell"><span class="id-cell__lbl">${label}</span><span class="id-cell__val">${esc(value)}</span></div>`;
-  const perf = (label, value, cls) => `<div class="perf-row"><span class="perf-row__lbl">${label}</span><span class="perf-row__val ${cls || ''}">${value}</span></div>`;
-  const head = (title) => `<div class="section__hd"><span class="section__title">${title}</span></div>`;
+  const options = card.periods.map(p => {
+    const label = p.session === card.currentSession ? p.term : `${p.term} ${p.session}`;
+    return `<option value="${esc(p.key)}"${p.key === card.period.key ? ' selected' : ''}>${esc(label)}</option>`;
+  }).join('');
 
   return `<div class="ctrl no-print">
-  ${done}
-  <button class="btn btn-primary" id="print-btn" type="button" hidden>🖨 Print / Save as PDF</button>
+    <div>
+        <a href="${close}" class="btn btn-ghost">← Done – close my result</a>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+        <form class="term-pill" method="post" action="/results/check">
+            <input type="hidden" name="ticket" value="${esc(ticket)}">
+            <label for="print-term">Term</label>
+            <select id="print-term" name="period">${options}</select>
+            <noscript><button>Open</button></noscript>
+        </form>
+        <button class="btn btn-primary" id="print-btn" type="button" hidden>Print Report Card</button>
+    </div>
 </div>
-${periodPicker(card, ticket)}
-<div class="page-fit">
-<div class="doc" style="--print-zoom:${zoom}">
-  <img class="watermark" src="${esc(site)}/IMG_4629.png" alt="" aria-hidden="true">
-  <div class="doc-hd">
-    <div class="doc-hd__logo"><img src="${esc(site)}/IMG_4629.png" alt="School logo"></div>
-    <div class="doc-hd__info">
-      <div>
-        <div class="doc-hd__name">Fahmid Nursery &amp; Primary School</div>
-        <div class="doc-hd__tagline">Academic Excellence; Our Duty, Our Right.</div>
-        <div class="doc-hd__contact">18 Shittu Street, Adura Bus Stop, Lagos &nbsp;·&nbsp; +2348061427297 &nbsp;·&nbsp; fahmidschool@gmail.com</div>
-      </div>
-      <div class="doc-hd__right">
-        <div class="doc-hd__badge">${esc(card.period.term)}</div>
-        <div class="doc-hd__session">Session: ${esc(card.period.session)}</div>
-      </div>
-    </div>
-  </div>
-  <div class="doc-title"><div class="doc-title__text">Academic Report Card</div></div>
-  <div class="doc-body">
-    <div class="section">${head('Pupil Profile')}
-      <div class="id-grid">${cell('Pupil Name', card.name)}${cell('Admission No.', card.admissionNo)}${cell('Class', card.klass.name)}${cell('Gender', card.gender)}</div>
-    </div>
-    <div class="section">${head('Attendance')}
-      <div class="att-row">${[['timesOpened', 'Days School Opened'], ['timesPresent', 'Days Present'], ['timesAbsent', 'Days Absent']]
-        .map(([k, l]) => `<div class="att-card"><div class="att-card__n">${count(k)}</div><div class="att-card__lbl">${l}</div></div>`).join('')}</div>
-    </div>
-    <div class="row-ac">
-      <div class="section section--academic">${head('Academic Performance')}
-        <div class="ac-table-wrap"><table class="ac-table">
-          <colgroup>${[20, 8, 9, 8, 9, 7, 7, 8, 8, 6, 10].map(w => `<col style="width:${w}%">`).join('')}</colgroup>
-          <thead>
-            <tr><th rowspan="2">Subject</th><th colspan="4">Continuous Assessment</th><th rowspan="2">Exam<br>(60)</th><th rowspan="2">Total<br>(100)</th><th rowspan="2">Class<br>Avg</th><th rowspan="2">Pos.</th><th rowspan="2">Grade</th><th rowspan="2">Remark</th></tr>
-            <tr><th>Assign<br>(10)</th><th>Mid-term<br>(20)</th><th>Project<br>(10)</th><th>CA Total<br>(40)</th></tr>
-          </thead>
-          <tbody>
-${rows}
-          </tbody>
-        </table></div>
-      </div>
-      <div class="section">${head('Performance Summary')}
-        <div class="perf-body">
-          ${perf('Total Score', `${total} / ${s.length * 100}`)}
-          ${perf('No. of Subjects', s.length)}
-          ${perf('Average Score', average + '%')}
-          ${perf('Overall Grade', avgGrade, 'grade-' + avgGrade)}
-          ${perf('Class Size', classSize || '–')}
-        </div>
-      </div>
-    </div>
-    <div class="key"><div class="key__title">Grading System</div><div class="key__items">
-      ${[['A1', '75–100'], ['B2', '70–74'], ['B3', '65–69'], ['C4', '60–64'], ['C5', '55–59'], ['C6', '50–54'], ['D7', '45–49'], ['D8', '40–44'], ['F9', '0–39']]
-        .map(([g, r]) => `<div class="key__item"><strong class="grade-${g}">${g}</strong>&nbsp;${r}&nbsp;${REMARK[g]}</div>`).join('')}
-    </div></div>
-    <div class="row-traits">
-      <div class="section">${head('Behavioral &amp; Affective Traits')}
-        <div class="scale-note">5-pt scale &nbsp;·&nbsp; 1 = Poor &nbsp;·&nbsp; 5 = Excellent</div>
-        <div class="tr-grid tr-grid--3col">${items([['Punctuality', 'punctuality'], ['Neatness', 'neatness'], ['Politeness', 'politeness'], ['Honesty', 'honesty'], ['Obedience', 'obedience'], ['Cooperation', 'cooperation'], ['Attentiveness', 'attentiveness'], ['Leadership', 'leadership'], ['Self Control', 'selfcontrol'], ['Creativity', 'creativity']], card.traits)}</div>
-      </div>
-      <div class="section">${head('Psychomotor Skills')}
-        <div class="scale-note">5-pt &nbsp;·&nbsp; 1 = Poor &nbsp;·&nbsp; 5 = Excellent</div>
-        <div class="tr-grid tr-grid--2col">${items([['Handwriting', 'handwriting'], ['Drawing', 'drawing'], ['Sports', 'sports'], ['Craft Work', 'craft'], ['Verbal', 'verbal'], ['Coordination', 'coordination']], card.skills)}</div>
-      </div>
-    </div>
-    <div class="bottom-strip">
-      <div class="remark-blk">
-        <div class="remark-blk__body"><div class="remark-blk__lbl">Class Teacher's Remark</div><div class="remark-blk__txt">${text(card.remarks.teacherRemark)}</div></div>
-        <div class="remark-blk__sig">${slug ? img('images/teacher-signature/' + slug + '.png') : ''}<div class="sig-blk__line">Class Teacher's Signature</div></div>
-      </div>
-      <div class="remark-blk">
-        <div class="remark-blk__body"><div class="remark-blk__lbl">Head Teacher's Remark</div><div class="remark-blk__txt">${text(card.remarks.headRemark)}</div></div>
-        <div class="remark-blk__sig">${img('images/headteacher-signature/signature.png')}<div class="sig-blk__line">Head Teacher's Signature</div></div>
-      </div>
-    </div>
-  </div>
-  <div class="resumption-bar"><span class="resumption-bar__lbl">Next Term Resumes</span><span class="resumption-bar__val">${esc(card.resumption)}</span></div>
-  <div class="doc-ft">
-    <span class="doc-ft__txt">Official academic document — Fahmid Nursery &amp; Primary School</span>
-    <div class="doc-ft__badge"><span class="doc-ft__dot"></span><span class="doc-ft__badge-txt">Verified &amp; Approved</span></div>
-  </div>
-</div>
-</div>`;
+
+${reportSheets(site, card.model, card.signatures)}`;
 }
