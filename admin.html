@@ -47,13 +47,13 @@
     <!-- App scripts — UNCHANGED (pure business logic) -->
     <script src="firebase-init.js?v=20261129"></script>
     <script src="js/api.js?v=20261205"></script>
-    <script src="js/report-freeze.js?v=20261216"></script>
+    <script src="js/report-freeze.js?v=20261220"></script>
     <script src="js/finance.js?v=20261208"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
-    <script src="js/admin.js?v=20261214"></script>
+    <script src="js/admin.js?v=20261220"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20261214"></script>
     <script src="js/school-calendar-admin.js?v=20261214"></script>
@@ -880,6 +880,29 @@
                     </button>
                     <button class="btn btn-secondary" onclick="clearResultsFilter()">
                         <i data-lucide="rotate-ccw"></i> Clear Filters
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bulk print: every report card of the class selected above, in one print job -->
+            <div class="form-section" id="bulk-print-section">
+                <h3><i data-lucide="printer"></i> Print Class Results</h3>
+                <p class="panel-note">Choose a session and class above, pick a term, then print all of that class's report cards in one go (no need to select a pupil).</p>
+                <div class="form-row form-row-3">
+                    <div class="form-group">
+                        <label for="bulk-print-term"><strong>Term</strong></label>
+                        <select id="bulk-print-term">
+                            <option value="">-- Select Term --</option>
+                            <option value="First Term">First Term</option>
+                            <option value="Second Term">Second Term</option>
+                            <option value="Third Term">Third Term</option>
+                        </select>
+                        <small>Only approved results are printed</small>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button class="btn" id="bulk-print-btn" onclick="openBulkPrint()" disabled>
+                        <i data-lucide="printer"></i> Print Class Results
                     </button>
                 </div>
             </div>

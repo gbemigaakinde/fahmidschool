@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="browser-check.js?v=20261130"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Print Class Results | Fahmid Nursery and Primary School</title>
+
+    <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
+    <link rel="apple-touch-icon" href="/IMG_4628.jpeg">
+
+    <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
+    <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
+    <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Serif+Display&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+
+    <!--
+        BULK CLASS PRINT
+        Prints every report card of one class in a single print job.
+        The report-card design itself (its CSS and its two sheet templates) is NOT copied here:
+        js/print-class.js reads it from print-results.html when the page opens, and inserts
+        that CSS just before the #bp-ui-css block below. So the bulk card is always the same
+        card as the single-pupil one.
+    -->
+    <style id="bp-ui-css">
+/* ── Screen controls (everything here is hidden when printing) ─────────────── */
+:root { --bp-navy:#272a7a; --bp-navy-2:#3a3da0; --bp-deep:#15173a; --bp-sky:#eef0fb; --bp-line:#cdd0e0; --bp-ink:#171a3b; --bp-ink-3:#666a88; }
+html, body { background:#eef0f6; }
+body { padding:0 0 48px; font-family:'DM Sans','Helvetica Neue',Arial,system-ui,sans-serif; color:var(--bp-ink); }
+
+.bp-bar { position:sticky; top:0; z-index:50; display:flex; align-items:center; justify-content:space-between; gap:10px 18px; flex-wrap:wrap;
+          padding:10px 20px; background:var(--bp-deep); color:#fff; box-shadow:0 2px 10px rgba(21,23,58,.3); }
+.bp-bar__main { display:flex; align-items:center; gap:14px 18px; flex-wrap:wrap; min-width:0; }
+.bp-back { color:#cfe6f4; font-size:13px; font-weight:600; text-decoration:none; white-space:nowrap; }
+.bp-back:hover { text-decoration:underline; }
+.bp-titles { min-width:0; }
+.bp-titles h1 { margin:0; font-size:16px; font-weight:700; line-height:1.25; letter-spacing:-.005em; }
+.bp-titles p  { margin:2px 0 0; font-size:12.5px; color:#cfd2f0; line-height:1.3; }
+
+.bp-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px; padding:0 18px; border:1px solid rgba(255,255,255,.28);
+          border-radius:8px; background:rgba(255,255,255,.1); color:#fff; font:inherit; font-size:14px; font-weight:650; text-decoration:none; cursor:pointer; white-space:nowrap;
+          transition:background-color .15s, opacity .15s; }
+.bp-btn:hover:not(:disabled) { background:rgba(255,255,255,.2); }
+.bp-btn:focus-visible { outline:2px solid #cfe6f4; outline-offset:2px; }
+.bp-btn--primary { background:var(--bp-navy-2); border-color:var(--bp-navy-2); }
+.bp-btn--primary:hover:not(:disabled) { background:#2c2f88; }
+.bp-btn:disabled { opacity:.55; cursor:not-allowed; }
+.bp-btn--on-light { background:var(--bp-navy-2); border-color:var(--bp-navy-2); color:#fff; }
+
+.bp-wrap { max-width:1120px; margin:0 auto; padding:14px 12px 0; }
+
+.bp-panel { margin:0 0 12px; padding:14px 16px; background:#fff; border:1px solid var(--bp-line); border-radius:10px; }
+.bp-progress { height:8px; border-radius:99px; background:#e3e5ee; overflow:hidden; }
+.bp-progress__fill { width:0; height:100%; background:var(--bp-navy-2); border-radius:99px; transition:width .25s ease; }
+#bp-status { margin:10px 0 0; font-size:13.5px; font-weight:600; color:var(--bp-ink-3); }
+
+.bp-note { margin:0 0 8px; padding:9px 13px; border-radius:8px; font-size:13px; line-height:1.45; border:1px solid; }
+.bp-note--info { background:#eef6fb; color:#2c2f88; border-color:#cfd2f0; }
+.bp-note--warn { background:#fffbeb; color:#92400e; border-color:#fde68a; }
+.bp-note--bad  { background:#fef2f2; color:#991b1b; border-color:#fecaca; }
+.bp-link { background:none; border:0; padding:0; margin-left:6px; color:inherit; font:inherit; font-weight:700; text-decoration:underline; cursor:pointer; }
+
+.bp-roster { margin:0 0 12px; background:#fff; border:1px solid var(--bp-line); border-radius:10px; }
+.bp-roster[hidden] { display:none; }
+.bp-roster > summary { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 16px; cursor:pointer; font-size:14px; font-weight:650; list-style:none; }
+.bp-roster > summary::-webkit-details-marker { display:none; }
+.bp-roster > summary::after { content:'Choose pupils'; font-size:12.5px; font-weight:600; color:var(--bp-navy-2); }
+.bp-roster[open] > summary::after { content:'Hide'; }
+.bp-roster__body { padding:4px 16px 14px; border-top:1px solid var(--bp-line); }
+.bp-roster__tools { display:flex; gap:8px; margin:10px 0; }
+.bp-chip { padding:5px 12px; border:1px solid var(--bp-line); border-radius:99px; background:#fff; color:var(--bp-navy); font:inherit; font-size:12.5px; font-weight:650; cursor:pointer; }
+.bp-chip:hover { background:var(--bp-sky); }
+.bp-picklist { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:4px 14px; max-height:260px; overflow:auto; }
+.bp-pick { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:6px; font-size:13.5px; cursor:pointer; }
+.bp-pick:hover { background:var(--bp-sky); }
+.bp-pick input { width:16px; height:16px; accent-color:var(--bp-navy-2); flex:none; }
+.bp-pick__name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bp-pick__go { font-size:12px; font-weight:600; color:var(--bp-navy-2); text-decoration:none; }
+.bp-pick__go:hover { text-decoration:underline; }
+
+.bp-tip { margin:0 0 12px; padding:9px 13px; border-radius:8px; background:#fff; border:1px dashed var(--bp-line); font-size:12.5px; line-height:1.5; color:var(--bp-ink-3); }
+.bp-tip[hidden] { display:none; }
+.bp-tip strong { color:var(--bp-ink); }
+
+.bp-empty { margin:40px auto; max-width:46ch; padding:28px 24px; text-align:center; background:#fff; border:1px solid var(--bp-line); border-radius:12px; }
+.bp-empty[hidden] { display:none; }
+.bp-empty h2 { margin:0 0 8px; font-size:22px; color:var(--bp-deep); letter-spacing:-.02em; }
+.bp-empty p  { margin:0 0 18px; color:var(--bp-ink-3); line-height:1.5; }
+
+/* The sheets: every direct child is one A4-landscape page. */
+#sheets { width:100%; }
+#sheets > .page-fit { margin:0 auto 16px !important; }
+.bp-excluded { display:none !important; }
+
+@media (max-width: 640px) {
+    .bp-bar { padding:10px 12px; }
+    .bp-btn { width:100%; }
+    .bp-bar__actions { width:100%; }
+}
+
+/* ── Printing: only the sheets, one per page ───────────────────────────────── */
+@media print {
+    .bp-screen, .bp-bar, .bp-wrap > :not(#sheets), #bp-stage { display:none !important; }
+    html, body { background:#fff !important; padding:0 !important; margin:0 !important; }
+    .bp-wrap { max-width:none; margin:0; padding:0; }
+    #sheets { width:auto; }
+    /* Every sheet starts a fresh page, whatever sits between them in the page source. */
+    #sheets > .page-fit { margin:0 auto !important; break-before:page; page-break-before:always; }
+    #sheets > .page-fit:first-child { break-before:auto; page-break-before:auto; }
+}
+    </style>
+</head>
+<body>
+
+<header class="bp-bar bp-screen">
+    <div class="bp-bar__main">
+        <a class="bp-back" href="admin.html">← Back to admin</a>
+        <div class="bp-titles">
+            <h1 id="bp-title">Class report cards</h1>
+            <p id="bp-meta">Preparing…</p>
+        </div>
+    </div>
+    <div class="bp-bar__actions">
+        <button type="button" class="bp-btn bp-btn--primary" id="bp-print" disabled>Preparing…</button>
+    </div>
+</header>
+
+<main class="bp-wrap">
+
+    <section class="bp-panel bp-screen" id="bp-progress-panel" aria-live="polite">
+        <div class="bp-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="bp-progress__fill" id="bp-fill"></div></div>
+        <p id="bp-status">Starting…</p>
+    </section>
+
+    <section id="bp-notes" class="bp-screen" aria-live="polite"></section>
+
+    <details class="bp-roster bp-screen" id="bp-roster" hidden>
+        <summary><span id="bp-roster-count">Pupils included</span></summary>
+        <div class="bp-roster__body">
+            <div class="bp-roster__tools">
+                <button type="button" class="bp-chip" id="bp-select-all">Select all</button>
+                <button type="button" class="bp-chip" id="bp-select-none">Select none</button>
+            </div>
+            <div class="bp-picklist" id="bp-roster-list"></div>
+        </div>
+    </details>
+
+    <p class="bp-tip bp-screen" id="bp-tip" hidden>
+        <strong>Printing tips:</strong> press the Print button, then in the print window choose your printer
+        (or <em>Save as PDF</em> to get one file for the whole class). Paper is A4 landscape. Turn <strong>off</strong>
+        “Headers and footers” and leave margins on <strong>Default</strong>, and make sure “Background graphics” is on.
+    </p>
+
+    <div id="sheets" aria-label="Report cards"></div>
+
+    <div class="bp-empty bp-screen" id="bp-empty" hidden></div>
+</main>
+
+<!-- The single report-card template (read from print-results.html) is filled here, one pupil at a
+     time, and copied into #sheets. Never shown or printed. -->
+<div id="bp-stage" aria-hidden="true" hidden></div>
+
+<script>window.FAHMID_BULK_PRINT = true;</script>
+<script src="js/api.js?v=20261205"></script>
+<script src="firebase-init.js?v=20261129"></script>
+<script src="js/report-freeze.js?v=20261220"></script>
+<script src="js/subject-names.js?v=20261215"></script>
+<script src="js/print-results.js?v=20261220"></script>
+<script src="js/print-class.js?v=20261220"></script>
+</body>
+</html>
