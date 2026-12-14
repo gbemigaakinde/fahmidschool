@@ -2,7 +2,7 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Bulk class print: every report card of one class, in ONE print job.
  *
- * Version: 1.0.0
+ * Version: 1.2.0 (a class lists the pupils who were in it DURING the selected session; Alumni option = graduated that session)
  *
  * HOW IT WORKS
  *  1. The admin portal (View Results -> "Print Class Results") opens
@@ -247,6 +247,24 @@
         return found ? out : null;
     }
 
+    /* Which session a graduate left at the end of. Same rule as the admin View Results screen:
+       the recorded graduationSession; for older records without it, the LAST session the pupil
+       has results in (a pupil graduates right after their final session). */
+    const graduationCache = new Map();
+    async function graduationSessionOf(pupilId, data) {
+        const recorded = String((data && data.graduationSession) || '').trim();
+        if (recorded) return recorded;
+        if (graduationCache.has(pupilId)) return graduationCache.get(pupilId);
+        let last = '';
+        try {
+            const snap = await window.db.collection('results').where('pupilId', '==', pupilId).get();
+            snap.forEach(d => { const x = String(d.data().session || '').trim(); if (x > last) last = x; });   // "2025/2026" sorts correctly as text
+        } catch (e) { console.warn('Could not infer graduation session for', pupilId, e && e.message); }
+        graduationCache.set(pupilId, last);
+        return last;
+    }
+    const graduatedThisSession = async d => (await graduationSessionOf(d.id, d.data())) === S.session.trim();
+
     function addPupil(map, id, data, suffix) {
         if (map.has(id)) return;
         map.set(id, { id, name: (data.name || 'Unknown') + (suffix || ''), data });
@@ -256,9 +274,11 @@
         const found = new Map();
 
         if (S.classId === ALUMNI) {
-            S.className = 'Alumni (Graduated Pupils)';
+            // Only pupils who graduated at the END of the selected session
+            S.className = 'Alumni (Graduated ' + S.session + ')';
             const alumni = await window.db.collection('pupils').where('status', '==', 'alumni').get();
             await pool(alumni.docs, 6, async d => {
+                if (!(await graduatedThisSession(d))) return;
                 if (await hasApprovedResults(d.id)) addPupil(found, d.id, d.data());
             });
         } else {
@@ -272,23 +292,39 @@
             S.tables.set(S.classId, Promise.resolve(buildTable(snap.docs)));
             const ids = new Set();
             snap.forEach(d => { const pid = d.data().pupilId; if (pid) { ids.add(pid); S.pupilClass.set(pid, S.classId); } });
-            const docs = await pupilsByIds(Array.from(ids));
-            docs.forEach(p => addPupil(found, p.id, p.data, p.data.status === 'alumni' ? ' (Alumni)' : ''));
-            S.orphans = ids.size - docs.length;
+            // (a2) older results that stored only the class NAME (no class id)
+            if (S.className) {
+                const byName = await approvedResults({ className: S.className }).get();
+                byName.forEach(d => { const x = d.data(); if (!x.classId && x.pupilId) ids.add(x.pupilId); });
+            }
 
-            // (b) older records that carry no class id: today's pupils of the class, and its alumni
+            // Current session only: today's pupils of the class with nothing to print are listed in a note.
+            // (b) results that name no class at all (oldest data): use the pupil's current class,
+            //     or, for a graduate, the final class of the session they left in.
             const [active, alum] = await Promise.all([
                 window.db.collection('pupils').where('class.id', '==', S.classId).get(),
                 S.className
                     ? window.db.collection('pupils').where('status', '==', 'alumni').where('finalClass', '==', S.className).get()
                     : Promise.resolve({ docs: [] })
             ]);
-            const extra = active.docs.concat(alum.docs).filter(d => !found.has(d.id));
-            await pool(extra, 6, async d => {
-                const data = d.data();
-                if (await hasApprovedResults(d.id)) addPupil(found, d.id, data, data.status === 'alumni' ? ' (Alumni)' : '');
-                else if (data.status !== 'alumni') S.skipped.push(data.name || 'Unknown');
+            const cand = active.docs.concat(alum.docs).filter(d => !ids.has(d.id));
+            await pool(cand, 6, async d => {
+                if (d.data().status === 'alumni' && !(await graduatedThisSession(d))) return;
+                const all = await window.db.collection('results').where('pupilId', '==', d.id).where('session', '==', S.session).get();
+                const rs = all.docs.map(x => x.data());
+                const unplaced = rs.length > 0 && rs.every(x => !x.classId && !x.className);
+                const approved = rs.some(x => x.term === S.term && x.status === 'approved');
+                if (unplaced && approved) { ids.add(d.id); }
+                else if (d.data().status !== 'alumni' && S.session.trim() === String(S.now.session || '').trim()) S.skipped.push(d.data().name || 'Unknown');
             });
+
+            // Everyone who was in this class that session. "(Alumni)" only in the session they graduated.
+            const docs = await pupilsByIds(Array.from(ids));
+            await pool(docs, 6, async p => {
+                const tag = p.data.status === 'alumni' && (await graduatedThisSession({ id: p.id, data: () => p.data })) ? ' (Alumni)' : '';
+                addPupil(found, p.id, p.data, tag);
+            });
+            S.orphans = ids.size - docs.length;
         }
 
         const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });

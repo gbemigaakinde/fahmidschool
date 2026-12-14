@@ -2834,6 +2834,134 @@ async function populateSessionFilter() {
   }
 }
 
+/* ── Alumni by graduation session ────────────────────────────────────────────
+   A pupil "graduated at the end of session S" when their record says so:
+   graduationSession === S (written by the promotion run, which stores the session
+   being closed). Older alumni records may not have that field; for those the
+   graduation session is taken to be the LAST session they have results in, since a
+   pupil graduates right after their final session. Current status alone ("is alumni
+   today") is NOT used to decide which session an alumnus belongs to. */
+const _gradSessionCache = new Map();
+const _normSession = v => String(v == null ? '' : v).trim();
+
+async function getGraduationSession(pupilId, data) {
+  const recorded = _normSession(data && data.graduationSession);
+  if (recorded) return recorded;
+  if (_gradSessionCache.has(pupilId)) return _gradSessionCache.get(pupilId);
+  let last = '';
+  try {
+    const snap = await db.collection('results').where('pupilId', '==', pupilId).get();
+    snap.forEach(d => { const x = _normSession(d.data().session); if (x > last) last = x; });   // "2025/2026" sorts correctly as text
+  } catch (e) { console.warn('Could not infer graduation session for', pupilId, e && e.message); }
+  _gradSessionCache.set(pupilId, last);
+  return last;
+}
+
+async function pupilHasResultsIn(pupilId, session) {
+  const snap = await db.collection('results')
+    .where('pupilId', '==', pupilId)
+    .where('session', '==', session)
+    .limit(1)
+    .get();
+  return !snap.empty;
+}
+
+/* Alumni who graduated at the end of `session` AND have results in it: [{ id, data }] */
+async function getAlumniGraduatedIn(session) {
+  const wanted = _normSession(session);
+  const snap = await db.collection('pupils').where('status', '==', 'alumni').get();
+  const flags = await Promise.all(snap.docs.map(async d => {
+    if (await getGraduationSession(d.id, d.data()) !== wanted) return false;
+    return pupilHasResultsIn(d.id, session);
+  }));
+  return snap.docs.filter((d, i) => flags[i]).map(d => ({ id: d.id, data: d.data() }));
+}
+
+/* ── Which class was a pupil in, in a given session? ──────────────────────────
+   A pupil belongs to a class for a session when their results in THAT session were saved
+   under that class (result.classId; older records may only carry result.className).
+   Where the pupil is today, or whether they are alumni now, does not matter: a pupil who
+   is in Primary 4 now and graduates from Primary 6 later is listed under Primary 3 for the
+   session they were in Primary 3.
+   Only results that say nothing at all about a class (no classId, no className - the very
+   oldest data) fall back to the pupil's current class, or, for a graduate, their final class
+   in the session they graduated in. */
+const _hasClassInfo = r => !!(r && (r.classId || r.className));
+let _classMembersCache = new Map();
+
+async function resultsForPupils(ids, session) {          // Map pupilId -> [result data] for that session
+  const out = new Map();
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 10) chunks.push(ids.slice(i, i + 10));      // Firestore "in" takes 10 values
+  await Promise.all(chunks.map(async chunk => {
+    const snap = await db.collection('results').where('pupilId', 'in', chunk).where('session', '==', session).get();
+    snap.forEach(d => {
+      const x = d.data();
+      if (!out.has(x.pupilId)) out.set(x.pupilId, []);
+      out.get(x.pupilId).push(x);
+    });
+  }));
+  return out;
+}
+
+/* Pupils placed in this class only by the fallback: their results this session name no class at all. */
+async function legacyClassMembers(classId, className, session) {
+  const wanted = _normSession(session);
+  const [active, alum] = await Promise.all([
+    db.collection('pupils').where('class.id', '==', classId).get(),
+    className
+      ? db.collection('pupils').where('status', '==', 'alumni').where('finalClass', '==', className).get()
+      : Promise.resolve({ docs: [] })
+  ]);
+  const candidates = new Map();
+  active.docs.forEach(d => candidates.set(d.id, d));
+  await Promise.all(alum.docs.map(async d => {
+    if (await getGraduationSession(d.id, d.data()) === wanted) candidates.set(d.id, d);    // a graduate's final class counts only for the session they left in
+  }));
+  const byPupil = await resultsForPupils(Array.from(candidates.keys()), session);
+  return Array.from(candidates.values())
+    .filter(d => { const rs = byPupil.get(d.id) || []; return rs.length > 0 && rs.every(r => !_hasClassInfo(r)); })
+    .map(d => ({ id: d.id, data: d.data() }));
+}
+
+/* Everyone who was in this class during this session: [{ id, data }] */
+async function getClassMembersForSession(classId, className, session) {
+  const key = classId + '|' + session;
+  if (_classMembersCache.has(key)) return _classMembersCache.get(key);
+  const job = (async () => {
+    const members = new Map();
+    const ids = new Set();
+
+    // 1. results saved under this class this session
+    const direct = await db.collection('results').where('classId', '==', classId).where('session', '==', session).get();
+    direct.forEach(d => { const id = d.data().pupilId; if (id) ids.add(id); });
+
+    // 2. older results that stored only the class NAME
+    if (className) {
+      const byName = await db.collection('results').where('className', '==', className).where('session', '==', session).get();
+      byName.forEach(d => { const x = d.data(); if (!x.classId && x.pupilId) ids.add(x.pupilId); });
+    }
+
+    // 3. results that name no class at all: fall back to the current / final class
+    (await legacyClassMembers(classId, className, session)).forEach(m => members.set(m.id, m));
+
+    const missing = Array.from(ids).filter(id => !members.has(id));
+    const docs = await Promise.all(missing.map(id => db.collection('pupils').doc(id).get()));
+    docs.forEach(d => { if (d.exists) members.set(d.id, { id: d.id, data: d.data() }); });   // pupil records that no longer exist are skipped
+    return Array.from(members.values());
+  })();
+  _classMembersCache.set(key, job);
+  job.catch(() => _classMembersCache.delete(key));
+  return job;
+}
+
+/* "(Alumni)" marks the session a pupil graduated in. In their earlier sessions they were ordinary pupils. */
+async function pupilLabelForSession(id, data, session) {
+  const base = data.name || 'Unknown';
+  if (data.status !== 'alumni') return base;
+  return (await getGraduationSession(id, data)) === _normSession(session) ? `${base} (Alumni)` : base;
+}
+
 /**
  * Load classes for result viewing - includes alumni option
  */
@@ -2884,25 +3012,21 @@ async function loadFilteredClasses() {
         .limit(1)
         .get();
       
-      // Also check by className in results (some results may store className)
       let hasResults = !resultsSnap.empty;
       
-      if (!hasResults) {
-        // Fallback: check if any active pupils in this class have results
-        const pupilsSnap = await db.collection('pupils')
-          .where('class.id', '==', classId)
-          .limit(1)
+      if (!hasResults && className) {
+        // older results that stored only the class name
+        const byName = await db.collection('results')
+          .where('className', '==', className)
+          .where('session', '==', actualSession)
+          .limit(25)
           .get();
-        
-        if (!pupilsSnap.empty) {
-          const pupilId = pupilsSnap.docs[0].id;
-          const pupilResultsSnap = await db.collection('results')
-            .where('pupilId', '==', pupilId)
-            .where('session', '==', actualSession)
-            .limit(1)
-            .get();
-          hasResults = !pupilResultsSnap.empty;
-        }
+        hasResults = byName.docs.some(d => !d.data().classId);
+      }
+      
+      if (!hasResults) {
+        // results that name no class at all: use the pupils' current / final class
+        hasResults = (await legacyClassMembers(classId, className, actualSession)).length > 0;
       }
       
       if (hasResults) {
@@ -2910,47 +3034,13 @@ async function loadFilteredClasses() {
       }
     }
     
-    // Also check if any alumni have results for this session
-    const alumniResultsSnap = await db.collection('results')
-      .where('session', '==', actualSession)
-      .limit(1)
-      .get();
-    
-    // Check if any alumni (status === 'alumni') have results this session
-    let hasAlumniResults = false;
-    if (!alumniResultsSnap.empty) {
-      // Sample check - look for pupils with alumni status who have results
-      const samplePupilId = alumniResultsSnap.docs[0].data().pupilId;
-      if (samplePupilId) {
-        const pupilDoc = await db.collection('pupils').doc(samplePupilId).get();
-        if (pupilDoc.exists && pupilDoc.data().status === 'alumni') {
-          hasAlumniResults = true;
-        }
-      }
-      
-      // More thorough check: look for any alumni with results this session
-      if (!hasAlumniResults) {
-        const alumniSnap = await db.collection('pupils')
-          .where('status', '==', 'alumni')
-          .get();
-        
-        for (const alumDoc of alumniSnap.docs) {
-          const alumResultsSnap = await db.collection('results')
-            .where('pupilId', '==', alumDoc.id)
-            .where('session', '==', actualSession)
-            .limit(1)
-            .get();
-          
-          if (!alumResultsSnap.empty) {
-            hasAlumniResults = true;
-            break;
-          }
-        }
-      }
-    }
+    // Alumni option: only pupils who graduated at the END of this session (and have results in it)
+    _gradSessionCache.clear();
+    _classMembersCache = new Map();
+    const hasAlumniResults = (await getAlumniGraduatedIn(actualSession)).length > 0;
     
     if (hasAlumniResults) {
-      classOptions.push({ id: '__alumni__', name: 'Alumni (Graduated Pupils)' });
+      classOptions.push({ id: '__alumni__', name: `Alumni (Graduated ${actualSession})` });
     }
     
     if (classOptions.length === 0) {
@@ -3013,116 +3103,16 @@ async function loadFilteredPupils() {
     let pupilsWithResults = [];
     
     if (selectedClass === '__alumni__') {
-      // Load alumni who have results in this session
-      const alumniSnap = await db.collection('pupils')
-        .where('status', '==', 'alumni')
-        .get();
-      
-      for (const alumDoc of alumniSnap.docs) {
-        const alumData = alumDoc.data();
-        const alumId = alumDoc.id;
-        
-        const resultsSnap = await db.collection('results')
-          .where('pupilId', '==', alumId)
-          .where('session', '==', currentResultsSession)
-          .limit(1)
-          .get();
-        
-        if (!resultsSnap.empty) {
-          pupilsWithResults.push({
-            id: alumId,
-            name: alumData.name || 'Unknown',
-            data: alumData
-          });
-        }
-      }
+      // Only pupils who graduated at the end of THIS session
+      const graduates = await getAlumniGraduatedIn(currentResultsSession);
+      graduates.forEach(g => pupilsWithResults.push({ id: g.id, name: g.data.name || 'Unknown', data: g.data }));
     } else {
-      // Regular class: load active pupils with results in this session
-      const pupilsSnap = await db.collection('pupils')
-        .where('class.id', '==', selectedClass)
-        .get();
-      
-      if (pupilsSnap.empty) {
-        // Also check alumni who were in this class
-        const classDoc = await db.collection('classes').doc(selectedClass).get();
-        const className = classDoc.exists ? classDoc.data().name : null;
-        
-        if (className) {
-          const alumniInClassSnap = await db.collection('pupils')
-            .where('status', '==', 'alumni')
-            .where('finalClass', '==', className)
-            .get();
-          
-          for (const alumDoc of alumniInClassSnap.docs) {
-            const alumData = alumDoc.data();
-            
-            const resultsSnap = await db.collection('results')
-              .where('pupilId', '==', alumDoc.id)
-              .where('session', '==', currentResultsSession)
-              .limit(1)
-              .get();
-            
-            if (!resultsSnap.empty) {
-              pupilsWithResults.push({
-                id: alumDoc.id,
-                name: `${alumData.name || 'Unknown'} (Alumni)`,
-                data: alumData
-              });
-            }
-          }
-        }
-      } else {
-        // Check active pupils in this class for results
-        for (const pupilDoc of pupilsSnap.docs) {
-          const pupilId = pupilDoc.id;
-          const pupilData = pupilDoc.data();
-          
-          const resultsSnap = await db.collection('results')
-            .where('pupilId', '==', pupilId)
-            .where('session', '==', currentResultsSession)
-            .limit(1)
-            .get();
-          
-          if (!resultsSnap.empty) {
-            pupilsWithResults.push({
-              id: pupilId,
-              name: pupilData.name || 'Unknown',
-              data: pupilData
-            });
-          }
-        }
-        
-        // Also include alumni who were in this class and have results
-        const classDoc = await db.collection('classes').doc(selectedClass).get();
-        const className = classDoc.exists ? classDoc.data().name : null;
-        
-        if (className) {
-          const alumniInClassSnap = await db.collection('pupils')
-            .where('status', '==', 'alumni')
-            .where('finalClass', '==', className)
-            .get();
-          
-          for (const alumDoc of alumniInClassSnap.docs) {
-            // Avoid duplicates
-            if (pupilsWithResults.find(p => p.id === alumDoc.id)) continue;
-            
-            const alumData = alumDoc.data();
-            
-            const resultsSnap = await db.collection('results')
-              .where('pupilId', '==', alumDoc.id)
-              .where('session', '==', currentResultsSession)
-              .limit(1)
-              .get();
-            
-            if (!resultsSnap.empty) {
-              pupilsWithResults.push({
-                id: alumDoc.id,
-                name: `${alumData.name || 'Unknown'} (Alumni)`,
-                data: alumData
-              });
-            }
-          }
-        }
+      // Regular class: the pupils who were in it DURING this session (see getClassMembersForSession)
+      const classDoc = await db.collection('classes').doc(selectedClass).get();
+      const className = classDoc.exists ? classDoc.data().name : null;
+      const members = await getClassMembersForSession(selectedClass, className, currentResultsSession);
+      for (const m of members) {
+        pupilsWithResults.push({ id: m.id, name: await pupilLabelForSession(m.id, m.data, currentResultsSession), data: m.data });
       }
     }
     
