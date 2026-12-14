@@ -17,6 +17,9 @@
  *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
  *   POST /admin/delete-user      deletes a teacher or pupil, including the sign-in account (admin only)
  *
+ *   /storage/*                  Backblaze file storage: school documents and the old report-card archive
+ *                                (code is in worker/storage.js)
+ *
  *   POST /results/check          public result checker (code is in worker/result-check.js)
  *
  * Settings:
@@ -27,6 +30,7 @@
  */
 
 import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
+import { handleStorage, archiveHelpers } from './storage.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -48,7 +52,8 @@ export default {
     // The public result checker is a normal web form that answers with a web page,
     // so it is handled before the JSON rules below.
     if (new URL(request.url).pathname.replace(/\/+$/, '') === '/results/check') {
-      return handleResultCheck(request, env, { fsGet, fsQuery, fsCommit, runTransaction, wSet, wDelete, classTable });
+      return handleResultCheck(request, env, { fsGet, fsQuery, fsCommit, runTransaction, wSet, wDelete, classTable,
+        archive: archiveHelpers({ fsGet, fsQuery, HttpError }) });
     }
 
     const origin = request.headers.get('Origin') || '';
@@ -58,7 +63,7 @@ export default {
       'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : (allowed[0] || 'null'),
       'Vary': 'Origin',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
       'Access-Control-Max-Age': '86400',
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'
@@ -72,6 +77,17 @@ export default {
       if (!originOk) throw new HttpError(403, 'This website is not allowed to use the school server.');
       const url = new URL(request.url);
       const path = url.pathname.replace(/\/+$/, '') || '/';
+
+      // Backblaze storage: school documents and the old-report archive (code is in worker/storage.js).
+      if (path.indexOf('/storage/') === 0) {
+        const corsHeaders = {};
+        ['Access-Control-Allow-Origin', 'Vary', 'Access-Control-Allow-Headers', 'Access-Control-Allow-Methods', 'Access-Control-Max-Age']
+          .forEach(k => { corsHeaders[k] = headers[k]; });
+        return await handleStorage(request, env, {
+          requireUser, HttpError, rateLimit, fsGet, fsQuery, fsCommit, fsFetch, docBase, wSet, wUpdate, wDelete,
+          fromFields, corsHeaders
+        }, path);
+      }
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
         return reply(200, { ok: true, service: 'fahmid-worker', version: '1.5.0', time: new Date().toISOString() });

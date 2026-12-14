@@ -237,6 +237,13 @@ async function buildReport(env, db, site, uid, wanted) {
     const { session, term } = r.data;
     if (session && TERMS.includes(term)) map.set(session + '|' + term, { key: session + '|' + term, session, term });
   });
+  // Report cards older than 10 years live in Backblaze, not in the database. They still show up here.
+  if (db.archive) {
+    (await db.archive.periods(env, uid)).forEach(a => {
+      const k = a.session + '|' + a.term;
+      if (!map.has(k)) map.set(k, { key: k, session: a.session, term: a.term, archived: true });
+    });
+  }
   const periods = [...map.values()].sort((a, b) =>
     sessionYear(b.session) - sessionYear(a.session) || TERMS.indexOf(b.term) - TERMS.indexOf(a.term));
   if (!periods.length) return { name: pupil.name || '', periods };
@@ -249,6 +256,11 @@ async function buildReport(env, db, site, uid, wanted) {
   if (!isCurrent) {
     const snap = await db.fsGet(env, 'report_snapshots/' + docId(uid, period.session, period.term)).catch(() => null);
     if (snap) { model = snap.data; frozen = true; }
+  }
+  if (!model && period.archived && db.archive) {
+    model = await db.archive.snapshot(env, uid, period.session, period.term);
+    if (model) frozen = true;
+    else throw new Stop(503, 'This old report card could not be loaded right now. Please try again later or contact the school.');
   }
   if (!model) model = await liveModel(env, db, uid, pupil, rows, period);
   // Locked before ages were recorded: work it out for the same term-end date.
