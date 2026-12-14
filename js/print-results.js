@@ -2,7 +2,7 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Print Results JavaScript
  *
- * Version: 9.0.0
+ * Version: 9.1.0
  * Date: 2026-12-11
  * (8.4.0: A4-landscape report-card layout — row markup now uses classes
  *  and grade chips; subject-name limit raised; names HTML-escaped.)
@@ -13,6 +13,8 @@
  *  is read from a frozen snapshot (scores, class, teacher, remarks, next-term
  *  date, signatures) made by js/report-freeze.js when the term changed.
  *  Alumni keep their last class, teacher and signature.)
+ * (9.1.0: exposes window.ReportCardRender for the bulk class print; signature loaders
+ *  return promises. The single-pupil page behaves exactly as before.)
  */
 'use strict';
 
@@ -295,23 +297,25 @@ function enhanceStamp(src) {
 
 function loadStampImage(imgId, src) {
     const el = document.getElementById(imgId);
-    if (!el) return;
+    if (!el) return Promise.resolve();
     el.classList.add('stamp-img--hidden');
     el.removeAttribute('src');
 
     const show = url => { el.src = url; el.classList.remove('stamp-img--hidden'); };
-    enhanceStamp(src).then(show).catch(err => {
+    return enhanceStamp(src).then(show).catch(err => {
         if (err && err.message === 'blank stamp') return;       // nothing visible in the file
-        const probe = new Image();                              // browser blocked pixel access: show the file as it is
-        probe.onload  = () => show(src);
-        probe.onerror = () => {};
-        probe.src = src;
+        return new Promise(resolve => {                         // browser blocked pixel access: show the file as it is
+            const probe = new Image();
+            probe.onload  = () => { show(src); resolve(); };
+            probe.onerror = () => resolve();
+            probe.src = src;
+        });
     });
 }
 
 function loadSignatureImage(imgId, src) {
     const el = document.getElementById(imgId);
-    if (!el) return;
+    if (!el) return Promise.resolve();
     el.classList.add('sig-img--hidden');
     el.src = '';
 
@@ -320,12 +324,14 @@ function loadSignatureImage(imgId, src) {
         el.classList.remove('sig-img--hidden');
     };
 
-    enhanceSignature(src).then(show).catch(() => {
+    return enhanceSignature(src).then(show).catch(() => {
         // Fallback: show the original file untouched (if it exists at all).
-        const probe = new Image();
-        probe.onload  = () => show(src);
-        probe.onerror = () => { el.src = ''; el.classList.add('sig-img--hidden'); };
-        probe.src = src;
+        return new Promise(resolve => {
+            const probe = new Image();
+            probe.onload  = () => { show(src); resolve(); };
+            probe.onerror = () => { el.src = ''; el.classList.add('sig-img--hidden'); resolve(); };
+            probe.src = src;
+        });
     });
 }
 
@@ -376,9 +382,11 @@ async function showSignatures(model, frozen, token) {
         stampSrc   = st ? st.dataUrl : null;
     }
     if (token !== reportToken) return;
-    SIG_IDS.teacher.forEach(id => teacherSrc ? loadSignatureImage(id, teacherSrc) : hideSig(id));
-    SIG_IDS.head.forEach(id => headSrc ? loadSignatureImage(id, headSrc) : hideSig(id));
-    STAMP_IDS.forEach(id => { if (stampSrc) loadStampImage(id, stampSrc); });
+    const jobs = [];
+    SIG_IDS.teacher.forEach(id => teacherSrc ? jobs.push(loadSignatureImage(id, teacherSrc)) : hideSig(id));
+    SIG_IDS.head.forEach(id => headSrc ? jobs.push(loadSignatureImage(id, headSrc)) : hideSig(id));
+    STAMP_IDS.forEach(id => { if (stampSrc) jobs.push(loadStampImage(id, stampSrc)); });
+    await Promise.all(jobs);        // the bulk class print waits here before it copies the sheet
 }
 function hideSig(id) {
     const el = document.getElementById(id);
@@ -484,7 +492,9 @@ async function initPrintResultsWrapper() {
     });
 }
 
-initPrintResultsWrapper();
+// The bulk class print page (print-class.html) loads this file only for its report-card
+// renderer (see window.ReportCardRender at the bottom) and runs its own sign-in check.
+if (!window.FAHMID_BULK_PRINT) initPrintResultsWrapper();
 
 async function fetchSchoolSettings() {
     try {
@@ -847,7 +857,9 @@ function clearPerformanceSummary() {
 }
 
 function resetTraitsAndRemarks() {
-    document.querySelectorAll('.trait-value').forEach(el => el.textContent = '-');
+    // Only the template sheet: the bulk class print keeps finished copies of other pupils' sheets
+    // on the same page, and those must not be wiped.
+    document.querySelectorAll('#report-doc .trait-value').forEach(el => el.textContent = '-');
     setText('teacher-remark', '-');
     setText('head-remark',    '-');
     setText('times-opened',   '-');
@@ -1130,3 +1142,38 @@ function renderCumulative(m) {
 const _spinStyle = document.createElement('style');
 _spinStyle.textContent = '@keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}';
 document.head.appendChild(_spinStyle);
+
+
+/* ══════════════════════════════════════════════════════════════════
+   RENDERER FOR THE BULK CLASS PRINT (print-class.html)
+   Fills the ONE report-card template on the page with a report model,
+   exactly as the single-pupil page does, so a bulk-printed card is
+   identical to the card an admin sees for that pupil. The bulk page
+   copies the filled template once per pupil.
+   ══════════════════════════════════════════════════════════════════ */
+window.ReportCardRender = {
+    /* what the school is on TODAY: { term, session, resumptionDate } */
+    configure(now, session, term) {
+        schoolNow = {
+            term:           now.term || '',
+            session:        now.session || '',
+            resumptionDate: now.resumptionDate || '-'
+        };
+        currentSettings.term           = term;
+        currentSettings.session        = session;
+        currentSettings.resumptionDate = schoolNow.resumptionDate;
+        isAdminUser = true;
+        updateReportHeader();
+    },
+    reset() {
+        reportToken++;
+        resetTraitsAndRemarks();
+        clearSignatures();
+    },
+    render(model, frozen, isCurrent) {
+        renderModel(model, frozen, isCurrent);
+    },
+    signatures(model, frozen) {
+        return showSignatures(model, frozen, reportToken);
+    }
+};

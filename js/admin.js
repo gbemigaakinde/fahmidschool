@@ -3589,7 +3589,39 @@ function clearResultsFilter() {
   currentResultsData = null;
   
   document.getElementById('session-comparison-section').style.display = 'none';
+  const bt = document.getElementById('bulk-print-term'); if (bt) bt.value = '';
+  updateBulkPrintControls();
 }
+
+/* ── Bulk print: all report cards of the class chosen in View Results ───────── */
+function updateBulkPrintControls() {
+  const btn = document.getElementById('bulk-print-btn');
+  if (!btn) return;
+  const cls  = (document.getElementById('filter-class')  || {}).value;
+  const term = (document.getElementById('bulk-print-term') || {}).value;
+  btn.disabled = !(cls && term && currentResultsSession);
+}
+
+async function openBulkPrint() {
+  const cls  = document.getElementById('filter-class').value;
+  const term = document.getElementById('bulk-print-term').value;
+  if (!cls || !term || !currentResultsSession) {
+    window.showToast?.('Choose a session, a class and a term first.', 'warning');
+    return;
+  }
+  window.open(
+    'print-class.html?classId=' + encodeURIComponent(cls) +
+    '&session=' + encodeURIComponent(currentResultsSession) +
+    '&term=' + encodeURIComponent(term),
+    '_blank'
+  );
+}
+
+['filter-session', 'filter-class', 'bulk-print-term'].forEach(function (id) {
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === id) updateBulkPrintControls();
+  });
+});
 
 async function exportPupilResults() {
   if (!currentResultsPupilId || !currentResultsSession || !currentResultsData) {

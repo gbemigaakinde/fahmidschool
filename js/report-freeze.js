@@ -2,7 +2,9 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Report-card freezing ("locked records")
  *
- * Version: 1.0.0
+ * Version: 1.1.0
+ * (1.1.0: buildModel / freezePupil accept an optional `statsFor` so the bulk class print
+ *  can supply class averages and positions from one query. Nothing else changed.)
  *
  * WHY THIS EXISTS
  * A report card is an academic record: once a term is over, it must never
@@ -295,8 +297,13 @@
     return snap;
   }
 
-  /* Everything the report card shows, as plain data. */
-  async function buildModel(pupilId, session, term) {
+  /* Everything the report card shows, as plain data.
+     opts.statsFor(pupilId) is optional. The bulk class print passes it so the whole
+     class's averages and positions come from ONE query instead of one server call per
+     pupil (the server limits those to 60 a minute). It must return the same shape as
+     the server's `stats` ({ subjectKey: { classAverage, position, classSize } }) (or a promise
+     of it), or null/undefined to fall back to the server for that pupil. */
+  async function buildModel(pupilId, session, term, opts) {
     var pDoc = await db().collection('pupils').doc(pupilId).get();
     if (!pDoc.exists) throw new Error('Pupil record not found');
     var p = pDoc.data();
@@ -335,7 +342,10 @@
 
     var id = snapshotId(pupilId, session, term);
     var parts = await Promise.all([
-      (async function () {          // class average + position come from the school server
+      (async function () {          // class average + position: supplied by the caller, else the school server
+        if (opts && typeof opts.statsFor === 'function') {
+          try { var given = await opts.statsFor(pupilId); if (given) return given; } catch (e) { /* use the server */ }
+        }
         try {
           var r = await window.FahmidAPI.post('/results/class-stats', { pupilId: pupilId, session: session, term: term });
           return r.stats || {};
@@ -396,7 +406,7 @@
       return { status: 'exists' };
     }
 
-    var model = await buildModel(pupilId, session, term);
+    var model = await buildModel(pupilId, session, term, o);
     if (!model.rows.length) return { status: 'skipped' };
     // A re-lock never wipes a recorded age just because the date of birth has since been cleared.
     if (model.student.age === null && prev && prev.student && typeof prev.student.age === 'number') {
