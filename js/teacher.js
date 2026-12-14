@@ -2484,10 +2484,31 @@ async function loadBulkTraitsTable() {
   }
 }
 
+/*
+ * Firestore security rules allow only 20 document look-ups per batched write.
+ * Every pupil in a batch costs one look-up (their pupil record), plus one for
+ * the user record and one per class. 8 pupils per batch is at most
+ * 1 + 8 + 8 = 17 look-ups, so a batch can never hit the limit, however many
+ * pupils the class has.
+ */
+const BULK_SAVE_PUPILS_PER_CHUNK = 8;
+let bulkTraitsSaving = false;
+
 /**
  * Save all traits and skills in bulk
+ *
+ * - Reads only the layout the teacher can see (the table on desktop, the
+ *   cards on mobile). Both layouts hold a select for every pupil/field, and
+ *   only one is edited, so reading both let the unseen, unchanged copy
+ *   overwrite the teacher's edit.
+ * - Saves in small chunks so no single write exceeds the rules' look-up limit.
+ * - If a chunk is refused, it retries each pupil on their own, so one pupil
+ *   the teacher has no right to edit cannot block everyone else, and the
+ *   teacher is told exactly who was not saved.
  */
 async function saveBulkTraitsAndSkills() {
+  if (bulkTraitsSaving) return; // ignore double-taps while a save is running
+
   const term = document.getElementById('traits-term')?.value;
 
   if (!term) {
@@ -2495,12 +2516,16 @@ async function saveBulkTraitsAndSkills() {
     return;
   }
 
-  const selects = document.querySelectorAll('#traits-form-container select');
+  const allSelects = Array.from(document.querySelectorAll('#traits-form-container select'));
 
-  if (selects.length === 0) {
+  if (allSelects.length === 0) {
     window.showToast?.('No data to save', 'warning');
     return;
   }
+
+  // Only the selects the teacher can actually see (offsetParent is null for
+  // anything inside a hidden table or hidden card list).
+  const selects = allSelects.filter(s => s.offsetParent !== null);
 
   const traitsByPupil = {};
   const skillsByPupil = {};
@@ -2511,7 +2536,7 @@ async function saveBulkTraitsAndSkills() {
     const type = select.dataset.type;
     const value = select.value;
 
-    // BUG 5 FIX: Skip blank values entirely — do not overwrite a saved score with ""
+    // Skip blank values entirely, so a saved score is never overwritten with ""
     if (value === '') return;
 
     if (type === 'trait') {
@@ -2527,60 +2552,110 @@ async function saveBulkTraitsAndSkills() {
     }
   });
 
-  // Get session context
-  const settings = await window.getCurrentSettings();
-  const session = settings.session;
-  // BUG 1 FIX: Encode session for document ID
-  const encodedSession = session.replace(/\//g, '-');
-  const sessionStartYear = settings.currentSession?.startYear;
-  const sessionEndYear = settings.currentSession?.endYear;
-  const sessionTerm = `${session}_${term}`;
+  const pupilIds = Array.from(new Set([
+    ...Object.keys(traitsByPupil),
+    ...Object.keys(skillsByPupil)
+  ]));
 
-  const batch = db.batch();
-  let operationCount = 0;
-
-  for (const [pupilId, data] of Object.entries(traitsByPupil)) {
-    // BUG 1 FIX: Document ID now includes encodedSession
-    const ref = db.collection('behavioral_traits').doc(`${pupilId}_${encodedSession}_${term}`);
-    batch.set(ref, {
-      ...data,
-      session,
-      sessionStartYear,
-      sessionEndYear,
-      sessionTerm,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
-    operationCount++;
-  }
-
-  for (const [pupilId, data] of Object.entries(skillsByPupil)) {
-    // BUG 1 FIX: Document ID now includes encodedSession
-    const ref = db.collection('psychomotor_skills').doc(`${pupilId}_${encodedSession}_${term}`);
-    batch.set(ref, {
-      ...data,
-      session,
-      sessionStartYear,
-      sessionEndYear,
-      sessionTerm,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-    }, { merge: true });
-    operationCount++;
-  }
-
-  if (operationCount === 0) {
+  if (pupilIds.length === 0) {
     window.showToast?.('No changes to save', 'info');
     return;
   }
 
+  bulkTraitsSaving = true;
+
   try {
-    await batch.commit();
-    window.showToast?.(
-      `✓ Saved traits & skills for ${Object.keys(traitsByPupil).length} pupil(s)`,
-      'success'
-    );
+    // Session context
+    const settings = await window.getCurrentSettings();
+    const session = settings.session;
+    // The session contains "/", which is not allowed in a document ID
+    const encodedSession = session.replace(/\//g, '-');
+    const sessionStartYear = settings.currentSession?.startYear;
+    const sessionEndYear = settings.currentSession?.endYear;
+    const sessionTerm = `${session}_${term}`;
+
+    const stamp = () => ({
+      session,
+      sessionStartYear,
+      sessionEndYear,
+      sessionTerm,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    // Writes the traits and skills of the given pupils in ONE batch
+    async function commitPupils(ids) {
+      const batch = db.batch();
+      ids.forEach(pupilId => {
+        const docId = `${pupilId}_${encodedSession}_${term}`;
+
+        if (traitsByPupil[pupilId]) {
+          batch.set(
+            db.collection('behavioral_traits').doc(docId),
+            { ...traitsByPupil[pupilId], ...stamp() },
+            { merge: true }
+          );
+        }
+        if (skillsByPupil[pupilId]) {
+          batch.set(
+            db.collection('psychomotor_skills').doc(docId),
+            { ...skillsByPupil[pupilId], ...stamp() },
+            { merge: true }
+          );
+        }
+      });
+      await batch.commit();
+    }
+
+    const savedIds = [];
+    const failed = []; // { pupilId, error }
+
+    for (let i = 0; i < pupilIds.length; i += BULK_SAVE_PUPILS_PER_CHUNK) {
+      const chunk = pupilIds.slice(i, i + BULK_SAVE_PUPILS_PER_CHUNK);
+
+      try {
+        await commitPupils(chunk);
+        savedIds.push(...chunk);
+      } catch (chunkError) {
+        console.warn('Chunk save failed, retrying pupil by pupil:', chunkError);
+
+        // A batch is all-or-nothing. Retry one pupil at a time so only the
+        // pupil(s) that are really refused are left out.
+        for (const pupilId of chunk) {
+          try {
+            await commitPupils([pupilId]);
+            savedIds.push(pupilId);
+          } catch (pupilError) {
+            console.error(`Could not save traits/skills for pupil ${pupilId}:`, pupilError);
+            failed.push({ pupilId, error: pupilError });
+          }
+        }
+      }
+    }
+
+    const nameOf = id => allPupils.find(p => p.id === id)?.name || 'Unknown pupil';
+
+    if (failed.length === 0) {
+      window.showToast?.(
+        `✓ Saved traits & skills for ${savedIds.length} pupil(s)`,
+        'success'
+      );
+    } else if (savedIds.length === 0) {
+      window.handleError(failed[0].error, 'Failed to save traits & skills');
+    } else {
+      const names = failed.map(f => nameOf(f.pupilId));
+      const shown = names.slice(0, 5).join(', ') + (names.length > 5 ? `, +${names.length - 5} more` : '');
+      window.showToast?.(
+        `Saved ${savedIds.length} pupil(s). NOT saved (${failed.length}): ${shown}. ` +
+        `Check that you are the class teacher, then try again.`,
+        'warning',
+        12000
+      );
+    }
   } catch (error) {
     console.error('Error saving bulk traits:', error);
     window.handleError(error, 'Failed to save traits & skills');
+  } finally {
+    bulkTraitsSaving = false;
   }
 }
 
