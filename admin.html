@@ -47,16 +47,18 @@
     <!-- App scripts — UNCHANGED (pure business logic) -->
     <script src="firebase-init.js?v=20261129"></script>
     <script src="js/api.js?v=20261205"></script>
-    <script src="js/report-freeze.js?v=20261220"></script>
+    <script src="js/archive-client.js?v=20261221"></script>
+    <script src="js/report-freeze.js?v=20261221"></script>
     <script src="js/finance.js?v=20261208"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
-    <script src="js/admin.js?v=20261222"></script>
+    <script src="js/admin.js?v=20261223"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20261214"></script>
     <script src="js/school-calendar-admin.js?v=20261214"></script>
+    <script src="js/admin-storage.js?v=20261221"></script>
     <script src="script.js?v=20261129"></script>
 </head>
 <body class="admin-portal">
@@ -217,6 +219,12 @@
                     </a>
                     <a href="#school-calendar" class="sidebar-link" data-section="school-calendar">
                         <i data-lucide="calendar"></i><span>School Calendar</span>
+                    </a>
+                    <a href="#documents" class="sidebar-link" data-section="documents">
+                        <i data-lucide="folder-lock"></i><span>School Documents</span>
+                    </a>
+                    <a href="#report-archive" class="sidebar-link" data-section="report-archive">
+                        <i data-lucide="archive"></i><span>Report Archive</span>
                     </a>
                     <a href="#audit-log" class="sidebar-link" data-section="audit-log">
                         <i data-lucide="shield-check"></i><span>Audit Log</span>
@@ -1681,6 +1689,8 @@
              SCHOOL CALENDAR (content loaded by JS)
         ───────────────────────────────────────── -->
         <div id="school-calendar" class="admin-card" style="display:none;"></div>
+        <div id="documents" class="admin-card" style="display:none;"></div>
+        <div id="report-archive" class="admin-card" style="display:none;"></div>
 
         <!-- ─────────────────────────────────────────
              SCHOOL SETTINGS
