@@ -80,7 +80,7 @@ export async function handleResultCheck(request, env, db) {
 
     const card = await buildReport(env, db, site, uid, String(form.get('period') || ''));
     return page(site, 'Termly Report Card', reportHtml(site, card, ticket),
-      card.periods.length ? { script: true, crest: await imageData(site + '/IMG_4629.png'), stamp: card.signatures.stamp } : {});
+      card.periods.length ? { script: true, crest: await imageData(site + '/IMG_4629.png') } : {});
   } catch (err) {
     const known = err instanceof Stop;
     if (!known) console.error('Result check error:', err && err.stack ? err.stack : err);
@@ -370,18 +370,15 @@ async function signaturesFor(env, db, site, model, frozen) {
   if (frozen) {
     const hashes = model.sigHash || {};
     const load = h => h ? db.fsGet(env, 'report_signatures/' + h).then(d => d ? d.data.dataUrl : null).catch(() => null) : null;
-    const [teacher, head, archived] = await Promise.all([load(hashes.teacher), load(hashes.head), load(hashes.stamp)]);
-    // Reports locked before the stamp existed carry no archived stamp: show the school's current one.
-    const stamp = archived || (hashes.stamp ? null : await imageData(site + '/images/school-stamp/stamp.png'));
-    return { teacher, head, stamp };
+    const [teacher, head] = await Promise.all([load(hashes.teacher), load(hashes.head)]);
+    return { teacher, head };
   }
   const slug = String(model.student.className || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  const [teacher, head, stamp] = await Promise.all([
+  const [teacher, head] = await Promise.all([
     slug ? imageData(site + '/images/teacher-signature/' + slug + '.png') : null,
-    imageData(site + '/images/headteacher-signature/signature.png'),
-    imageData(site + '/images/school-stamp/stamp.png')
+    imageData(site + '/images/headteacher-signature/signature.png')
   ]);
-  return { teacher, head, stamp };
+  return { teacher, head };
 }
 
 // The image is embedded in the page, because the browser may not read the pixels of another site's image.
@@ -446,12 +443,12 @@ function page(site, title, body, opts) {
 <title>${esc(title)} – Fahmid Nursery &amp; Primary School</title>
 <link rel="icon" type="image/jpeg" href="${esc(site)}/IMG_4628.jpeg">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=DM+Serif+Display&display=swap">
-${((opts && opts.styles) || ['css/result-slip.css?v=8']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
+${((opts && opts.styles) || ['css/result-slip.css?v=9']).map(h => `<link rel="stylesheet" href="${esc(site)}/${h}">`).join('\n')}
 </head>
 <body${opts && opts.bodyClass ? ` class="${opts.bodyClass}"` : ''}>
 ${body}
-${opts && opts.script ? `<script nonce="${nonce}">window.reportCrest=${JSON.stringify(opts.crest || '')};window.reportStamp=${JSON.stringify(opts.stamp || '')};</script>
-<script nonce="${nonce}" src="${esc(site)}/js/result-slip.js?v=2"></script>` : ''}
+${opts && opts.script ? `<script nonce="${nonce}">window.reportCrest=${JSON.stringify(opts.crest || '')};</script>
+<script nonce="${nonce}" src="${esc(site)}/js/result-slip.js?v=3"></script>` : ''}
 </body>
 </html>`;
   return new Response(html, {

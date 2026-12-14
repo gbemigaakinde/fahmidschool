@@ -223,7 +223,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
                 </div>
                 <div class="remark-blk__sig">
                     <img id="headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
-                    <img id="headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
@@ -394,7 +393,6 @@ const SHEETS = `<div class="page-fit" id="page-fit">
             <div class="remark-blk remark-blk--head">
                 <div class="remark-blk__sig">
                     <img id="cum-headteacher-sig-img" class="sig-img sig-img--hidden" alt="Head Teacher's Signature">
-                    <img id="cum-headteacher-stamp-img" class="stamp-img stamp-img--hidden" alt="" aria-hidden="true">
                     <div class="sig-blk__line">Head Teacher's Signature</div>
                 </div>
             </div>
@@ -664,7 +662,8 @@ function renderMain(html, model) {
     const show = v => v !== null && v !== undefined ? text(v) : '–';
     let posDisplay = '–';
     if (r.position !== null && r.position !== undefined && r.classSize !== null && r.classSize !== undefined) {
-      const suffix = r.position === 1 ? 'st' : r.position === 2 ? 'nd' : r.position === 3 ? 'rd' : 'th';
+      const t100 = r.position % 100, t10 = r.position % 10;
+      const suffix = (t100 >= 11 && t100 <= 13) ? 'th' : t10 === 1 ? 'st' : t10 === 2 ? 'nd' : t10 === 3 ? 'rd' : 'th';
       posDisplay = `${r.position}${suffix}/${r.classSize}`;
     }
     const classAvg = r.classAverage !== null && r.classAverage !== undefined ? Number(r.classAverage).toFixed(1) : '–';
