@@ -416,6 +416,13 @@ async function setupTermSelector() {
                 const t = doc.data().term;
                 if (t) termsWithResults.add(t);
             });
+            // Reports older than 10 years are in the Backblaze archive, not in the database.
+            if (!termsWithResults.size && window.FahmidArchive && window.FahmidArchive.mayBeArchived(currentSettings.session)) {
+                try {
+                    const arc = await window.FahmidArchive.getReport(currentPupilId, currentSettings.session);
+                    if (arc && arc.terms) Object.keys(arc.terms).forEach(t => termsWithResults.add(t));
+                } catch (e) { /* the term list just stays as it was */ }
+            }
 
             const termOrder = ['First Term', 'Second Term', 'Third Term'];
             const firstAvailable = termOrder.find(t => termsWithResults.has(t));

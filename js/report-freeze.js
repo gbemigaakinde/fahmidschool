@@ -343,7 +343,7 @@
     var parts = await Promise.all([
       (async function () {          // class average + position: supplied by the caller, else the school server
         if (opts && typeof opts.statsFor === 'function') {
-          try { var given = await opts.statsFor(pupilId); if (given) return given; } catch (e) { /* use the server */ }
+          try { var given = await opts.statsFor(pupilId); if (given) return given; } catch (e) { if (opts.strictStats) throw e; /* otherwise use the server */ }
         }
         try {
           var r = await window.FahmidAPI.post('/results/class-stats', { pupilId: pupilId, session: session, term: term });
@@ -391,7 +391,13 @@
   /* ── Snapshots ─────────────────────────────────────────────────── */
   async function getSnapshot(pupilId, session, term) {
     var d = await db().collection(SNAP).doc(snapshotId(pupilId, session, term)).get();
-    return d.exists ? d.data() : null;
+    if (d.exists) return d.data();
+    // Reports at least 10 years old are kept in the Backblaze archive instead of the database.
+    if (window.FahmidArchive && window.FahmidArchive.mayBeArchived(session)) {
+      try { return await window.FahmidArchive.snapshot(pupilId, session, term); }
+      catch (e) { console.warn('Could not read archived report:', e && e.message); }
+    }
+    return null;
   }
 
   function clean(o) { return JSON.parse(JSON.stringify(o, function (k, v) { return v === undefined ? null : v; })); }

@@ -1138,6 +1138,15 @@ async function populateSessionSelector() {
             }
         });
 
+        // Sessions older than 10 years are kept in the Backblaze archive: list them too.
+        if (window.FahmidArchive) {
+            try {
+                (await window.FahmidArchive.sessionsFor(currentPupilId)).forEach(a => {
+                    if (a.session && !sessions.has(a.session)) { sessions.add(a.session); approvedCount++; }
+                });
+            } catch (e) { /* the list just stays as it was */ }
+        }
+
         const sortedSessions = Array.from(sessions).sort((a, b) => {
             const yearA = parseInt(a.split('/')[0]) || 0;
             const yearB = parseInt(b.split('/')[0]) || 0;
@@ -1246,6 +1255,17 @@ async function loadSessionResults() {
                     docs: approvedDocs
                 };
             }
+        }
+
+        // Nothing in the database for an old session? It may be in the Backblaze archive.
+        if (selectedSession !== 'current' && resultsSnap.empty && window.FahmidArchive &&
+            window.FahmidArchive.mayBeArchived(selectedSession)) {
+            try {
+                const archived = await window.FahmidArchive.resultDocs(currentPupilId, selectedSession);
+                if (archived.length) {
+                    resultsSnap = { empty: false, size: archived.length, forEach: cb => archived.forEach(cb), docs: archived };
+                }
+            } catch (e) { console.warn('Could not read archived results:', e && e.message); }
         }
 
         if (selectedSessionNameEl) {

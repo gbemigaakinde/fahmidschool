@@ -1028,6 +1028,12 @@ function loadSectionData(sectionId) {
       case 'lesson-notes':
         loadLessonNotesAdminSection();
         break;
+      case 'documents':
+        window.loadDocumentsSection?.();
+        break;
+      case 'report-archive':
+        window.loadReportArchiveSection?.();
+        break;
       default:
         console.log(`ℹ️ No data loader for: ${sectionId}`);
     }
