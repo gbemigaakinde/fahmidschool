@@ -585,37 +585,19 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     margin-bottom: -0.8mm;   /* ink touches the line, like a real signature */
 }
 .sig-img--hidden { display: none; }
-
-/* ── School stamp: pressed over the head teacher's signature ──────────
-   --stamp-tilt  how far the stamp is turned (negative = anticlockwise)
-   --stamp-dx    how far right of the signature block's centre the stamp sits
-   --stamp-lift  how far the stamp's bottom edge is above the signature block's bottom
-   The ink is multiplied into the page, so the signature and the text under
-   the stamp stay readable through it, exactly like real ink. */
-.remark-blk--head { overflow: visible; }
-.remark-blk__sig { position: relative; }
-.stamp-img {
-    --stamp-size: 23mm;
-    --stamp-tilt: -8deg;
-    --stamp-dx: 10mm;
-    --stamp-lift: 0.4mm;
-    position: absolute;
-    left: 50%;
-    bottom: var(--stamp-lift);
-    width: var(--stamp-size);
-    height: var(--stamp-size);
-    object-fit: contain;
-    transform: translateX(calc(-50% + var(--stamp-dx))) rotate(var(--stamp-tilt));
-    transform-origin: 50% 50%;
+/* Head teacher's signature carries the school stamp: larger, with ink pressed into the page */
+#headteacher-sig-img, #cum-headteacher-sig-img {
+    height: 21mm;
+    max-width: 46mm;
+    margin-bottom: -2.2mm;
     mix-blend-mode: multiply;
-    opacity: 0.93;
-    pointer-events: none;
-    user-select: none;
-    -webkit-user-select: none;
-    z-index: 3;
+    position: relative;
+    z-index: 2;
 }
-.stamp-img--hidden { display: none; }
-.sign-strip .stamp-img { --stamp-size: 19.5mm; --stamp-lift: 0.2mm; }
+.remark-blk--head .remark-blk__sig { height: 22mm; }
+.sign-strip .remark-blk--head .remark-blk__sig { height: 22mm; }
+.sign-strip #cum-headteacher-sig-img { height: 20mm; }
+
 .sig-blk__line {
     border-top: 1px solid var(--ink-2);
     padding-top: 0.8mm;
