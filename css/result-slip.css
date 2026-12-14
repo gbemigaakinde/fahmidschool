@@ -586,17 +586,23 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 .sig-img--hidden { display: none; }
 /* Head teacher's signature carries the school stamp: larger, with ink pressed into the page */
+/* Head teacher's signature carries the school stamp: full size, pressed on by hand, so it
+   is tilted a little, overlaps the signature line the way a real stamp does, and sits
+   to the right so the caption underneath stays readable. Same on every sheet. */
 #headteacher-sig-img, #cum-headteacher-sig-img {
     height: 21mm;
     max-width: 46mm;
-    margin-bottom: -2.2mm;
+    margin-bottom: -1.5mm;
+    transform: translateX(11mm) rotate(-7deg);
+    transform-origin: 50% 60%;
     mix-blend-mode: multiply;
     position: relative;
     z-index: 2;
 }
-.remark-blk--head .remark-blk__sig { height: 22mm; }
-.sign-strip .remark-blk--head .remark-blk__sig { height: 22mm; }
-.sign-strip #cum-headteacher-sig-img { height: 20mm; }
+/* Same signature-area height for teacher and head so both lines align, on both sheets */
+.remark-blk--head .remark-blk__sig { height: 25mm; }
+.sign-strip .remark-blk__sig,
+.sign-strip .remark-blk--head .remark-blk__sig { height: 28mm; }   /* room for the full-size stamp */
 
 .sig-blk__line {
     border-top: 1px solid var(--ink-2);
@@ -704,7 +710,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .hl-row__sub { display: inline; margin-left: 1.2mm; font-size: 8.5pt; font-weight: 500; color: var(--ink-3); }
 
 .sign-strip { flex: none; display: grid; grid-template-columns: 1fr 1fr 56mm; gap: 3mm; }
-.sign-strip .remark-blk__sig { height: 20mm; }
 
 /* ── Print ──────────────────────────────────────────────────────── */
 @media print {
