@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="css/admin-portal.css?v=20261215">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
+    <link rel="stylesheet" href="css/timetable.css?v=20261215">
+    <link rel="stylesheet" href="css/admin-dashboard.css?v=20261215">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -60,6 +62,9 @@
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20261214"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
+    <script src="js/timetable-core.js?v=20261215"></script>
+    <script src="js/timetable-admin.js?v=20261215"></script>
+    <script src="js/admin-dashboard.js?v=20261215"></script>
     <script src="js/admin-storage.js?v=20261225"></script>
     <script src="script.js?v=20261129"></script>
 </head>
@@ -222,6 +227,9 @@
                     <a href="#school-calendar" class="sidebar-link" data-section="school-calendar">
                         <i data-lucide="calendar"></i><span>School Calendar</span>
                     </a>
+                    <a href="#timetable" class="sidebar-link" data-section="timetable">
+                        <i data-lucide="table-properties"></i><span>Timetable</span>
+                    </a>
                     <a href="#documents" class="sidebar-link" data-section="documents">
                         <i data-lucide="folder-lock"></i><span>School Documents</span>
                     </a>
@@ -284,97 +292,110 @@
     <div class="content-wrapper">
 
         <!-- ─────────────────────────────────────────
-             DASHBOARD
-             REPLACES: <div id="dashboard" class="admin-card">
-             IDs: teacher-count, pupil-count, class-count, announce-count — all preserved.
+             DASHBOARD  (styles: css/admin-dashboard.css, behaviour: js/admin-dashboard.js)
+             IDs preserved for admin.js and the inline clock: teacher-count, pupil-count, class-count,
+             announce-count, dash-session, dash-term, dash-resumption, dashboard-date-text, dashboard-clock-*.
         ───────────────────────────────────────── -->
-        <div id="dashboard" class="admin-card">
-  <div class="dashboard-inner">
+        <div id="dashboard" class="admin-card dx">
+  <div class="dx-inner">
 
-    <div class="dashboard-header">
-      <div class="dashboard-title-block">
-        <h1>Overview</h1>
-        <p class="section-description">Fahmid Nursery &amp; Primary School</p>
-      </div>
-      <div class="dashboard-meta">
-        <div class="dashboard-date" id="dashboard-live-date">
-          <i data-lucide="calendar"></i>
-          <span id="dashboard-date-text">Loading…</span>
+    <section class="dx-hero" aria-labelledby="dx-greeting">
+      <svg class="dx-hero-art" viewBox="0 0 600 320" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
+        <g fill="none" stroke="currentColor" stroke-width="1">
+          <circle cx="520" cy="60" r="90"/><circle cx="520" cy="60" r="150"/><circle cx="520" cy="60" r="210"/><circle cx="520" cy="60" r="270"/>
+        </g>
+      </svg>
+      <div class="dx-hero-main">
+        <p class="dx-eyebrow"><i data-lucide="graduation-cap"></i><span id="dx-session-chip">Fahmid Nursery &amp; Primary School</span></p>
+        <h1 id="dx-greeting">Welcome back</h1>
+        <p class="dx-sub" id="dx-sub">Here is a quick look at your school today.</p>
+        <div class="dx-hero-actions">
+          <button type="button" class="dx-ghost" onclick="showSection('timetable')"><i data-lucide="table-properties"></i>Timetable</button>
+          <button type="button" class="dx-ghost" onclick="showSection('school-calendar')"><i data-lucide="calendar-days"></i>School calendar</button>
         </div>
-        <div class="dashboard-date" id="dashboard-live-clock">
-          <i data-lucide="clock"></i>
-          <span class="clock-readout"><span class="clock-time" id="dashboard-clock-time"><span id="dashboard-clock-h">--</span><span class="clock-colon" id="dashboard-clock-colon">:</span><span id="dashboard-clock-m">--</span></span> <span id="dashboard-clock-ampm"></span></span>
-        </div>
       </div>
+
+      <div class="dx-tiles">
+        <button type="button" class="dx-tile dx-tile--date" id="dashboard-live-date" data-dx-open="calendar" aria-haspopup="dialog" aria-label="Open the school calendar">
+          <span class="dx-tile-label"><i data-lucide="calendar"></i><span id="dx-weekday">Today</span></span>
+          <span class="dx-daynum" id="dx-daynum">--</span>
+          <span class="dx-tile-text" id="dashboard-date-text">Loading…</span>
+          <span class="dx-tile-cta">View calendar<i data-lucide="arrow-up-right"></i></span>
+        </button>
+        <button type="button" class="dx-tile dx-tile--time" id="dashboard-live-clock" data-dx-open="clock" aria-haspopup="dialog" aria-label="Open the clock and see lessons in session">
+          <span class="dx-tile-label"><i data-lucide="clock-3"></i><span>Local time</span></span>
+          <span class="clock-readout dx-time"><span class="clock-time" id="dashboard-clock-time"><span id="dashboard-clock-h">--</span><span class="clock-colon" id="dashboard-clock-colon">:</span><span id="dashboard-clock-m">--</span></span><span class="dx-ampm" id="dashboard-clock-ampm"></span></span>
+          <span class="dx-tile-text" id="dx-clock-status">Lagos</span>
+          <span class="dx-tile-cta">Open clock<i data-lucide="arrow-up-right"></i></span>
+        </button>
+      </div>
+    </section>
+
+    <div class="dx-stats" role="list" aria-label="School totals">
+      <button type="button" class="dx-stat dx-stat--indigo" role="listitem" onclick="showSection('teachers')">
+        <span class="dx-stat-icon"><i data-lucide="user-check"></i></span>
+        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="teacher-count">-</span><span class="dx-stat-label">Teachers</span></span>
+        <i class="dx-stat-go" data-lucide="arrow-right"></i>
+      </button>
+      <button type="button" class="dx-stat dx-stat--sky" role="listitem" onclick="showSection('pupils')">
+        <span class="dx-stat-icon"><i data-lucide="users-round"></i></span>
+        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="pupil-count">-</span><span class="dx-stat-label">Pupils</span></span>
+        <i class="dx-stat-go" data-lucide="arrow-right"></i>
+      </button>
+      <button type="button" class="dx-stat dx-stat--green" role="listitem" onclick="showSection('classes')">
+        <span class="dx-stat-icon"><i data-lucide="school"></i></span>
+        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="class-count">-</span><span class="dx-stat-label">Classes</span></span>
+        <i class="dx-stat-go" data-lucide="arrow-right"></i>
+      </button>
+      <button type="button" class="dx-stat dx-stat--amber" role="listitem" onclick="showSection('announcements')">
+        <span class="dx-stat-icon"><i data-lucide="megaphone"></i></span>
+        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="announce-count">-</span><span class="dx-stat-label">Announcements</span></span>
+        <i class="dx-stat-go" data-lucide="arrow-right"></i>
+      </button>
     </div>
 
-    <div class="stats-grid" role="list" aria-label="School totals">
-      <div class="stat-card" role="listitem">
-        <div class="stat-card-body">
-          <div class="stat-card-label">Teachers</div>
-          <div class="stat-number" id="teacher-count">—</div>
-        </div>
-        <div class="stat-card-icon"><i data-lucide="user-check"></i></div>
-      </div>
-      <div class="stat-card" role="listitem">
-        <div class="stat-card-body">
-          <div class="stat-card-label">Pupils</div>
-          <div class="stat-number" id="pupil-count">—</div>
-        </div>
-        <div class="stat-card-icon"><i data-lucide="users-round"></i></div>
-      </div>
-      <div class="stat-card" role="listitem">
-        <div class="stat-card-body">
-          <div class="stat-card-label">Classes</div>
-          <div class="stat-number" id="class-count">—</div>
-        </div>
-        <div class="stat-card-icon"><i data-lucide="school"></i></div>
-      </div>
-      <div class="stat-card" role="listitem">
-        <div class="stat-card-body">
-          <div class="stat-card-label">Announcements</div>
-          <div class="stat-number" id="announce-count">—</div>
-        </div>
-        <div class="stat-card-icon"><i data-lucide="megaphone"></i></div>
-      </div>
-    </div>
-
-    <div class="dash-grid">
-      <section class="panel" aria-labelledby="dash-session-title">
-        <div class="panel-head"><h2 id="dash-session-title">Current session</h2></div>
-        <dl class="kv">
-          <div class="kv-row"><dt>Session</dt><dd id="dash-session">—</dd></div>
-          <div class="kv-row"><dt>Term</dt><dd id="dash-term">—</dd></div>
-          <div class="kv-row"><dt>Next resumption</dt><dd id="dash-resumption">Not set</dd></div>
+    <div class="dx-grid">
+      <section class="dx-card" aria-labelledby="dash-session-title">
+        <header class="dx-card-head"><h2 id="dash-session-title">Current session</h2><span class="dx-pill"><i data-lucide="sparkles"></i>Live</span></header>
+        <dl class="dx-kv">
+          <div class="dx-kv-row"><dt><i data-lucide="calendar-range"></i>Session</dt><dd id="dash-session">-</dd></div>
+          <div class="dx-kv-row"><dt><i data-lucide="book-open"></i>Term</dt><dd id="dash-term">-</dd></div>
+          <div class="dx-kv-row"><dt><i data-lucide="door-open"></i>Next resumption</dt><dd id="dash-resumption">Not set</dd></div>
         </dl>
       </section>
 
-      <section class="panel" aria-labelledby="dash-actions-title">
-        <div class="panel-head"><h2 id="dash-actions-title">Shortcuts</h2></div>
-        <div class="dashboard-quick-actions">
-          <button type="button" class="quick-action-btn" onclick="showSection('record-payment')">
-            <span class="qa-icon"><i data-lucide="credit-card"></i></span>
-            <span class="qa-text"><span class="qa-title">Record payment</span><span class="qa-hint">Log a fee payment and print a receipt</span></span>
-            <i data-lucide="chevron-right"></i>
-          </button>
-          <button type="button" class="quick-action-btn" onclick="showSection('result-approvals')">
-            <span class="qa-icon"><i data-lucide="clipboard-check"></i></span>
-            <span class="qa-text"><span class="qa-title">Approve results</span><span class="qa-hint">Review results submitted by teachers</span></span>
-            <i data-lucide="chevron-right"></i>
-          </button>
-          <button type="button" class="quick-action-btn" onclick="showSection('pupils')">
-            <span class="qa-icon"><i data-lucide="user-plus"></i></span>
-            <span class="qa-text"><span class="qa-title">Add pupil</span><span class="qa-hint">Register a new pupil</span></span>
-            <i data-lucide="chevron-right"></i>
-          </button>
-          <button type="button" class="quick-action-btn" onclick="showSection('outstanding-fees')">
-            <span class="qa-icon"><i data-lucide="circle-alert"></i></span>
-            <span class="qa-text"><span class="qa-title">Outstanding fees</span><span class="qa-hint">See who still owes for this term</span></span>
-            <i data-lucide="chevron-right"></i>
-          </button>
-        </div>
+      <section class="dx-card" aria-labelledby="dx-next-title">
+        <header class="dx-card-head"><h2 id="dx-next-title">Coming up</h2>
+          <button type="button" class="dx-link" onclick="showSection('school-calendar')">All dates</button></header>
+        <ul class="dx-next" id="dx-next"><li class="dx-next-empty">Loading dates…</li></ul>
       </section>
     </div>
+
+    <section aria-labelledby="dash-actions-title">
+      <h2 class="dx-h2" id="dash-actions-title">Shortcuts</h2>
+      <div class="dx-actions">
+        <button type="button" class="dx-action" onclick="showSection('record-payment')">
+          <span class="dx-action-icon"><i data-lucide="credit-card"></i></span>
+          <span class="dx-action-text"><span class="dx-action-title">Record payment</span><span class="dx-action-hint">Log a fee payment and print a receipt</span></span>
+          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
+        </button>
+        <button type="button" class="dx-action" onclick="showSection('result-approvals')">
+          <span class="dx-action-icon"><i data-lucide="clipboard-check"></i></span>
+          <span class="dx-action-text"><span class="dx-action-title">Approve results</span><span class="dx-action-hint">Review results submitted by teachers</span></span>
+          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
+        </button>
+        <button type="button" class="dx-action" onclick="showSection('pupils')">
+          <span class="dx-action-icon"><i data-lucide="user-plus"></i></span>
+          <span class="dx-action-text"><span class="dx-action-title">Add pupil</span><span class="dx-action-hint">Register a new pupil</span></span>
+          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
+        </button>
+        <button type="button" class="dx-action" onclick="showSection('outstanding-fees')">
+          <span class="dx-action-icon"><i data-lucide="circle-alert"></i></span>
+          <span class="dx-action-text"><span class="dx-action-title">Outstanding fees</span><span class="dx-action-hint">See who still owes for this term</span></span>
+          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
+        </button>
+      </div>
+    </section>
 
   </div>
 </div>
@@ -1691,6 +1712,9 @@
              SCHOOL CALENDAR (content loaded by JS)
         ───────────────────────────────────────── -->
         <div id="school-calendar" class="admin-card" style="display:none;"></div>
+
+        <!-- TIMETABLE (content loaded by js/timetable-admin.js) -->
+        <div id="timetable" class="admin-card" style="display:none;"></div>
         <div id="documents" class="admin-card" style="display:none;"></div>
         <div id="report-archive" class="admin-card" style="display:none;"></div>
 

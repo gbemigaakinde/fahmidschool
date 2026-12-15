@@ -34,6 +34,7 @@
 <script src="vendor/firebase-9.23.0/firebase-auth-compat.js"></script>
 <script src="vendor/firebase-9.23.0/firebase-firestore-compat.js"></script>
     <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
+    <link rel="stylesheet" href="css/timetable.css?v=20261215">
     <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
     <script src="js/remark-templates.js?v=20261221"></script>
 </head>
@@ -83,6 +84,10 @@
             <a href="#my-classes" data-section="my-classes" class="tp-nav-link">
                 <i data-lucide="users-2"></i>
                 <span>My Classes</span>
+            </a>
+            <a href="#timetable" data-section="timetable" class="tp-nav-link">
+                <i data-lucide="calendar-clock"></i>
+                <span>Timetable</span>
             </a>
 
             <div class="tp-nav-label">Academic</div>
@@ -586,6 +591,17 @@
                 </div>
             </section>
 
+            <!-- ── TIMETABLE ────────────────────── -->
+            <section id="timetable" class="tp-section admin-card" hidden tabindex="-1">
+                <div class="tp-section-header">
+                    <div>
+                        <h1 class="tp-section-title">Timetable</h1>
+                        <p class="tp-section-subtitle section-description">The weekly timetable for your class. The lesson in session is highlighted.</p>
+                    </div>
+                </div>
+                <div id="teacher-timetable-container"></div>
+            </section>
+
             <!-- ── LESSON NOTES ────────────────────── -->
             <section id="lesson-notes" class="tp-section admin-card" hidden tabindex="-1">
                 <div class="tp-section-header">
@@ -617,6 +633,8 @@
     <script src="js/attendance-daily.js?v=20261129"></script>
     <script src="js/attendance-teacher-ui.js?v=20261211"></script>
     <script src="js/announcements.js?v=20261213"></script>
+    <script src="js/timetable-core.js?v=20261215"></script>
+    <script src="js/timetable-portal.js?v=20261215"></script>
     <script src="js/teacher.js?v=20261222"></script>
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
