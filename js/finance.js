@@ -62,7 +62,7 @@ const finance = {
   },
 
   getPreviousSessionName(currentSession) {
-    const match = String(currentSession || '').match(/(\d{4})\/(\d{4})/);
+    const match = String(currentSession || '').match(/(\d{4})\s*\/\s*(\d{4})/);
     if (!match) return null;
     return `${parseInt(match[1], 10) - 1}/${parseInt(match[2], 10) - 1}`;
   },
@@ -137,7 +137,23 @@ const finance = {
     this._feeMemo[classId] = { value, at: Date.now() };
     return value;
   },
-  clearFeeCache() { this._feeMemo = {}; },
+  clearFeeCache() { this._feeMemo = {}; this._periodMemo = null; },
+
+  // The term the school is in right now (30 second memory). Terms before it are CLOSED.
+  _periodMemo: null,
+  async _currentPeriod() {
+    const hit = this._periodMemo;
+    if (hit && Date.now() - hit.at < 30000) return hit.value;
+    let value = null;
+    try {
+      const s = await db.collection('settings').doc('current').get();
+      if (s.exists && this.sessionStartYear(s.data().session) && FINANCE_TERMS[s.data().term]) {
+        value = { session: s.data().session, term: s.data().term };
+      }
+    } catch (e) { /* no settings: treat every term as live */ }
+    this._periodMemo = { value, at: Date.now() };
+    return value;
+  },
 
   /**
    * Full position of one pupil for one term.
@@ -156,6 +172,34 @@ const finance = {
 
     if (pupilData.status === 'alumni' || pupilData.isActive === false) {
       return empty('Alumni, not an active pupil');
+    }
+
+    // A CLOSED term is frozen: show what was recorded for it, not today's class, fee or discount.
+    // This is the same number that was carried forward as arrears, so history can never disagree with it.
+    const cur = await this._currentPeriod();
+    if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term)) {
+      try {
+        const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
+        if (d.exists) {
+          const x = d.data();
+          const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+          if (ok(x.balance) && ok(x.totalDue) && ok(x.totalPaid)) {
+            const totalDue = Math.max(0, Math.round(Number(x.totalDue)));
+            const totalPaid = Math.max(0, Math.round(Number(x.totalPaid)));
+            const arrears = ok(x.arrears) ? Math.max(0, Math.round(Number(x.arrears))) : 0;
+            const rawBalance = totalDue - totalPaid;
+            return {
+              pupilId, pupilName: pupilData.name, classId: x.classId || null,
+              className: x.className || pupilData.class?.name || 'Unknown', session, term,
+              baseFee: ok(x.baseFee) ? Math.round(Number(x.baseFee)) : 0,
+              amountDue: Math.max(0, totalDue - arrears), arrears, totalDue, totalPaid,
+              balance: Math.max(0, rawBalance), credit: rawBalance < 0 ? -rawBalance : 0,
+              enrolled: this.isEnrolled(pupilData, session, term), closedTerm: true,
+              status: this.computeStatus(totalDue, totalPaid, arrears)
+            };
+          }
+        }
+      } catch (e) { /* no usable record: fall through to the live calculation */ }
     }
 
     const classId = this.getClassIdSafely(pupilData);
