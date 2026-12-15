@@ -177,7 +177,9 @@
 #timetable.admin-card { background: transparent; border: 0; padding: 0; border-radius: 0; }
 #timetable .section-top-bar { margin-bottom: 1.5rem; }
 
-.ttm { display: grid; gap: 1.25rem; }
+.ttm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; max-width: 100%; }
+.ttm > * { min-width: 0; max-width: 100%; }
+#timetable { max-width: 100%; overflow-x: clip; }
 
 .ttm-panel {
   background: var(--ftt-surface); border: 1px solid var(--ftt-line); border-radius: var(--ftt-r); min-width: 0;
