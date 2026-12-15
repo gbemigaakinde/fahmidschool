@@ -268,6 +268,37 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); return sync(ids, 'rollover'
     const v = await both('p1'); assert.strictEqual(v.arrears, seen.balance, 'carried ' + v.arrears + ' but admin saw ' + seen.balance);
   });
 
+  // ---- regression tests: closed terms are frozen, promotion, session format ----
+  await test('closed term view is frozen after promotion (old class fee, old balance)', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000); seedFee('c2', 60000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); await pay('p1', 30000);
+    await rollTo('2025/2026', 'Third Term', ['p1']); await pay('p1', 30000);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, class: { id: 'c2', name: 'Primary 2' } });
+    await rollTo('2026/2027', 'First Term', ['p1']); finance.clearFeeCache();
+    const old = await both('p1', '2025/2026', 'First Term'); assert.strictEqual(old.amountDue, 30000); assert.strictEqual(old.balance, 20000);
+  });
+  await test('fee raised after a term closes: that term still shows what was carried', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); seedFee('c1', 45000); finance.clearFeeCache();
+    assert.strictEqual((await both('p1', '2025/2026', 'First Term')).balance, (await both('p1')).arrears);
+  });
+  await test('discount edited after a term closes does not rewrite that term', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, feeAdjustmentPercent: -10 });
+    assert.strictEqual((await both('p1', '2025/2026', 'First Term')).balance, 20000); assert.strictEqual((await both('p1')).arrears, 20000);
+  });
+  await test('promoted after fee rise in term: closed term priced at old class fee as at close', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    seedFee('c1', 40000); seedFee('c2', 60000); finance.clearFeeCache();
+    put('pupils/p1', { ...getDoc('pupils/p1').data, class: { id: 'c2', name: 'Primary 2' } });
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    assert.strictEqual((await both('p1')).arrears, 30000);
+  });
+  await test('session names with spaces still chain to the previous session', async () => {
+    assert.strictEqual(finance.getPreviousSessionName('2026 / 2027'), '2025/2026');
+  });
+
   const failed = results.filter(r => !r[1]);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);
