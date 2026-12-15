@@ -34,6 +34,9 @@
 const MAX_DOC_BYTES = 50 * 1024 * 1024;          // 50 MB per document (Cloudflare allows 100 MB per request)
 const MAX_DOC_COUNT = 5000;                      // sanity ceiling on how many documents are listed at once
 const ARCHIVE_MIN_YEARS = 10;                    // a session must be this old before it can be moved. Not changeable from the browser.
+// The first session the school ran online. Nothing earlier can exist, so nothing earlier is ever searched or shown.
+// (Can be overridden with an optional Worker variable ARCHIVE_FIRST_SESSION_YEAR, e.g. 2025.)
+const ARCHIVE_FIRST_SESSION_YEAR = 2025;
 const ARCHIVE_BATCH_MAX = 5;                     // pupils per request (Cloudflare Free allows 50 outside calls per request)
 const TERMS = ['First Term', 'Second Term', 'Third Term'];
 
@@ -272,11 +275,13 @@ async function audit(ctx, uid, action, collection, documentId, changes) {
 }
 
 // Every document in a collection (the Firestore REST helper in index.js needs filters, so this is its own query).
-async function listAll(ctx, collection, limit) {
+async function listAll(ctx, collection, limit, select) {
   const { env, h } = ctx;
+  const q = { from: [{ collectionId: collection }], limit: limit || 1000 };
+  if (select && select.length) q.select = { fields: select.map(f => ({ fieldPath: f })) };
   const r = await h.fsFetch(env, h.docBase(env) + ':runQuery', {
     method: 'POST',
-    body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], limit: limit || 1000 } })
+    body: JSON.stringify({ structuredQuery: q })
   });
   return (Array.isArray(r) ? r : []).filter(x => x.document).map(x => ({
     id: x.document.name.split('/').pop(), data: h.fromFields(x.document.fields || {})
@@ -441,20 +446,36 @@ async function currentSession(ctx) {
   return s ? (s.data.session || (s.data.currentSession && s.data.currentSession.name) || '') : '';
 }
 
-// Which old sessions still have report data in Firestore.
+// What the Report Archive page needs in one call:
+//  - sessions: old enough AND still holding report data in Firestore (ready to archive)
+//  - archived: sessions that already have archived pupils, with a count (for the browse list)
+//  - firstSession / eligibleFrom: when archiving can first happen, so the page can explain an empty state
 async function arcCandidates(ctx) {
   const { env, h, request } = ctx;
   await h.requireUser(env, request, ['admin']);
+  const first = parseInt(env.ARCHIVE_FIRST_SESSION_YEAR, 10) || ARCHIVE_FIRST_SESSION_YEAR;
   const nowYear = new Date().getUTCFullYear();
   const current = await currentSession(ctx);
+
+  // Only sessions from the first online session up to the newest one that is old enough. In the first
+  // ten years this loop has nothing to test, so no database lookups happen at all.
   const tests = [];
-  for (let start = nowYear - ARCHIVE_MIN_YEARS - 1; start >= nowYear - ARCHIVE_MIN_YEARS - 31; start--) {
+  for (let start = nowYear - ARCHIVE_MIN_YEARS - 1; start >= first; start--) {
     const session = start + '/' + (start + 1);
     if (!sessionOldEnough(session) || session === current) continue;
     tests.push(h.fsQuery(env, 'results', [['session', session]], 1).then(r => r.length ? session : null).catch(() => null));
   }
   const found = (await Promise.all(tests)).filter(Boolean);
-  return ctx.json(200, { ok: true, sessions: found, minYears: ARCHIVE_MIN_YEARS });
+
+  const counts = {};
+  (await listAll(ctx, 'report_archive_index', 20000, ['session'])).forEach(d => {
+    const s = d.data.session; if (parseSession(s)) counts[s] = (counts[s] || 0) + 1;
+  });
+  const archived = Object.keys(counts).sort().reverse().map(s => ({ session: s, count: counts[s] }));
+
+  const firstSession = first + '/' + (first + 1);
+  const eligibleFrom = new Date(Date.UTC(first + 1 + ARCHIVE_MIN_YEARS, 7, 1)).toISOString();   // 1 August after the 10th year
+  return ctx.json(200, { ok: true, sessions: found, archived, firstSession, eligibleFrom, minYears: ARCHIVE_MIN_YEARS });
 }
 
 async function guardSession(ctx, session) {
