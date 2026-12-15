@@ -6627,7 +6627,7 @@ async function loadSessionHistory() {
     tbody.innerHTML = '';
     
     if (snapshot.empty) {
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--color-gray-600);">No archived sessions yet</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="4" class="cell-muted">No archived sessions yet</td></tr>';
       return;
     }
     
@@ -6643,14 +6643,14 @@ async function loadSessionHistory() {
         : '-';
       
       const status = data.status === 'archived' 
-        ? '<span class="status-badge" style="background:#9e9e9e;">Archived</span>'
-        : '<span class="status-badge" style="background:#4CAF50;">Active</span>';
+        ? '<span class="status-badge is-archived">Archived</span>'
+        : '<span class="status-badge is-active">Active</span>';
       
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td data-label="Session">${data.name || 'Unnamed Session'}</td>
-        <td data-label="Start Date">${startDate}</td>
-        <td data-label="End Date">${endDate}</td>
+        <td data-label="Start date">${startDate}</td>
+        <td data-label="End date">${endDate}</td>
         <td data-label="Status">${status}</td>
       `;
       tbody.appendChild(tr);
@@ -10833,11 +10833,11 @@ async function loadClassHierarchyUI() {
     console.error('❌ Error loading class hierarchy UI:', error);
     if (container) {
       container.innerHTML = `
-        <div style="padding:var(--space-lg); text-align:center; color:var(--color-danger);">
-          <p><strong>Error Loading Classes</strong></p>
+        <div class="hx-error">
+          <p><strong>Could not load classes</strong></p>
           <p>${error.message}</p>
-          <button class="btn btn-primary" onclick="window.refreshHierarchyUI()">
-            Retry
+          <button class="btn" onclick="window.refreshHierarchyUI()">
+            Try again
           </button>
         </div>
       `;
@@ -10853,13 +10853,11 @@ function renderEmptyHierarchyUI() {
   console.log('📭 Rendering empty hierarchy UI');
   
   container.innerHTML = `
-    <div style="text-align:center; padding:var(--space-2xl); background:var(--color-gray-100); border-radius:var(--radius-md);">
-      <h3 style="color:var(--color-gray-600); margin-bottom:var(--space-md);">No Classes Created Yet</h3>
-      <p style="color:var(--color-gray-600); margin-bottom:var(--space-lg);">
-        You need to create classes first in the <strong>"Classes"</strong> section above, then return here to arrange them in progression order.
-      </p>
-      <button class="btn btn-primary" onclick="window.showSection('classes')">
-        Go to Classes Section
+    <div class="hx-empty">
+      <h4>No classes yet</h4>
+      <p>Create your classes in the <strong>Classes</strong> section first, then come back to put them in progression order.</p>
+      <button class="btn" onclick="window.showSection('classes')">
+        Go to Classes
       </button>
     </div>
   `;
@@ -10880,31 +10878,34 @@ function renderHierarchyUI(orderedClasses) {
 
   console.log(`🎨 Rendering ${orderedClasses.length} classes in UI`);
 
+  const esc = (v) => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const ARROW_UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
+  const ARROW_DOWN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const total = orderedClasses.length;
+
   container.innerHTML = `
-    <div class="hierarchy-instructions">
-      <p><strong>Class Progression Order (${orderedClasses.length} classes found)</strong></p>
-      <p>Drag classes to rearrange the order from lowest to highest level. The <strong>last class</strong> is the terminal/graduation class.</p>
-      <p style="color:var(--color-gray-600); font-size:var(--text-sm); margin-top:var(--space-sm);">
-        <strong>Tip:</strong> To add/remove classes, go to the "Classes" section above, then click "Refresh from Classes" below.
-      </p>
-    </div>
+    <div class="hx">
+      <div class="hx-list-wrap">
+        <div id="sortable-class-list" class="sortable-list" role="list" aria-label="Classes in progression order"></div>
+      </div>
 
-    <div id="sortable-class-list" class="sortable-list"></div>
-
-    <div style="margin-top:var(--space-lg); display:flex; gap:var(--space-md); flex-wrap:wrap;">
-      <button class="btn btn-primary" onclick="window.saveHierarchyOrder()">
-        Save Progression Order
-      </button>
-      <button class="btn btn-secondary" onclick="window.refreshHierarchyUI()">
-        Refresh from Classes
-      </button>
-    </div>
-
-    <div style="margin-top:var(--space-lg); padding:var(--space-md); background:#e3f2fd; border-radius:var(--radius-sm);">
-      <p style="margin:0; color:#1565c0; font-size:var(--text-sm);">
-        <strong>Currently showing ${orderedClasses.length} class(es)</strong> from your Classes section.
-        If you added new classes, click "Refresh from Classes" to see them here.
-      </p>
+      <aside class="hx-aside">
+        <div class="hx-count">
+          <strong>${total}</strong>
+          <span>${total === 1 ? 'class' : 'classes'}</span>
+        </div>
+        <p>Drag a class, or use its arrows, to change its place. The last class is the graduation class.</p>
+        <div class="hx-actions">
+          <button class="btn" onclick="window.saveHierarchyOrder()">
+            Save progression order
+          </button>
+          <button class="btn btn-secondary" onclick="window.refreshHierarchyUI()">
+            Refresh from Classes
+          </button>
+        </div>
+        <p class="hx-tip">Added or removed a class? Make the change in the Classes section, then refresh here.</p>
+      </aside>
     </div>
   `;
 
@@ -10923,12 +10924,20 @@ function renderHierarchyUI(orderedClasses) {
     itemDiv.dataset.index = index;
 
     const isTerminal = index === orderedClasses.length - 1;
+    itemDiv.setAttribute('role', 'listitem');
+    if (isTerminal) itemDiv.classList.add('is-terminal');
 
     itemDiv.innerHTML = `
-      <span class="drag-handle" style="cursor:grab;"></span>
+      <span class="drag-handle" aria-hidden="true"></span>
       <span class="hierarchy-number">${index + 1}</span>
-      <span class="class-name">${cls.name}</span>
-      ${isTerminal ? '<span class="terminal-badge">Terminal/Graduation Class</span>' : ''}
+      <span class="hx-text">
+        <span class="class-name">${esc(cls.name)}</span>
+        ${isTerminal ? '<span class="terminal-badge">Terminal/Graduation Class</span>' : ''}
+      </span>
+      <span class="hx-move">
+        <button type="button" class="hx-move-btn" data-dir="up" aria-label="Move ${esc(cls.name)} up">${ARROW_UP}</button>
+        <button type="button" class="hx-move-btn" data-dir="down" aria-label="Move ${esc(cls.name)} down">${ARROW_DOWN}</button>
+      </span>
     `;
 
     listContainer.appendChild(itemDiv);
@@ -10938,26 +10947,57 @@ function renderHierarchyUI(orderedClasses) {
   let dragSrc = null;   
   let dragSrcIndex = -1;  
 
-  // ── Helper: re-number all items and update terminal badge ─────────────────
+  // ── Helper: re-number all items, update terminal badge and arrow states ───
   function updateNumbers() {
     const items = listContainer.querySelectorAll('.hierarchy-item');
     items.forEach((item, idx) => {
       const numEl = item.querySelector('.hierarchy-number');
       if (numEl) numEl.textContent = idx + 1;
 
+      const textEl = item.querySelector('.hx-text');
       const badge = item.querySelector('.terminal-badge');
       const isLast = idx === items.length - 1;
 
-      if (isLast && !badge) {
+      item.classList.toggle('is-terminal', isLast);
+
+      if (isLast && !badge && textEl) {
         const span = document.createElement('span');
         span.className = 'terminal-badge';
         span.textContent = 'Terminal/Graduation Class';
-        item.appendChild(span);
+        textEl.appendChild(span);
       } else if (!isLast && badge) {
         badge.remove();
       }
+
+      const up = item.querySelector('.hx-move-btn[data-dir="up"]');
+      const down = item.querySelector('.hx-move-btn[data-dir="down"]');
+      if (up) up.disabled = idx === 0;
+      if (down) down.disabled = isLast;
     });
   }
+  updateNumbers();
+
+  // ── Arrow buttons: the only way to reorder on touch screens ───────────────
+  listContainer.addEventListener('click', function (e) {
+    const btn = e.target.closest('.hx-move-btn');
+    if (!btn || btn.disabled) return;
+    const item = btn.closest('.hierarchy-item');
+    if (!item) return;
+
+    if (btn.dataset.dir === 'up' && item.previousElementSibling) {
+      listContainer.insertBefore(item, item.previousElementSibling);
+    } else if (btn.dataset.dir === 'down' && item.nextElementSibling) {
+      listContainer.insertBefore(item.nextElementSibling, item);
+    }
+    updateNumbers();
+
+    // Keep the keyboard on the same arrow; fall back to the other one at the ends
+    let target = item.querySelector('.hx-move-btn[data-dir="' + btn.dataset.dir + '"]');
+    if (target && target.disabled) {
+      target = item.querySelector('.hx-move-btn:not(:disabled)');
+    }
+    if (target) target.focus();
+  });
 
   // ── Helper: get element directly below the cursor in the list ─────────────
   function getDragAfterElement(y) {

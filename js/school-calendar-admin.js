@@ -40,10 +40,10 @@ console.log('📅 school-calendar-admin.js loading...');
 const CALENDAR_COLLECTION = 'school_calendar';
 
 const DAY_TYPES = {
-  public_holiday: { label: 'Public Holiday',  icon: '', color: '#dc2626', bg: '#fef2f2' },
-  mid_term_break: { label: 'Mid-Term Break',   icon: '', color: '#d97706', bg: '#fffbeb' },
-  special_break:  { label: 'Special Break',    icon: '', color: '#7c3aed', bg: '#f5f3ff' },
-  school_day:     { label: 'School Day',       icon: '', color: '#16a34a', bg: '#f0fdf4' }
+  public_holiday: { label: 'Public holiday',  icon: '', color: '#dc2626', bg: '#fef2f2' },
+  mid_term_break: { label: 'Mid-term break',   icon: '', color: '#d97706', bg: '#fffbeb' },
+  special_break:  { label: 'Special closure',    icon: '', color: '#7c3aed', bg: '#f5f3ff' },
+  school_day:     { label: 'School day',       icon: '', color: '#16a34a', bg: '#f0fdf4' }
 };
 
 // These types are NOT counted as school days for attendance
@@ -156,111 +156,105 @@ window.loadSchoolCalendarSection = loadSchoolCalendarSection;
    SECTION HTML BUILDER
 ───────────────────────────────────────────────────────────────── */
 
+const _CAL_ICON_PREV   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
+const _CAL_ICON_NEXT   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+const _CAL_ICON_REMOVE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>';
+
 function buildCalendarSectionHTML() {
   return `
     <div class="section-top-bar">
       <div class="section-title-block">
         <h1>School Calendar</h1>
         <p class="section-description">
-          Mark public holidays, mid-term breaks, and special closures.
-          These days are excluded from attendance <em>timesOpened</em> calculations automatically.
+          Mark public holidays, mid-term breaks and closures. Marked days are left out of
+          how many times school opened (<em>timesOpened</em>) in attendance.
         </p>
       </div>
+      <div class="section-actions">
+        <button type="button" class="btn btn-secondary" onclick="window.exportCalendarCSV()">Export CSV</button>
+      </div>
     </div>
 
-    <div class="alert alert-info">
-      <strong>How this works:</strong> Any date you mark as a holiday or break is skipped when
-      calculating how many times school opened for each pupil's attendance record.
-      Marking a date here does <strong>not</strong> delete any attendance already recorded.
-      It only tells the system that day should not count towards <em>timesOpened</em>.
-    </div>
-
-    <div class="form-section">
-      <h3>Add non-school day</h3>
-
-      <div class="form-row form-row-3">
-        <div class="form-group">
-          <label for="cal-date">Date <span class="required">*</span></label>
-          <input type="date" id="cal-date" class="form-control">
+    <div class="cx-top">
+      <section class="cx-panel" aria-labelledby="cx-h-add">
+        <div class="cx-panel-head">
+          <div>
+            <h3 id="cx-h-add">Mark a non-school day</h3>
+            <p>Attendance you have already recorded is not deleted. These days are only left out of the count.</p>
+          </div>
         </div>
 
-        <div class="form-group">
-          <label for="cal-type">Type <span class="required">*</span></label>
-          <select id="cal-type" class="form-control">
-            <option value="">-- Select Type --</option>
-            <option value="public_holiday">Public Holiday</option>
-            <option value="mid_term_break">Mid-Term Break</option>
-            <option value="special_break">Special Break / Closure</option>
-          </select>
+        <div class="cx-panel-body">
+          <fieldset class="cx-types" role="radiogroup">
+            <legend>Type <span class="required">*</span></legend>
+            <div class="cx-type-row">
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="public_holiday" onclick="window.selectCalendarType('public_holiday')">Public holiday</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="mid_term_break" onclick="window.selectCalendarType('mid_term_break')">Mid-term break</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="special_break" onclick="window.selectCalendarType('special_break')">Special closure</button>
+            </div>
+          </fieldset>
+          <input type="hidden" id="cal-type" value="">
+
+          <div class="cx-fields">
+            <div class="form-group">
+              <label for="cal-date">Date <span class="required">*</span></label>
+              <input type="date" id="cal-date" class="form-control">
+            </div>
+            <div class="form-group">
+              <label for="cal-description">Description <span class="required">*</span></label>
+              <input type="text" id="cal-description" class="form-control" placeholder="e.g. Independence Day">
+            </div>
+          </div>
+
+          <label class="cx-range">
+            <input type="checkbox" id="cal-use-range" onchange="window.toggleCalendarRange()">
+            <span>This runs over several days, such as a break week</span>
+          </label>
+
+          <div id="cal-range-group" style="display:none;">
+            <div class="form-group">
+              <label for="cal-date-end">Last day (included)</label>
+              <input type="date" id="cal-date-end" class="form-control">
+              <small>Every date from the first day to this one gets the same type and description.</small>
+            </div>
+          </div>
         </div>
 
-        <div class="form-group">
-          <label for="cal-description">Description <span class="required">*</span></label>
-          <input type="text" id="cal-description" class="form-control"
-                 placeholder="e.g. Independence Day, Mid-term Break...">
+        <div class="cx-panel-foot">
+          <span class="cx-save-to">Saves to <strong id="cal-session-display">—</strong> · <strong id="cal-term-display">—</strong></span>
+          <button id="cal-save-btn" type="button" class="btn" onclick="window.saveCalendarEntry()">Save entry</button>
         </div>
-      </div>
+      </section>
 
-      <div class="session-info-bar">
-        <span>Will be saved for:</span>
-        <strong id="cal-session-display">—</strong>
-        <span class="sep" aria-hidden="true">|</span>
-        <strong id="cal-term-display">—</strong>
-        <small class="session-info-note">Matches current school settings</small>
-      </div>
-
-      <label class="check-row">
-        <input type="checkbox" id="cal-use-range" onchange="window.toggleCalendarRange()">
-        <span>Mark a <strong>date range</strong> (for example, a whole break week)</span>
-      </label>
-
-      <div id="cal-range-group" style="display:none;">
-        <div class="form-group form-group--narrow">
-          <label for="cal-date-end">End date (inclusive)</label>
-          <input type="date" id="cal-date-end" class="form-control">
-          <small>All dates from start to end are marked with the same type and description.</small>
+      <section class="cx-panel cx-month" aria-label="Month view">
+        <div class="cx-panel-head">
+          <h3 class="cx-month-title" id="cx-month-title" aria-live="polite"></h3>
+          <div class="cx-nav">
+            <button type="button" aria-label="Previous month" onclick="window.shiftCalendarMonth(-1)">${_CAL_ICON_PREV}</button>
+            <button type="button" aria-label="Next month" onclick="window.shiftCalendarMonth(1)">${_CAL_ICON_NEXT}</button>
+          </div>
         </div>
-      </div>
-
-      <div class="form-actions">
-        <button id="cal-save-btn" class="btn btn-primary" onclick="window.saveCalendarEntry()">Save entry</button>
-      </div>
+        <div class="cx-grid" id="cx-grid"></div>
+        <div class="cx-legend">
+          <span data-type="public_holiday">Public holiday</span>
+          <span data-type="mid_term_break">Mid-term break</span>
+          <span data-type="special_break">Special closure</span>
+        </div>
+      </section>
     </div>
 
-    <div class="filter-bar">
-      <div class="filter-field">
-        <label for="cal-filter-type">Filter by type</label>
-        <select id="cal-filter-type" onchange="window.applyCalendarFilter()">
-          <option value="">All types</option>
-          <option value="public_holiday">Public Holiday</option>
-          <option value="mid_term_break">Mid-Term Break</option>
-          <option value="special_break">Special Break</option>
-        </select>
+    <section class="cx-panel cx-list-panel" aria-labelledby="cx-h-list">
+      <div class="cx-panel-head">
+        <div>
+          <h3 id="cx-h-list">Marked days</h3>
+          <p id="cal-entry-count">Loading...</p>
+        </div>
+        <div class="cx-filters" id="cal-filters" role="group" aria-label="Filter by type"></div>
       </div>
-      <button class="btn btn-secondary" onclick="window.exportCalendarCSV()">Export CSV</button>
-      <span id="cal-entry-count" class="filter-count"></span>
-    </div>
-
-    <div id="cal-summary-badges" class="chip-row"></div>
-
-    <!-- Calendar Table -->
-    <div class="table-container">
-      <table class="responsive-table">
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>Day</th>
-            <th>Type</th>
-            <th>Description</th>
-            <th>Session · Term</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody id="cal-table-body">
-          <tr><td colspan="6" class="table-loading">Loading calendar entries...</td></tr>
-        </tbody>
-      </table>
-    </div>
+      <div id="cal-list" class="cx-months">
+        <div class="cx-loading">Loading calendar entries...</div>
+      </div>
+    </section>
   `;
 }
 
@@ -274,15 +268,23 @@ function _attachCalendarFormListeners() {
   if (dateInput) {
     dateInput.addEventListener('change', function () {
       _checkWeekendWarning(this.value, 'cal-date-warning');
+
+      // Keep the month view on the chosen date
+      _calSelected = this.value || '';
+      if (_calSelected) {
+        const [sy, sm] = _calSelected.split('-').map(Number);
+        _calMonth = { y: sy, m: sm - 1 };
+      }
+      _renderMonthGrid();
     });
   }
 }
 
 function _checkWeekendWarning(dateStr, warningId) {
-  if (!dateStr) return;
-  const d = new Date(dateStr + 'T00:00:00');
   const existing = document.getElementById(warningId);
   if (existing) existing.remove();
+  if (!dateStr) return;
+  const d = new Date(dateStr + 'T00:00:00');
 
   if (d.getDay() === 0 || d.getDay() === 6) {
     const input = document.getElementById('cal-date');
@@ -290,7 +292,7 @@ function _checkWeekendWarning(dateStr, warningId) {
     const warn = document.createElement('p');
     warn.id = warningId;
     warn.className = 'form-warning';
-    warn.textContent = 'This is a Saturday/Sunday. School is already closed on weekends.';
+    warn.textContent = 'This is a weekend. School is already closed on weekends.';
     input.insertAdjacentElement('afterend', warn);
   }
 }
@@ -422,8 +424,14 @@ window.saveCalendarEntry = async function () {
 
     // Reset form
     document.getElementById('cal-date').value        = '';
-    document.getElementById('cal-type').value        = '';
+    _setCalType('');
     document.getElementById('cal-description').value = '';
+    document.getElementById('cal-date-warning')?.remove();
+    _calSelected = '';
+    {
+      const [sy, sm] = dateStart.split('-').map(Number);
+      _calMonth = { y: sy, m: sm - 1 };
+    }
     if (document.getElementById('cal-use-range')) {
       document.getElementById('cal-use-range').checked = false;
       document.getElementById('cal-range-group').style.display = 'none';
@@ -439,7 +447,7 @@ window.saveCalendarEntry = async function () {
     console.error('❌ saveCalendarEntry error:', error);
     window.showToast?.(`Failed to save: ${error.message}`, 'danger', 8000);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Save Entry'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Save entry'; }
   }
 };
 
@@ -453,23 +461,35 @@ function _expandDateRange(startStr, endStr) {
   const end    = new Date(endStr   + 'T00:00:00');
 
   while (cursor <= end) {
-    dates.push(cursor.toISOString().split('T')[0]);
+    dates.push(_toLocalISO(cursor));
     cursor.setDate(cursor.getDate() + 1);
   }
   return dates;
 }
 
+/* YYYY-MM-DD in the viewer's own timezone.
+   toISOString() converts to UTC first, which moves local-midnight dates back a day in
+   timezones ahead of UTC (such as Nigeria, UTC+1). */
+function _toLocalISO(d) {
+  return d.getFullYear() + '-' +
+    String(d.getMonth() + 1).padStart(2, '0') + '-' +
+    String(d.getDate()).padStart(2, '0');
+}
+
 /* ─────────────────────────────────────────────────────────────────
-   LOAD CALENDAR TABLE
+   LOAD CALENDAR ENTRIES
 ───────────────────────────────────────────────────────────────── */
 
-let _allCalendarEntries = []; // module-level cache for filter
+let _allCalendarEntries = []; // module-level cache for filter and month view
+let _calFilter   = '';        // '' = all types
+let _calMonth    = null;      // { y, m } month shown in the month view
+let _calSelected = '';        // YYYY-MM-DD highlighted in the month view
 
 async function _loadCalendarTable() {
-  const tbody = document.getElementById('cal-table-body');
-  if (!tbody) return;
+  const list = document.getElementById('cal-list');
+  if (!list) return;
 
-  tbody.innerHTML = '<tr><td colspan="6" class="table-loading">Loading...</td></tr>';
+  list.innerHTML = '<div class="cx-loading">Loading calendar entries...</div>';
 
   try {
     // Load current session/term to filter by default
@@ -497,16 +517,16 @@ async function _loadCalendarTable() {
       console.warn('⚠️ Composite index missing — falling back to full scan');
       await _loadCalendarTableFallback();
     } else {
-      tbody.innerHTML = `<tr><td colspan="6" class="cell-error">
-        Error loading calendar: ${error.message}
-        <br><button class="btn btn-secondary btn-small" onclick="window.loadSchoolCalendarSection()">Retry</button>
-      </td></tr>`;
+      list.innerHTML = `<div class="cx-error">
+        Could not load the calendar: ${_escapeHTML(error.message)}
+        <br><button type="button" class="btn btn-secondary btn-small" onclick="window.loadSchoolCalendarSection()">Try again</button>
+      </div>`;
     }
   }
 }
 
 async function _loadCalendarTableFallback() {
-  const tbody = document.getElementById('cal-table-body');
+  const list = document.getElementById('cal-list');
   try {
     const settings = await window.getCurrentSettings();
     const snap = await db.collection(CALENDAR_COLLECTION)
@@ -525,144 +545,222 @@ async function _loadCalendarTableFallback() {
     _renderCalendarTable(_allCalendarEntries);
 
   } catch (error) {
-    if (tbody) {
-      tbody.innerHTML = `<tr><td colspan="6" class="cell-error">
-        Failed to load calendar entries. ${error.message}
-      </td></tr>`;
+    if (list) {
+      list.innerHTML = `<div class="cx-error">Could not load calendar entries. ${_escapeHTML(error.message)}</div>`;
     }
   }
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   RENDER TABLE
+   RENDER  (filters, month view and the marked-day list)
+   Kept under the old name so existing callers keep working.
 ───────────────────────────────────────────────────────────────── */
 
+const _TYPE_PLURAL = { public_holiday: 'Public holidays', mid_term_break: 'Mid-term breaks', special_break: 'Special closures' };
+const _MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const _WEEKDAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
 function _renderCalendarTable(entries) {
-  const tbody = document.getElementById('cal-table-body');
-  if (!tbody) return;
+  // `entries` is accepted for compatibility; the module cache is the source of truth.
+  if (Array.isArray(entries)) _allCalendarEntries = entries;
 
-  tbody.innerHTML = '';
-
-  // Update count
-  const countEl = document.getElementById('cal-entry-count');
-  if (countEl) {
-    countEl.textContent = entries.length === 0
-      ? 'No entries for this term'
-      : `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`;
+  if (!_calMonth) {
+    const now = new Date();
+    _calMonth = { y: now.getFullYear(), m: now.getMonth() };
   }
 
-  // Update summary badges
-  _renderSummaryBadges(entries);
+  _renderCalendarFilters();
+  _renderMonthGrid();
+  _renderCalendarList();
+}
+
+function _visibleCalendarEntries() {
+  return _calFilter
+    ? _allCalendarEntries.filter(e => e.type === _calFilter)
+    : _allCalendarEntries;
+}
+
+/* Filter chips double as the per-type summary */
+function _renderCalendarFilters() {
+  const box = document.getElementById('cal-filters');
+  if (!box) return;
+
+  const counts = {};
+  _allCalendarEntries.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
+
+  const chips = [{ value: '', label: 'All', count: _allCalendarEntries.length }]
+    .concat(Object.keys(DAY_TYPES)
+      .filter(t => NON_SCHOOL_TYPES.has(t))
+      .map(t => ({ value: t, label: _TYPE_PLURAL[t] || DAY_TYPES[t].label, count: counts[t] || 0 })));
+
+  box.innerHTML = chips.map(c => `
+    <button type="button" class="cx-filter" aria-pressed="${_calFilter === c.value}"
+            onclick="window.applyCalendarFilter('${c.value}')">
+      ${c.label} <b>${c.count}</b>
+    </button>
+  `).join('');
+}
+
+/* Month view: Monday-first grid. Click a free day to pick it, a marked day to jump to it. */
+function _renderMonthGrid() {
+  const grid  = document.getElementById('cx-grid');
+  const title = document.getElementById('cx-month-title');
+  if (!grid || !_calMonth) return;
+
+  const { y, m } = _calMonth;
+  if (title) title.textContent = `${_MONTH_NAMES[m]} ${y}`;
+
+  const byDate = {};
+  _allCalendarEntries.forEach(e => { byDate[e.date] = e; });
+
+  const today  = _toLocalISO(new Date());
+  const offset = (new Date(y, m, 1).getDay() + 6) % 7;   // Monday = 0
+  const days   = new Date(y, m + 1, 0).getDate();
+
+  let html = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+    .map(d => `<span class="cx-dow">${d}</span>`).join('');
+
+  for (let i = 0; i < offset; i++) html += '<span class="cx-day is-pad" aria-hidden="true"></span>';
+
+  for (let d = 1; d <= days; d++) {
+    const iso   = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const dow   = new Date(y, m, d).getDay();
+    const entry = byDate[iso];
+    const cls   = ['cx-day'];
+    if (dow === 0 || dow === 6) cls.push('is-weekend');
+    if (iso === today)          cls.push('is-today');
+    if (entry)                  cls.push('is-marked');
+    if (iso === _calSelected && !entry) cls.push('is-selected');
+
+    const label = `${d} ${_MONTH_NAMES[m]} ${y}` +
+      (entry ? `: ${(DAY_TYPES[entry.type] || {}).label || entry.type}, ${entry.description || ''}` : '');
+
+    html += `<button type="button" class="${cls.join(' ')}" data-date="${iso}"` +
+            (entry ? ` data-type="${entry.type}" title="${_escapeHTML(entry.description || '')}"` : '') +
+            ` aria-label="${_escapeHTML(label)}" onclick="window.pickCalendarDay('${iso}')">${d}</button>`;
+  }
+
+  grid.innerHTML = html;
+}
+
+/* Marked days grouped by month */
+function _renderCalendarList() {
+  const list    = document.getElementById('cal-list');
+  const countEl = document.getElementById('cal-entry-count');
+  if (!list) return;
+
+  const total   = _allCalendarEntries.length;
+  const entries = _visibleCalendarEntries();
+
+  if (countEl) {
+    countEl.textContent = total === 0
+      ? 'Nothing marked for this term yet'
+      : (_calFilter
+          ? `${entries.length} of ${total} marked day${total === 1 ? '' : 's'} shown`
+          : `${total} non-school day${total === 1 ? '' : 's'} this term`);
+  }
 
   if (entries.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="6">
-          <p class="empty-state-title">No non-school days marked yet</p>
-          <p class="empty-state-desc">
-            Add public holidays and breaks above. Once added, they will be excluded from
-            attendance <em>timesOpened</em> automatically.
-          </p>
-        </td>
-      </tr>
-    `;
+    list.innerHTML = total === 0
+      ? `<div class="cx-empty">
+           <h4>No non-school days marked yet</h4>
+           <p>Add public holidays and breaks above. Once saved, they are left out of
+              attendance <em>timesOpened</em> automatically.</p>
+         </div>`
+      : `<div class="cx-empty">
+           <h4>Nothing of this type</h4>
+           <p>Choose All to see every marked day for this term.</p>
+         </div>`;
     return;
   }
 
-  const DAYS_OF_WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-  entries.forEach(entry => {
-    const typeInfo = DAY_TYPES[entry.type] || { label: entry.type, icon: '', color: '#64748b', bg: '#f1f5f9' };
-    const dateObj  = new Date(entry.date + 'T00:00:00');
-    const dayName  = DAYS_OF_WEEK[dateObj.getDay()];
-    const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
-
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td data-label="Date" class="cell-date">
-        ${_formatDateDisplay(entry.date)}
-      </td>
-      <td data-label="Day"${isWeekend ? ' class="cell-muted"' : ''}>
-        ${dayName}${isWeekend ? ' <small>(weekend)</small>' : ''}
-      </td>
-      <td data-label="Type">
-        <span class="type-chip" style="background:${typeInfo.bg}; color:${typeInfo.color};">
-          ${typeInfo.label}
-        </span>
-      </td>
-      <td data-label="Description">${_escapeHTML(entry.description || '—')}</td>
-      <td data-label="Session · Term" class="cell-muted">
-        ${entry.session || '—'} · ${entry.term || '—'}
-      </td>
-      <td data-label="Actions">
-        <button class="btn-small btn-danger"
-                onclick="window.deleteCalendarEntry('${entry.id}', '${_escapeHTML(entry.date)}')">
-          Remove
-        </button>
-      </td>
-    `;
-    tbody.appendChild(tr);
-  });
-}
-
-/* ─────────────────────────────────────────────────────────────────
-   SUMMARY BADGES
-───────────────────────────────────────────────────────────────── */
-
-function _renderSummaryBadges(entries) {
-  const container = document.getElementById('cal-summary-badges');
-  if (!container) return;
-
-  container.innerHTML = '';
-
-  if (entries.length === 0) return;
-
-  // Count by type
-  const typeCounts = {};
+  const groups = [];
   entries.forEach(e => {
-    typeCounts[e.type] = (typeCounts[e.type] || 0) + 1;
+    const key = (e.date || '').slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) { g = { key, items: [] }; groups.push(g); }
+    g.items.push(e);
   });
 
-  // Total non-school days
-  const badge = (label, count, color, bg, icon) => `
-    <span class="type-chip" style="background:${bg}; color:${color};">
-      ${count} ${label}
-    </span>
-  `;
+  list.innerHTML = groups.map(g => {
+    const [gy, gm] = g.key.split('-').map(Number);
+    const rows = g.items.map(entry => {
+      const typeInfo  = DAY_TYPES[entry.type] || { label: entry.type };
+      const dateObj   = new Date(entry.date + 'T00:00:00');
+      const dow       = dateObj.getDay();
+      const isWeekend = dow === 0 || dow === 6;
+      return `
+        <li class="cx-row" data-type="${_escapeHTML(entry.type)}" data-row-date="${_escapeHTML(entry.date)}">
+          <div class="cx-date${isWeekend ? ' is-weekend' : ''}">
+            <b>${dateObj.getDate()}</b><span>${_WEEKDAYS_SHORT[dow]}</span>
+          </div>
+          <div class="cx-desc">
+            <strong>${_escapeHTML(entry.description || '—')}</strong>
+            <small>${_formatDateDisplay(entry.date)}${isWeekend ? ' · weekend' : ''}</small>
+          </div>
+          <span class="type-chip">${_escapeHTML(typeInfo.label)}</span>
+          <button type="button" class="cx-remove" aria-label="Remove ${_escapeHTML(entry.date)} from the calendar"
+                  onclick="window.deleteCalendarEntry('${_escapeHTML(entry.id)}', '${_escapeHTML(entry.date)}')">${_CAL_ICON_REMOVE}</button>
+        </li>`;
+    }).join('');
 
-  Object.entries(typeCounts).forEach(([type, count]) => {
-    const info = DAY_TYPES[type];
-    if (info) {
-      container.innerHTML += badge(
-        count === 1 ? info.label : info.label + 's',
-        count,
-        info.color,
-        info.bg,
-        info.icon
-      );
-    }
-  });
-
-  // Grand total
-  container.innerHTML += badge(
-    'total non-school day' + (entries.length === 1 ? '' : 's'),
-    entries.length,
-    '#0369a1',
-    '#eff6ff',
-    ''
-  );
+    return `
+      <div class="cx-month-head">
+        <h4>${_MONTH_NAMES[gm - 1]} ${gy}</h4>
+        <span>${g.items.length} day${g.items.length === 1 ? '' : 's'}</span>
+      </div>
+      <ul class="cx-rows">${rows}</ul>`;
+  }).join('');
 }
 
 /* ─────────────────────────────────────────────────────────────────
-   FILTER
+   FILTER, TYPE PICKER, MONTH VIEW CONTROLS
 ───────────────────────────────────────────────────────────────── */
 
-window.applyCalendarFilter = function () {
-  const filterType = document.getElementById('cal-filter-type')?.value;
-  const filtered = filterType
-    ? _allCalendarEntries.filter(e => e.type === filterType)
-    : _allCalendarEntries;
-  _renderCalendarTable(filtered);
+window.applyCalendarFilter = function (value) {
+  _calFilter = (typeof value === 'string') ? value : (document.getElementById('cal-filter-type')?.value || '');
+  _renderCalendarFilters();
+  _renderCalendarList();
+};
+
+function _setCalType(value) {
+  const hidden = document.getElementById('cal-type');
+  if (hidden) hidden.value = value || '';
+  document.querySelectorAll('#school-calendar .cx-type').forEach(btn => {
+    btn.setAttribute('aria-checked', String(btn.dataset.type === value));
+  });
+}
+
+window.selectCalendarType = function (value) {
+  _setCalType(value);
+};
+
+window.shiftCalendarMonth = function (delta) {
+  if (!_calMonth) return;
+  const d = new Date(_calMonth.y, _calMonth.m + delta, 1);
+  _calMonth = { y: d.getFullYear(), m: d.getMonth() };
+  _renderMonthGrid();
+};
+
+window.pickCalendarDay = function (iso) {
+  const entry = _allCalendarEntries.find(e => e.date === iso);
+
+  if (entry) {
+    // Already marked: show it in the list
+    const row = document.querySelector(`#cal-list [data-row-date="${iso}"]`);
+    if (row) {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (_calFilter) {
+      window.showToast?.('That day is hidden by the current filter. Choose All to see it.', 'info');
+    }
+    return;
+  }
+
+  // Free day: use it as the date in the form
+  const input = document.getElementById('cal-date');
+  if (!input) return;
+  input.value = iso;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
 };
 
 /* ─────────────────────────────────────────────────────────────────
