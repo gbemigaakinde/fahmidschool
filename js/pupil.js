@@ -164,6 +164,7 @@ async function loadPupilProfile(user) {
         }
         const classId = getClassIdFromPupilData(data.class);
         const className = getClassNameFromPupilData(data.class);
+        window.mountPupilTimetable?.(classId, className);
 
         currentClassInfo = {
           name: className,

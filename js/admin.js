@@ -1025,6 +1025,9 @@ function loadSectionData(sectionId) {
       case 'school-calendar':
          loadSchoolCalendarSection();
          break;
+      case 'timetable':
+        window.loadTimetableSection?.();
+        break;
       case 'lesson-notes':
         loadLessonNotesAdminSection();
         break;

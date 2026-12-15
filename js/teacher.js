@@ -434,6 +434,7 @@ const sectionLoaders = window.sectionLoaders = {
   'traits-skills': loadTraitsSection,
   remarks:         loadRemarksSection,
   promotions:      loadPromotionSection,
+  timetable:       () => window.loadTeacherTimetable?.(),
   'lesson-notes':  () => window.loadLessonNotesSection?.()   // ← NEW
 };
 
