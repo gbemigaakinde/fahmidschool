@@ -1024,7 +1024,12 @@ async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   const stored = pay ? pay.data.balance : undefined;
   const n = Number(stored);
   const usable = stored !== undefined && stored !== null && stored !== '' && !isNaN(n);
-  if (!isEnrolled(pupil, session, term)) return usable && n > 0 ? Math.round(n) : 0;
+  if (!isEnrolled(pupil, session, term)) {
+    if (usable) return n > 0 ? Math.round(n) : 0;
+    // A pupil who left owing money has no record for terms after they left, so the debt
+    // must pass through those terms unchanged instead of vanishing.
+    return arrearsFor(env, pupilId, pupil, session, term, depth + 1);
+  }
   if (usable) return Math.max(0, Math.round(n));
   const r = await outstanding(env, pupilId, pupil, session, term, depth + 1);
   return Math.max(0, r.balance || 0);
@@ -1205,10 +1210,14 @@ async function feeFor(env, cache, classId) {
 // because the new term copies its closing balance as arrears.
 async function repairClosedTerm(env, pupilId, p, ps, pt, baseFee) {
   if (!isEnrolled(p, ps, pt)) return 0;
-  const amountDue = adjustedFee(p, baseFee, pt, ps);
   const id = 'payments/' + paymentDocId(pupilId, ps, pt);
   const arrears = await arrearsFor(env, pupilId, p, ps, pt, 0);
   const old = await fsGet(env, id);
+  // A closed term keeps the fee it was charged at the time. Promotions, fee changes and discount
+  // edits made later must not rewrite old terms, so use the stored fee when a record exists.
+  const storedDue = old ? Number(old.data.amountDue) : NaN;
+  const amountDue = (old && isFinite(storedDue) && old.data.amountDue !== null && old.data.amountDue !== '')
+    ? Math.max(0, Math.round(storedDue)) : adjustedFee(p, baseFee, pt, ps);
   const now = new Date();
   const classId = p.class.id, className = (p.class && p.class.name) || 'Unknown';
 
@@ -1234,7 +1243,7 @@ async function repairClosedTerm(env, pupilId, p, ps, pt, baseFee) {
   const saved = Number(old.data.balance);
   if (!isNaN(saved) && Math.round(saved) === balance) return 0;
   await fsCommit(env, [wUpdate(env, id, {
-    baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
+    adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
     status: computeStatus(totalDue, paid, arrears), updatedAt: now, repairedAt: now
   }, old.updateTime)]);
   return 1;
