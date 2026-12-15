@@ -11,6 +11,10 @@
     {
       "source": "/party/eosparty",
       "destination": "/party/eosparty.html"
+    },
+    {
+      "source": "/404",
+      "destination": "/404.html"
     }
   ],
   "headers": [
