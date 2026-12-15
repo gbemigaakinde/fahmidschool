@@ -7388,6 +7388,13 @@ document.addEventListener('DOMContentLoaded', () => {
         ? window.filterSubjectsByReligion(rawClassSubjects, religion)
         : rawClassSubjects;
       
+      // Existing record (when editing) so admission / exit session are preserved correctly
+      let existingPupil = null;
+      if (pupilId) {
+        const existingSnap = await db.collection('pupils').doc(pupilId).get();
+        if (existingSnap.exists) existingPupil = existingSnap.data();
+      }
+
       // Build pupil data
       const pupilData = {
           admissionNo,
@@ -7413,7 +7420,9 @@ document.addEventListener('DOMContentLoaded', () => {
           },
 
           admissionTerm: document.getElementById('pupil-admission-term')?.value || settings.term || 'First Term',
-          admissionSession: settings.session || null,
+          // Editing a pupil must never move their admission session to today's session,
+          // or every earlier fee and arrear would disappear. Only a NEW pupil gets today's session.
+          admissionSession: existingPupil ? (existingPupil.admissionSession || null) : (settings.session || null),
           exitTerm: document.getElementById('pupil-exit-term')?.value || 'Third Term',
           feeAdjustmentPercent: parseFloat(document.getElementById('pupil-fee-adjustment-percent')?.value) || 0,
           feeAdjustmentAmount: parseFloat(document.getElementById('pupil-fee-adjustment-amount')?.value) || 0,
@@ -7421,6 +7430,16 @@ document.addEventListener('DOMContentLoaded', () => {
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       
+      // Exit session: a pupil who leaves before Third Term must carry the session they leave in,
+      // otherwise they would look enrolled in Term 1 and 2 of every later session.
+      if (pupilData.exitTerm === 'Third Term') {
+        pupilData.exitSession = null;
+      } else if (existingPupil && existingPupil.exitSession && existingPupil.exitTerm === pupilData.exitTerm) {
+        pupilData.exitSession = existingPupil.exitSession;
+      } else {
+        pupilData.exitSession = settings.session || null;
+      }
+
       if (pupilId) {
         // UPDATE EXISTING PUPIL
         console.log(`📝 Updating pupil: ${pupilId}`);
@@ -10394,8 +10413,15 @@ async function updateSessionSettings() {
     console.warn('Could not read existing term for comparison:', e.message);
   }
 
-  const termChanged   = previousTerm && previousTerm !== currentTerm;
   const sessionName   = `${startYear}/${endYear}`;
+  let previousSessionName = null;
+  try {
+    const prevDoc = await db.collection('settings').doc('current').get();
+    if (prevDoc.exists) previousSessionName = prevDoc.data().session || null;
+  } catch (e) { /* ignore */ }
+  // A new session with the same term name (e.g. First Term to First Term) is also a term change for fees.
+  const termChanged   = !!previousTerm && (previousTerm !== currentTerm ||
+                        (!!previousSessionName && previousSessionName !== sessionName));
 
   // ── Confirm if term is changing ────────────────────────────────────────────
   if (termChanged) {

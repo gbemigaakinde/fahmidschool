@@ -207,16 +207,16 @@ const finance = {
   async _balanceAtEndOfTerm(pupilId, session, term, pupilData, depth) {
     if (depth > FINANCE_MAX_CHAIN) return 0;
     if (pupilData && !this.isEnrolled(pupilData, session, term)) {
-      // Not a pupil that term, but they may still be carrying older arrears
-      // only if a payment record says so.
+      // Not a pupil that term, but they may still be carrying older arrears.
       try {
         const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
         if (d.exists) {
           const stored = Number(d.data().balance);
-          if (!isNaN(stored) && stored > 0) return Math.round(stored);
+          if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0;
         }
       } catch (e) { /* ignore */ }
-      return 0;
+      // No record for a term after they left: the debt passes through unchanged.
+      return await this.calculateCompleteArrears(pupilId, session, term, depth + 1);
     }
 
     try {
