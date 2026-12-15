@@ -984,7 +984,7 @@ function sessionStartYear(s) { const m = String(s || '').match(/(\d{4})\s*\/\s*(
 const periodIndex = (session, term) => sessionStartYear(session) * 3 + termNumber(term);
 const paymentDocId = (pupilId, session, term) => `${pupilId}_${String(session).replace(/\//g, '-')}_${term}`;
 function previousSession(s) {
-  const m = String(s || '').match(/(\d{4})\/(\d{4})/);
+  const m = String(s || '').match(/(\d{4})\s*\/\s*(\d{4})/);
   return m ? `${parseInt(m[1], 10) - 1}/${parseInt(m[2], 10) - 1}` : null;
 }
 function computeStatus(totalDue, totalPaid, arrears) {
@@ -1049,6 +1049,19 @@ async function arrearsFor(env, pupilId, pupil, session, term, depth) {
 async function outstanding(env, pupilId, pupil, session, term, depth) {
   const none = { amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0, balance: 0 };
   if (pupil.status === 'alumni' || pupil.isActive === false) return none;
+  // A CLOSED term is frozen at what was recorded for it (same rule as js/finance.js).
+  const cur = await fsGet(env, 'settings/current');
+  if (cur && sessionStartYear(cur.data.session) && TERM_NAMES.includes(cur.data.term) &&
+      periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term)) {
+    const d = await fsGet(env, 'payments/' + paymentDocId(pupilId, session, term));
+    const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+    if (d && ok(d.data.balance) && ok(d.data.totalDue) && ok(d.data.totalPaid)) {
+      const totalDue = Math.max(0, Math.round(Number(d.data.totalDue)));
+      const totalPaid = Math.max(0, Math.round(Number(d.data.totalPaid)));
+      const arrears = ok(d.data.arrears) ? Math.max(0, Math.round(Number(d.data.arrears))) : 0;
+      return { amountDue: Math.max(0, totalDue - arrears), arrears, totalDue, totalPaid, balance: Math.max(0, totalDue - totalPaid) };
+    }
+  }
   const classId = pupil.class && pupil.class.id;
   if (!classId) return none;
   const fee = await fsGet(env, 'fee_structures/fee_' + classId);
@@ -1220,8 +1233,15 @@ async function repairClosedTerm(env, pupilId, p, ps, pt, baseFee) {
   // discount edits made during the term therefore count. The one thing that must not rewrite a closed
   // term is a class change (promotion) made after it: then the fee the term was charged at is kept.
   const sameClass = !old || !old.data.classId || old.data.classId === (p.class && p.class.id);
-  const storedBase = old ? Number(old.data.baseFee) : NaN;
-  const baseForTerm = (!sameClass && isFinite(storedBase)) ? Math.max(0, Math.round(storedBase)) : baseFee;
+  // After a class change, price the closed term at the class the pupil was really in (its fee as it stands
+  // at close, so fee edits made during the term still count). The saved baseFee is only the last resort.
+  let baseForTerm = baseFee;
+  if (!sameClass) {
+    const oldFee = old.data.classId ? await fsGet(env, 'fee_structures/fee_' + old.data.classId) : null;
+    const storedBase = Number(old.data.baseFee);
+    if (oldFee && isFinite(Number(oldFee.data.total))) baseForTerm = Math.max(0, Math.round(Number(oldFee.data.total)));
+    else if (isFinite(storedBase)) baseForTerm = Math.max(0, Math.round(storedBase));
+  }
   const amountDue = adjustedFee(p, baseForTerm, pt, ps);
   const now = new Date();
   const classId = p.class.id, className = (p.class && p.class.name) || 'Unknown';
