@@ -1115,6 +1115,9 @@ async function financePayment(env, request, body) {
     const pupil = await fsGet(env, 'pupils/' + pupilId, txn);
     if (!pupil) throw new HttpError(404, 'Pupil profile not found');
     const p = pupil.data;
+    if (p.status === 'alumni' || p.isActive === false) {
+      throw new HttpError(400, 'This pupil is no longer an active pupil, so no payment can be recorded here.');
+    }
     const classId = p.class && p.class.id;
     const className = (p.class && p.class.name) || '';
     if (!classId) throw new HttpError(400, 'This pupil has no class. Please fix the pupil record first.');
@@ -1213,11 +1216,13 @@ async function repairClosedTerm(env, pupilId, p, ps, pt, baseFee) {
   const id = 'payments/' + paymentDocId(pupilId, ps, pt);
   const arrears = await arrearsFor(env, pupilId, p, ps, pt, 0);
   const old = await fsGet(env, id);
-  // A closed term keeps the fee it was charged at the time. Promotions, fee changes and discount
-  // edits made later must not rewrite old terms, so use the stored fee when a record exists.
-  const storedDue = old ? Number(old.data.amountDue) : NaN;
-  const amountDue = (old && isFinite(storedDue) && old.data.amountDue !== null && old.data.amountDue !== '')
-    ? Math.max(0, Math.round(storedDue)) : adjustedFee(p, baseFee, pt, ps);
+  // A closed term must carry exactly what the admin and pupil portals showed for it. Fee-structure and
+  // discount edits made during the term therefore count. The one thing that must not rewrite a closed
+  // term is a class change (promotion) made after it: then the fee the term was charged at is kept.
+  const sameClass = !old || !old.data.classId || old.data.classId === (p.class && p.class.id);
+  const storedBase = old ? Number(old.data.baseFee) : NaN;
+  const baseForTerm = (!sameClass && isFinite(storedBase)) ? Math.max(0, Math.round(storedBase)) : baseFee;
+  const amountDue = adjustedFee(p, baseForTerm, pt, ps);
   const now = new Date();
   const classId = p.class.id, className = (p.class && p.class.name) || 'Unknown';
 
