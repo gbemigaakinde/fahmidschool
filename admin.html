@@ -11,6 +11,7 @@
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
     <link rel="stylesheet" href="css/admin-portal.css?v=20261215">
+    <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
@@ -55,10 +56,10 @@
     <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
-    <script src="js/admin.js?v=20261223"></script>
+    <script src="js/admin.js?v=20261226"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20261214"></script>
-    <script src="js/school-calendar-admin.js?v=20261214"></script>
+    <script src="js/school-calendar-admin.js?v=20261226"></script>
     <script src="js/admin-storage.js?v=20261225"></script>
     <script src="script.js?v=20261129"></script>
 </head>
@@ -1701,142 +1702,195 @@
             <div class="section-top-bar">
                 <div class="section-title-block">
                     <h1>School Settings</h1>
-                    <p class="section-description">Manage academic session, term, and system configuration</p>
+                    <p class="section-description">Set the academic session and term the whole portal runs on, and the order classes move up in.</p>
                 </div>
             </div>
 
-            <!-- 1. Current Session Status -->
-            <div class="session-status-card" id="session-status-card">
-                <div class="status-header">
-                    <h3>Current Academic Session</h3>
-                    <span class="status-badge" id="session-status-badge">Active</span>
+            <!-- Session header. All ids below are read and written by admin.js. -->
+            <div class="session-status-card sx-hero" id="session-status-card">
+                <div class="sx-hero-main">
+                    <div class="sx-hero-top">
+                        <span class="sx-hero-label">Current academic session</span>
+                        <span class="status-badge" id="session-status-badge">Active</span>
+                    </div>
+                    <p class="sx-session" id="display-session-name">&mdash;</p>
+
+                    <ol class="sx-terms" id="sx-terms" aria-label="Terms in this session">
+                        <li data-term="First Term">First term</li>
+                        <li data-term="Second Term">Second term</li>
+                        <li data-term="Third Term">Third term</li>
+                    </ol>
+                    <span class="sx-sr">Current term: <span id="display-current-term">&mdash;</span></span>
+
+                    <div class="sx-timeline">
+                        <div class="sx-track" id="sx-track" role="progressbar" aria-label="Session progress"
+                             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                            <i class="sx-fill" id="sx-fill"></i>
+                        </div>
+                        <div class="sx-ends">
+                            <div class="sx-end">
+                                <span class="sx-end-label">Starts</span>
+                                <strong id="display-session-start">&mdash;</strong>
+                            </div>
+                            <span class="sx-days" id="sx-days"></span>
+                            <div class="sx-end">
+                                <span class="sx-end-label">Ends</span>
+                                <strong id="display-session-end">&mdash;</strong>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <div class="status-body">
-                    <div class="status-item">
-                        <span class="status-label">Session</span>
-                        <span class="status-value" id="display-session-name">Loading...</span>
-                    </div>
-                    <div class="status-item">
-                        <span class="status-label">Current Term</span>
-                        <span class="status-value" id="display-current-term">Loading...</span>
-                    </div>
-                    <div class="status-item">
-                        <span class="status-label">Session Starts</span>
-                        <span class="status-value" id="display-session-start">Loading...</span>
-                    </div>
-                    <div class="status-item">
-                        <span class="status-label">Session Ends</span>
-                        <span class="status-value" id="display-session-end">Loading...</span>
-                    </div>
-                    <div class="status-item">
-                        <span class="status-label">Next Resumption</span>
-                        <span class="status-value" id="display-next-resumption">Loading...</span>
-                    </div>
+
+                <div class="sx-resume">
+                    <span class="sx-resume-label">Next resumption</span>
+                    <strong class="sx-resume-date" id="display-next-resumption">&mdash;</strong>
+                    <span class="sx-resume-in" id="sx-resume-in"></span>
                 </div>
+
                 <div class="status-alert" id="session-end-alert" style="display:none;">
-                    <strong>Session Ending Soon!</strong>
-                    <p>Prepare for promotion and new session rollover.</p>
+                    <strong>Session ending soon.</strong>
+                    <p>Prepare for promotion and the new session rollover.</p>
                 </div>
             </div>
 
-            <!-- 2. Edit Session Settings -->
-            <div class="form-section">
-                <h3><i data-lucide="pencil"></i> Update Session Settings</h3>
-                <form id="settings-form" class="admin-form">
-                    <div class="form-row form-row-2">
-                        <div class="form-group">
-                            <label for="session-start-year">Session Start Year <span class="required">*</span></label>
-                            <input type="number" id="session-start-year" placeholder="2025" required min="2020" max="2100">
-                        </div>
-                        <div class="form-group">
-                            <label for="session-end-year">Session End Year <span class="required">*</span></label>
-                            <input type="number" id="session-end-year" placeholder="2026" required min="2020" max="2100">
+            <div class="sx-layout">
+                <!-- Session settings form -->
+                <section class="sx-panel" aria-labelledby="sx-h-session">
+                    <div class="sx-panel-head">
+                        <div>
+                            <h3 id="sx-h-session">Session settings</h3>
+                            <p>Edit the current session, its dates and the active term.</p>
                         </div>
                     </div>
-                    <div class="form-row form-row-2">
-                        <div class="form-group">
-                            <label for="session-start-date">Session Start Date <span class="required">*</span></label>
-                            <input type="date" id="session-start-date" required>
+                    <form id="settings-form" class="admin-form">
+                        <div class="sx-panel-body">
+                            <fieldset class="sx-fieldset">
+                                <legend>
+                                    <span class="sx-legend-title">Academic year</span>
+                                    <span class="sx-legend-hint">The two calendar years the session spans.</span>
+                                </legend>
+                                <div class="form-row form-row-2">
+                                    <div class="form-group">
+                                        <label for="session-start-year">Start year <span class="required">*</span></label>
+                                        <input type="number" id="session-start-year" placeholder="2025" required min="2020" max="2100">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="session-end-year">End year <span class="required">*</span></label>
+                                        <input type="number" id="session-end-year" placeholder="2026" required min="2020" max="2100">
+                                    </div>
+                                </div>
+                            </fieldset>
+
+                            <fieldset class="sx-fieldset">
+                                <legend>
+                                    <span class="sx-legend-title">Session dates</span>
+                                    <span class="sx-legend-hint">The first and last day of the session.</span>
+                                </legend>
+                                <div class="form-row form-row-2">
+                                    <div class="form-group">
+                                        <label for="session-start-date">Start date <span class="required">*</span></label>
+                                        <input type="date" id="session-start-date" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="session-end-date">End date <span class="required">*</span></label>
+                                        <input type="date" id="session-end-date" required>
+                                    </div>
+                                </div>
+                            </fieldset>
+
+                            <fieldset class="sx-fieldset">
+                                <legend>
+                                    <span class="sx-legend-title">Term</span>
+                                    <span class="sx-legend-hint">Which term is running now, and when pupils come back.</span>
+                                </legend>
+                                <div class="form-row form-row-2">
+                                    <div class="form-group">
+                                        <label for="current-term">Current term <span class="required">*</span></label>
+                                        <select id="current-term" required>
+                                            <option value="First Term">First Term</option>
+                                            <option value="Second Term">Second Term</option>
+                                            <option value="Third Term">Third Term</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="resumption-date">Next resumption date <span class="required">*</span></label>
+                                        <input type="date" id="resumption-date" required>
+                                    </div>
+                                </div>
+                                <p class="sx-note">Changing the term creates payment records for it and carries arrears forward.</p>
+                            </fieldset>
                         </div>
-                        <div class="form-group">
-                            <label for="session-end-date">Session End Date <span class="required">*</span></label>
-                            <input type="date" id="session-end-date" required>
+                        <div class="sx-panel-foot">
+                            <button type="submit" class="btn">
+                                <i data-lucide="save"></i> Save settings
+                            </button>
+                            <button type="button" class="btn btn-secondary" onclick="loadCurrentSettings()">
+                                <i data-lucide="rotate-ccw"></i> Reset to saved
+                            </button>
                         </div>
-                    </div>
-                    <div class="form-group">
-                        <label for="current-term">Current Term <span class="required">*</span></label>
-                        <select id="current-term" required>
-                            <option value="First Term">First Term</option>
-                            <option value="Second Term">Second Term</option>
-                            <option value="Third Term">Third Term</option>
-                        </select>
-                        <small>Changing the term auto-creates payment records with arrears carried forward.</small>
-                    </div>
-                    <div class="form-group">
-                        <label for="resumption-date">Next Resumption Date <span class="required">*</span></label>
-                        <input type="date" id="resumption-date" required>
-                    </div>
-                    <div class="form-actions">
-                        <button type="submit" class="btn">
-                            <i data-lucide="save"></i> Save Settings
-                        </button>
-                        <button type="button" class="btn btn-secondary" onclick="loadCurrentSettings()">
-                            <i data-lucide="rotate-ccw"></i> Refresh
-                        </button>
-                    </div>
-                </form>
+                    </form>
+                </section>
+
+                <div class="sx-side">
+                    <!-- Start new session -->
+                    <section class="sx-panel sx-panel--danger" aria-labelledby="sx-h-new">
+                        <div class="sx-panel-head">
+                            <div>
+                                <h3 id="sx-h-new">Start a new session</h3>
+                                <p>Use this once, at the end of the current session.</p>
+                            </div>
+                        </div>
+                        <div class="sx-panel-body">
+                            <ul class="sx-points">
+                                <li>Archives the current session</li>
+                                <li>Creates the next session</li>
+                                <li>Resets the term to First Term</li>
+                                <li>Opens the promotion period</li>
+                            </ul>
+                            <button type="button" class="btn btn-danger btn-block" onclick="confirmStartNewSession()" id="start-new-session-btn">
+                                <i data-lucide="alert-triangle"></i>
+                                Start new session
+                            </button>
+                        </div>
+                    </section>
+
+                    <!-- Arrears -->
+                    <section class="sx-panel" aria-labelledby="sx-h-arrears">
+                        <div class="sx-panel-head">
+                            <div>
+                                <h3 id="sx-h-arrears">Carry over arrears</h3>
+                                <p>Run this once after starting a new session.</p>
+                            </div>
+                        </div>
+                        <div class="sx-panel-body">
+                            <p class="form-note" style="margin-bottom:1.25rem;">
+                                Finds every unpaid balance from the previous session and adds it to the current payment records.
+                            </p>
+                            <button id="migrate-arrears-btn" class="btn btn-warning btn-block" onclick="migrateArrearsToNewSession()">
+                                <i data-lucide="arrow-right-left"></i>
+                                Migrate arrears
+                            </button>
+                            <p class="sx-note">Safe to run again. If arrears already show &#8358;0, nothing changes.</p>
+                        </div>
+                    </section>
+                </div>
             </div>
 
-            <!-- 3. Start New Session -->
-            <div class="form-section">
-                <h3><i data-lucide="rocket"></i> Start New Academic Session</h3>
-                <p class="form-note">
-                    Use at the end of the current session. This archives the current session and prepares a new one.
-                </p>
-                <div class="alert alert-warning">
-                    <span>
-                        <strong>This will:</strong> Archive the current session ·
-                        Create a new session (next year) ·
-                        Reset to First Term ·
-                        Enable promotion period
-                    </span>
+            <!-- Session history -->
+            <section class="sx-panel sx-history" aria-labelledby="sx-h-history" style="margin-bottom:1.5rem;">
+                <div class="sx-panel-head">
+                    <div>
+                        <h3 id="sx-h-history">Session history</h3>
+                        <p>The most recent sessions, newest first.</p>
+                    </div>
                 </div>
-                <div class="form-actions">
-                    <button type="button" class="btn btn-danger" onclick="confirmStartNewSession()" id="start-new-session-btn">
-                        <i data-lucide="alert-triangle"></i>
-                        Start New Session
-                    </button>
-                </div>
-            </div>
-
-            <!-- 4. Arrears Management -->
-            <div class="form-section form-section--warn">
-                <h3><i data-lucide="refresh-cw"></i> Arrears Management</h3>
-                <p class="form-note">
-                    After starting a new session, run this to carry forward unpaid balances into the current session's payment records.
-                </p>
-                <button id="migrate-arrears-btn" class="btn btn-warning" onclick="migrateArrearsToNewSession()">
-                    <i data-lucide="arrow-right-left"></i>
-                    Migrate Arrears from Previous Session
-                </button>
-                <div class="alert alert-info" style="margin-top:1rem;">
-                    <span>
-                        <strong>When to use:</strong> Once at the start of each new academic session ·
-                        Finds all unpaid balances · Updates current payment records · Safe to run if arrears show ₦0
-                    </span>
-                </div>
-            </div>
-
-            <!-- 5. Session History -->
-            <div class="form-section">
-                <h3><i data-lucide="history"></i> Session History</h3>
                 <div id="session-history-container" class="table-container">
                     <table class="responsive-table">
                         <thead>
                             <tr>
                                 <th>Session</th>
-                                <th>Start Date</th>
-                                <th>End Date</th>
+                                <th>Start date</th>
+                                <th>End date</th>
                                 <th>Status</th>
                             </tr>
                         </thead>
@@ -1845,18 +1899,22 @@
                         </tbody>
                     </table>
                 </div>
-            </div>
+            </section>
 
-            <!-- 6. Class Progression Order -->
-            <div class="form-section">
-                <h3><i data-lucide="git-branch"></i> Class Progression Order</h3>
-                <p class="form-note">
-                    Arrange classes from lowest to highest level. The last class is the terminal / graduation class.
-                </p>
-                <div class="class-hierarchy-editor">
-                    <div id="hierarchy-container"></div>
+            <!-- Class progression -->
+            <section class="sx-panel" aria-labelledby="sx-h-classes">
+                <div class="sx-panel-head">
+                    <div>
+                        <h3 id="sx-h-classes">Class progression</h3>
+                        <p>Order classes from lowest to highest. Pupils in the last class graduate instead of being promoted.</p>
+                    </div>
                 </div>
-            </div>
+                <div class="sx-panel-body">
+                    <div class="class-hierarchy-editor">
+                        <div id="hierarchy-container"></div>
+                    </div>
+                </div>
+            </section>
         </div>
 
         <!-- ─────────────────────────────────────────
@@ -2216,6 +2274,69 @@
     true
   );
 
+})();
+</script>
+
+<!-- Design-only behaviour for the School Settings header: term pills, progress bar and countdowns.
+     It only reads the values admin.js already writes into the page; it saves nothing. -->
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var TERMS = ['First Term', 'Second Term', 'Third Term'];
+
+  function parseGB(text) {
+    var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((text || '').trim());
+    return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+  }
+  function dayCount(from, to) { return Math.round((to - from) / 86400000); }
+  function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
+  function sync() {
+    var term = ($('display-current-term') || {}).textContent || '';
+    var idx = TERMS.indexOf(term.trim());
+    document.querySelectorAll('#sx-terms li').forEach(function (li, i) {
+      li.classList.toggle('is-current', i === idx);
+      li.classList.toggle('is-done', idx > -1 && i < idx);
+      if (i === idx) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current');
+    });
+
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var start = parseGB(($('display-session-start') || {}).textContent);
+    var end = parseGB(($('display-session-end') || {}).textContent);
+    var fill = $('sx-fill'), track = $('sx-track'), days = $('sx-days');
+    if (start && end && end > start) {
+      var pct = Math.max(0, Math.min(100, ((today - start) / (end - start)) * 100));
+      if (fill) fill.style.width = pct.toFixed(1) + '%';
+      if (track) track.setAttribute('aria-valuenow', String(Math.round(pct)));
+      if (days) {
+        if (today < start) days.textContent = 'Starts in ' + plural(dayCount(today, start), 'day');
+        else if (today > end) days.textContent = 'Ended ' + plural(dayCount(end, today), 'day') + ' ago';
+        else days.textContent = plural(dayCount(today, end), 'day') + ' left';
+      }
+    } else {
+      if (fill) fill.style.width = '0%';
+      if (days) days.textContent = '';
+    }
+
+    var resume = parseGB(($('display-next-resumption') || {}).textContent);
+    var inEl = $('sx-resume-in');
+    if (inEl) {
+      var d = resume ? dayCount(today, resume) : null;
+      inEl.textContent = (d === null || d < 0) ? '' : (d === 0 ? 'Today' : 'In ' + plural(d, 'day'));
+    }
+  }
+
+  function init() {
+    sync();
+    if (!window.MutationObserver) return;
+    var mo = new MutationObserver(sync);
+    ['display-current-term', 'display-session-start', 'display-session-end', 'display-next-resumption'].forEach(function (id) {
+      var el = $(id);
+      if (el) mo.observe(el, { childList: true, characterData: true, subtree: true });
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
 </body>
