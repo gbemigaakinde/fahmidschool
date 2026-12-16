@@ -199,11 +199,14 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
 }
 
 // Builds the cards for a group into `body`
+let _cbtPagerSeq = 0;
 async function cbtFillGroup(body, items, isCurrent) {
+    if (body.nextElementSibling?.classList.contains('pg')) body.nextElementSibling.remove();
     body.innerHTML = '<p class="cbt-group__note">Loading tests…</p>';
     try {
         const cards = await Promise.all(items.map(item => cbtBuildTestCard(item, isCurrent)));
         body.replaceChildren(...cards);
+        TeacherKit.paginate(cards, { key: 'cbt-' + (++_cbtPagerSeq), pageSize: 8, after: body, label: 'tests' });
         if (typeof lucide !== 'undefined') lucide.createIcons();
         return true;
     } catch (err) {
@@ -266,13 +269,8 @@ async function loadCbtTests(container) {
         ]);
 
         if (snap.empty) {
-            listEl.innerHTML = `
-                <div class="cbt-empty">
-                    <i data-lucide="clipboard-list"></i>
-                    <div class="cbt-empty-title">No tests yet</div>
-                    <div class="cbt-empty-desc">Click "Create New Test" to set your first online test.</div>
-                </div>`;
-            if (typeof lucide !== 'undefined') lucide.createIcons();
+            listEl.innerHTML = TeacherKit.empty({ art: 'notes', title: 'No tests yet', desc: 'Set your first online test for your class.',
+                action: { label: 'Create New Test', onclick: 'showCbtCreateForm()' } });
             return;
         }
 
@@ -313,7 +311,7 @@ async function loadCbtTests(container) {
         const drafts = currentItems.filter(i => !i.data.published).length;
         current.querySelector('.cbt-current__sub').textContent = currentItems.length
             ? `${cbtCountText(currentItems.length)}${drafts ? `, ${drafts} still in draft` : ''}`
-            : 'No tests for this term yet. Click "Create New Test" to set one.';
+            : '';
         listEl.appendChild(current);
 
         // 2. Other terms of the current session
@@ -363,10 +361,11 @@ async function loadCbtTests(container) {
 
         const body = current.querySelector('.cbt-current__body');
         if (currentItems.length) await cbtFillGroup(body, currentItems, true);
+        else body.innerHTML = TeacherKit.empty({ art: 'notes', compact: true, title: 'No tests this term', desc: 'Tests you create for this term appear here.' });
 
     } catch (err) {
         console.error('Error loading CBT tests:', err);
-        if (listEl) listEl.innerHTML = '<p style="color:red;padding:20px;">Error loading tests. Please refresh.</p>';
+        if (listEl) listEl.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load tests', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadCbtSection()' } });
     }
 }
 
@@ -1809,12 +1808,7 @@ async function viewCbtResults(testId, testTitle) {
 
         if (resultsSnap.empty) {
             _cbtResultsCache = { testId, results: [], sortBy: 'latest' };
-            content.innerHTML = `
-                <div class="cbt-empty">
-                    <i data-lucide="inbox"></i>
-                    <div class="cbt-empty-title">No submissions yet</div>
-                    <div class="cbt-empty-desc">No pupils have submitted this test yet.</div>
-                </div>`;
+            content.innerHTML = TeacherKit.empty({ art: 'inbox', title: 'No submissions yet', desc: 'Scores appear here as pupils hand in this test.' });
             if (typeof lucide !== 'undefined') lucide.createIcons();
             await cbtRenderResitPanel();
             return;
@@ -1843,7 +1837,7 @@ async function viewCbtResults(testId, testTitle) {
 
     } catch (err) {
         console.error('Error loading results:', err);
-        document.getElementById('cbt-results-content').innerHTML = '<p style="color:red;padding:20px;">Error loading results.</p>';
+        document.getElementById('cbt-results-content').innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load results', desc: 'Go back and open this test again.' });
     }
 }
 
@@ -1965,6 +1959,9 @@ function renderCbtResultsTable(content) {
             </table>
         </div>
     `;
+
+    const table = content.querySelector('.table-container');
+    TeacherKit.paginate([...table.querySelectorAll('tbody tr')], { key: 'cbt-results', pageSize: 15, into: table, label: 'submissions' });
 
     // Wire up sort dropdown — just re-renders from the cache, no re-fetch
     const sortSelect = document.getElementById('cbt-results-sort');
@@ -2522,6 +2519,11 @@ async function cbtRenderResitPanel() {
             g.canCancel ? `<button class="cbt-mgr-btn" data-cancel-panel="${escHtml(g.pupilId)}" style="padding:5px 12px;font-size:12px;color:#dc2626;">Cancel</button>` : '')).join('');
     }
     box.innerHTML = html;
+
+    ['data-fresh-start', 'data-cancel-panel'].forEach(attr => {
+        const rows = [...box.querySelectorAll(`[${attr}]`)].map(b => b.parentElement);
+        if (rows.length) TeacherKit.paginate(rows, { key: 'resit-' + attr, pageSize: 5, after: rows[rows.length - 1], label: 'pupils' });
+    });
 
     const testId = _cbtViewed.id;
     box.querySelectorAll('[data-fresh-start]').forEach(b => b.addEventListener('click', () => cbtDoGrant(testId, b.dataset.freshStart)));

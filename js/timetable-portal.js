@@ -50,9 +50,8 @@
 
     if (!classes.length) {
       if (handles.teacher) { handles.teacher.stop(); handles.teacher = null; }
-      root.innerHTML = '<div class="tp-empty-state"><div class="tp-empty-icon"><i data-lucide="calendar-clock"></i></div>' +
-        '<div class="tp-empty-text">You have no class assigned yet, so there is no timetable to show.</div></div>';
-      if (window.lucide) { try { window.lucide.createIcons(); } catch (e) {} }
+      root.innerHTML = window.TeacherKit.empty({ art: 'calendar', title: 'No class assigned yet',
+        desc: 'Your timetable will appear here once the admin assigns you to a class.' });
       return;
     }
     if (!teacherClassId || !classes.some(function (c) { return c.id === teacherClassId; })) teacherClassId = classes[0].id;

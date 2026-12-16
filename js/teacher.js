@@ -748,6 +748,16 @@ async function loadTeacherDashboard() {
   if (pupilCountEl) pupilCountEl.textContent = pupils.length;
   if (headerClassCount) headerClassCount.textContent = classes.length;
   if (headerPupilCount) headerPupilCount.textContent = pupils.length;
+
+  const emptyBox = document.getElementById('dashboard-empty');
+  if (emptyBox) {
+    emptyBox.hidden = classes.length > 0;
+    emptyBox.innerHTML = classes.length ? '' : TeacherKit.empty({
+      art: 'classes', compact: true, title: 'No class assigned yet',
+      desc: 'Ask the school admin to assign you to a class. Your pupils and tasks will appear here.'
+    });
+    emptyBox.style.marginBottom = '1.5rem';
+  }
 }
 
 /* ======================================== 
@@ -770,25 +780,16 @@ function loadMyClassesSection() {
   const classes = getValidClasses();
   const pupils = getValidPupils();
   
-  if (classes.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--color-gray-600);">No classes assigned to you yet. Contact admin.</td></tr>';
-    return;
-  }
-  
-  if (pupils.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:var(--color-gray-600);">No pupils in your assigned classes yet.</td></tr>';
-    return;
-  }
-  
-  // Use pagination correctly with table ID (not tbody ID)
-  paginateTable(pupils, 'pupils-in-class-table', 20, (pupil, tbodyEl) => {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `
-      <td data-label="Pupil Name">${pupil.name || 'Unknown'}</td>
-      <td data-label="Gender">${pupil.gender || '-'}</td>
-      <td data-label="Admission No">${pupil.admissionNo || '-'}</td>
-    `;
-    tbodyEl.appendChild(tr);
+  AdminUI.paginate({
+    target: tbody, items: classes.length ? pupils : [], pageSize: 20, label: 'pupils',
+    empty: classes.length
+      ? { art: 'people', title: 'No pupils yet', desc: 'Pupils will appear here once the admin adds them to your class.' }
+      : { art: 'classes', title: 'No class assigned yet', desc: 'Ask the school admin to assign you to a class.' },
+    render: pupil => `<tr>
+      <td data-label="Pupil Name">${AdminUI.esc(pupil.name || 'Unknown')}</td>
+      <td data-label="Gender">${AdminUI.esc(pupil.gender || '-')}</td>
+      <td data-label="Admission No">${AdminUI.esc(pupil.admissionNo || '-')}</td>
+    </tr>`
   });
 }
 
@@ -911,6 +912,12 @@ function loadResultsSection() {
 
   const classes = getValidClasses();
 
+  if (!classes.length) {
+    if (classGroupEl) classGroupEl.style.display = 'none';
+    loadResultsTable();
+    return;
+  }
+
   // Rebuild options
   classSelect.innerHTML = '<option value="">-- Select Class --</option>';
   classes.forEach(cls => {
@@ -986,7 +993,13 @@ async function loadResultsTable() {
   const selectedClassId = classSelect?.value;
   
   if (!container || !term || !subject || !selectedClassId) {
-    if (container) container.innerHTML = '';
+    if (container) {
+      const cls = assignedClasses.find(c => c.id === selectedClassId);
+      container.innerHTML = TeacherKit.empty(
+        !assignedClasses.length ? { art: 'classes', title: 'No class assigned yet', desc: 'You can enter results once the admin assigns you to a class.' }
+        : cls && !(cls.subjects || []).length ? { art: 'book', title: 'No subjects for this class', desc: 'Ask the school admin to add subjects to this class.' }
+        : { art: 'notes', title: 'Choose a subject', desc: 'Pick a term and subject above to start entering scores.' });
+    }
     if (saveBtn) saveBtn.hidden = true;
     currentResultsStorageKey = null;
     return;
@@ -1035,7 +1048,7 @@ async function loadResultsTable() {
   });
 
   if (classFilteredPupils.length === 0) {
-    container.innerHTML = '<p style="text-align:center; color:var(--color-gray-600);">No pupils found in this class for this subject.</p>';
+    container.innerHTML = TeacherKit.empty({ art: 'people', title: 'No pupils for this subject', desc: 'No pupil in this class takes this subject yet.' });
     if (saveBtn) saveBtn.hidden = true;
     return;
   }
@@ -1130,22 +1143,15 @@ async function loadResultsTable() {
         The system auto-calculates the CA Total as you type. Exam is entered separately (max 60).
       </div>
       <div id="results-cards-container" class="tp-result-cards"></div>
-      <div id="results-pagination" class="pagination" style="display:none;"></div>
     `;
 
-    // ── RENDER CARDS WITH PAGINATION ────────────────────────────────────────
-    const ITEMS_PER_PAGE = 15;
-    let currentPage = 1;
-    const totalPages = Math.ceil(classFilteredPupils.length / ITEMS_PER_PAGE);
-
-    function renderResultCards(page) {
+    // ── RENDER CARDS ────────────────────────────────────────────────────────
+    // Every card is rendered once; pagination only hides the other pages.
+    function renderResultCards() {
       const cardsContainer = document.getElementById('results-cards-container');
       if (!cardsContainer) return;
 
-      const start = (page - 1) * ITEMS_PER_PAGE;
-      const pageData = classFilteredPupils.slice(start, start + ITEMS_PER_PAGE);
-
-      cardsContainer.innerHTML = pageData.map(pupil => {
+      cardsContainer.innerHTML = classFilteredPupils.map(pupil => {
         // Reads from the working copy (unsaved edits + restored drafts),
         // not the raw Firestore draft, so values survive page switches
         const existing = resultsEditBuffer[pupil.id] || { assignment: '', midterm: '', project: '', exam: '' };
@@ -1213,32 +1219,13 @@ async function loadResultsTable() {
         applyTotalColour(el, parseFloat(el.dataset.score) || 0);
       });
 
-      // Pagination UI
-      const paginationEl = document.getElementById('results-pagination');
-      if (paginationEl) {
-        if (totalPages > 1) {
-          paginationEl.style.display = 'flex';
-          paginationEl.innerHTML = `
-            <button onclick="window._resultChangePage(${page - 1})" ${page === 1 ? 'disabled' : ''}>Previous</button>
-            <span class="page-info">Page ${page} of ${totalPages}</span>
-            <button onclick="window._resultChangePage(${page + 1})" ${page === totalPages ? 'disabled' : ''}>Next</button>
-          `;
-        } else {
-          paginationEl.style.display = 'none';
-        }
-      }
+      TeacherKit.paginate([...cardsContainer.children], { key: 'results', pageSize: 12, after: cardsContainer, label: 'pupils' });
 
       attachResultInputListeners();
       if (resultsInputsLocked) disableResultInputs();
     }
 
-    window._resultChangePage = function(newPage) {
-      if (newPage < 1 || newPage > totalPages) return;
-      currentPage = newPage;
-      renderResultCards(currentPage);
-    };
-
-    renderResultCards(1);
+    renderResultCards();
     // ────────────────────────────────────────────────────────────────────────
 
     if (saveBtn) saveBtn.hidden = false;
@@ -1246,7 +1233,7 @@ async function loadResultsTable() {
   } catch (err) {
     console.error('Error loading results table:', err);
     window.handleError?.(err, 'Failed to load results');
-    container.innerHTML = '<p style="text-align:center; color:var(--color-danger);">Error loading results. Please try again.</p>';
+    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load results', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadResultsTable()' } });
     if (saveBtn) saveBtn.hidden = true;
   }
   
@@ -2306,7 +2293,7 @@ async function loadBulkTraitsTable() {
   if (!container || !term) return;
 
   if (allPupils.length === 0) {
-    container.innerHTML = '<p style="text-align:center; color:var(--color-gray-600); padding: var(--space-2xl);">No pupils in your assigned classes</p>';
+    container.innerHTML = TeacherKit.empty({ art: 'people', title: 'No pupils to rate yet', desc: 'Traits and skills can be rated once pupils are in your class.' });
     return;
   }
 
@@ -2477,11 +2464,26 @@ async function loadBulkTraitsTable() {
     applyVisibility();
     window.addEventListener('resize', applyVisibility);
 
+    // The table and the phone cards hold the same ratings: keep them in step
+    container.onchange = e => {
+      const s = e.target;
+      if (!s.matches('select[data-pupil]')) return;
+      container.querySelectorAll(`select[data-type="${s.dataset.type}"][data-field="${s.dataset.field}"]`)
+        .forEach(o => { if (o.dataset.pupil === s.dataset.pupil) o.value = s.value; });
+    };
+
+    [['traits', 'bulk-traits-table', 'mobile-traits-cards'], ['skills', 'bulk-skills-table', 'mobile-skills-cards']]
+      .forEach(([key, tableId, cardsId]) => {
+        const rows = [...document.querySelectorAll(`#${tableId} tbody tr`)];
+        const cards = document.getElementById(cardsId);
+        TeacherKit.paginate(rows.map((r, i) => [r, cards.children[i]]), { key, pageSize: 10, after: cards, label: 'pupils' });
+      });
+
     console.log(`✓ Bulk traits table loaded for ${allPupils.length} pupils`);
 
   } catch (error) {
     console.error('Error loading bulk traits table:', error);
-    container.innerHTML = '<p style="text-align:center; color:var(--color-danger); padding: var(--space-2xl);">Error loading traits data</p>';
+    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load traits and skills', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadBulkTraitsTable()' } });
   }
 }
 
@@ -2526,7 +2528,8 @@ async function saveBulkTraitsAndSkills() {
 
   // Only the selects the teacher can actually see (offsetParent is null for
   // anything inside a hidden table or hidden card list).
-  const selects = allSelects.filter(s => s.offsetParent !== null);
+  // Rows on other pages are hidden, so test the table / card list, not the select.
+  const selects = allSelects.filter(s => s.closest('table, .tp-traits-mobile-cards')?.offsetParent != null);
 
   const traitsByPupil = {};
   const skillsByPupil = {};
@@ -2929,6 +2932,12 @@ function loadRemarksSection() {
   container.hidden = true;
   remarksState.picker?.reset();
 
+  const emptyBox = document.getElementById('remarks-empty');
+  if (emptyBox) {
+    emptyBox.hidden = allPupils.length > 0;
+    emptyBox.innerHTML = allPupils.length ? '' : TeacherKit.empty({ art: 'people', title: 'No pupils yet', desc: 'Remarks can be written once pupils are in your class.' });
+  }
+
   if (sessionEl) {
     getRemarkContext()
       .then(ctx => { sessionEl.textContent = ctx.session; })
@@ -3181,6 +3190,20 @@ async function loadPromotionSection() {
     const disabledBanner = document.getElementById('promotion-disabled-banner');
     const controls = document.getElementById('promotion-controls');
     const tableContainer = document.getElementById('promotion-table-container');
+
+    // Shows an empty state in place of the class cards, controls and table
+    const cards = document.querySelector('#promotions .promotion-info-cards');
+    const emptyBox = document.getElementById('promotion-empty');
+    const showNothing = opts => {
+      cards.style.display = opts ? 'none' : '';
+      emptyBox.hidden = !opts;
+      emptyBox.innerHTML = opts ? TeacherKit.empty(opts) : '';
+      if (opts) {
+        if (controls) controls.style.display = 'none';
+        if (tableContainer) tableContainer.style.display = 'none';
+      }
+    };
+    showNothing(null);
     
     if (promotionData.promotionPeriodActive) {
       if (statusBanner) statusBanner.style.display = 'flex';
@@ -3188,16 +3211,14 @@ async function loadPromotionSection() {
     } else {
       if (statusBanner) statusBanner.style.display = 'none';
       if (disabledBanner) disabledBanner.style.display = 'flex';
-      if (controls) controls.style.display = 'none';
-      if (tableContainer) tableContainer.style.display = 'none';
+      showNothing({ art: 'promote', title: 'Nothing to promote yet', desc: 'Your pupil list will appear here when the promotion window opens.' });
       return;
     }
     
     // Check if teacher has assigned classes
     if (assignedClasses.length === 0) {
-      document.getElementById('no-class-message').style.display = 'block';
-      if (controls) controls.style.display = 'none';
-      if (tableContainer) tableContainer.style.display = 'none';
+      document.getElementById('no-class-message').style.display = 'none';
+      showNothing({ art: 'classes', title: 'No class assigned yet', desc: 'Ask the school admin to assign you to a class.' });
       return;
     } else {
       document.getElementById('no-class-message').style.display = 'none';
@@ -3231,6 +3252,12 @@ async function loadPromotionSection() {
       return;
     }
     
+    if (!allPupils.length) {
+      showNothing({ art: 'people', title: 'No pupils in your class', desc: 'There is nobody to promote yet.' });
+      cards.style.display = '';
+      return;
+    }
+
     // Load pupils with performance data
     await loadPromotionPupils();
     
@@ -3246,10 +3273,8 @@ async function loadPromotionSection() {
 
 async function loadPromotionPupils() {
   const tbody = document.getElementById('promotion-pupils-table');
-  if (!tbody || allPupils.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-gray-600);">No pupils in your class</td></tr>';
-    return;
-  }
+  if (!tbody) return;
+  TeacherKit.paginate([], { key: 'promotion' });
 
   tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading pupils and calculating averages...</td></tr>';
 
@@ -3301,10 +3326,11 @@ async function loadPromotionPupils() {
     });
 
     updateSelectAllCheckbox();
+    TeacherKit.paginate([...tbody.rows], { key: 'promotion', pageSize: 20, into: tbody.closest('.table-container'), label: 'pupils' });
 
   } catch (error) {
     console.error('Error loading promotion pupils:', error);
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-danger);">Error loading pupils</td></tr>';
+    AdminUI.showError(tbody, { title: 'Could not load pupils' });
   }
 }
 

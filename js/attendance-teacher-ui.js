@@ -304,13 +304,10 @@
     ══════════════════════════════════════════════════════════════ */
 
     function emptyState(iconName, title, subtitle, extra) {
-        return `
-        <div class="att-empty">
-            <div class="att-empty__icon">${icon(iconName)}</div>
-            <p class="att-empty__title">${esc(title)}</p>
-            <p class="att-empty__sub">${esc(subtitle)}</p>
-            ${extra || ''}
-        </div>`;
+        const failed = iconName === 'triangle-alert';
+        const art = failed ? 'alert' : iconName === 'users' ? 'people' : 'calendar';
+        const html = window.TeacherKit.empty({ art, title, desc: esc(subtitle), tone: failed ? 'error' : '' });
+        return extra ? html.replace(/<\/div>$/, `<div class="es-actions">${extra}</div></div>`) : html;
     }
 
     function skeleton(rows) {
@@ -471,6 +468,7 @@
         const pupils = classPupils();
         grid.innerHTML = skeleton(Math.min(pupils.length || 6, 8));
         hideSummary();
+        document.getElementById('tpg-register')?.setAttribute('hidden', '');
 
         try {
             const classId = S.classId;
@@ -517,6 +515,10 @@
             ? { p: ae.dataset.pupil, d: ae.dataset.date } : null;
 
         grid.innerHTML = buildRegisterTable(pupils, dates, records, S.week.nonSchool);
+        const oldPage = grid.dataset.cls === S.classId;   // stay on the page while ticking or changing week
+        grid.dataset.cls = S.classId;
+        window.TeacherKit.paginate([...grid.querySelectorAll('tbody tr.att-row')],
+            { key: 'register', pageSize: 20, after: grid, label: 'pupils', keepPage: oldPage });
         buildWeeklySummary(window.dailyAttendance.weeklySummary(dates, records, pupils), dates);
         refreshIcons(grid);
         refreshIcons(document.getElementById('weekly-summary-panel'));
@@ -1241,6 +1243,8 @@
 
         refreshIcons(wrap);
         recomputeAllManual();
+        window.TeacherKit.paginate([...wrap.querySelectorAll('.att-mrow')],
+            { key: 'manual', pageSize: 20, after: wrap.querySelector('.att-mlist'), label: 'pupils', keepPage: true });
     }
 
     function openedValue() {
@@ -1445,6 +1449,9 @@
         }
 
         if (problems.length) {
+            const bad = Array.from(M.rows.values()).find(r => r.error);
+            const badRow = bad && Array.from(document.querySelectorAll('.att-mrow')).find(el => el.dataset.pupil === bad.pupil.id);
+            if (badRow) { window.TeacherKit.reveal(badRow); badRow.scrollIntoView({ block: 'center' }); }
             toast(
                 `Fix ${problems.length} problem${problems.length === 1 ? '' : 's'} before saving.\n` +
                 problems.slice(0, 3).join('\n') + (problems.length > 3 ? `\nand ${problems.length - 3} more` : ''),

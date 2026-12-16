@@ -66,11 +66,8 @@ async function loadLessonNotesSection() {
 
   // Guard: classes must be loaded
   if (!window.assignedClasses || window.assignedClasses.length === 0) {
-    container.innerHTML = `
-      <div class="alert alert-warning" style="margin-top: var(--space-xl);">
-        <strong>⚠️ No class assigned</strong>
-        <p>You do not have a class assigned yet. Contact admin to set up your class.</p>
-      </div>`;
+    container.innerHTML = TeacherKit.empty({ art: 'classes', title: 'No class assigned yet',
+      desc: 'You can write lesson notes once the admin assigns you to a class.' });
     return;
   }
 
@@ -168,10 +165,8 @@ async function _lnLoadNotesList() {
 
   } catch (err) {
     console.error('Error loading lesson notes:', err);
-    listEl.innerHTML = `
-      <div style="text-align:center; padding:var(--space-xl); color:var(--color-danger);">
-        ❌ Failed to load lesson notes. Please refresh.
-      </div>`;
+    listEl.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load lesson notes', desc: 'Check your connection and try again.',
+      action: { label: 'Try again', onclick: 'loadLessonNotesSection()' } });
   }
 }
 
@@ -179,13 +174,10 @@ function _lnRenderNoteCards(notes, container) {
   if (!container) return;
 
   if (notes.length === 0) {
-    container.innerHTML = `
-      <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600); 
-                  border:2px dashed var(--color-gray-300); border-radius:var(--radius-lg);">
-        <div style="font-size:2.5rem; margin-bottom:var(--space-md);">📝</div>
-        <p style="margin:0; font-size:var(--text-base);">No lesson notes yet.</p>
-        <p style="margin:var(--space-xs) 0 0; font-size:var(--text-sm);">Click <strong>+ New Lesson Note</strong> to create your first one.</p>
-      </div>`;
+    TeacherKit.paginate([], { key: 'notes' });
+    container.innerHTML = TeacherKit.empty(_ln_allNotes.length
+      ? { art: 'search', title: 'No matching notes', desc: 'No lesson note matches these filters.', action: { label: 'Clear filters', onclick: 'lnClearFilters()' } }
+      : { art: 'notes', title: 'No lesson notes yet', desc: 'Write your first weekly note and submit it for approval.', action: { label: 'New lesson note', onclick: 'lnOpenNewForm()' } });
     return;
   }
 
@@ -247,11 +239,18 @@ function _lnRenderNoteCards(notes, container) {
   }).join('');
 
   container.innerHTML = cards;
+  TeacherKit.paginate([...container.children], { key: 'notes', pageSize: 8, after: container, label: 'lesson notes' });
 }
 
 /* ============================================================
    CLIENT-SIDE FILTERING (no extra Firestore reads)
 ============================================================ */
+
+function lnClearFilters() {
+  ['ln-filter-term', 'ln-filter-status'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  lnApplyFilters();
+}
+window.lnClearFilters = lnClearFilters;
 
 function lnApplyFilters() {
   const termFilter   = document.getElementById('ln-filter-term')?.value   || '';
