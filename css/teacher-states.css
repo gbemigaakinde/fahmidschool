@@ -1,0 +1,98 @@
+/* Teacher portal: empty states, pagination and layout fixes. Load last. */
+
+/* Tokens used by admin-empty-states.css, mapped to the teacher palette */
+.tp-main {
+  --surface: var(--tp-surface); --surface-2: var(--tp-bg);
+  --line: var(--tp-border); --line-strong: #cbd5e1; --r-panel: var(--tp-radius-lg);
+  --brand: var(--tp-primary-light); --brand-soft: #eff6ff;
+  --text: var(--tp-text-primary); --text-2: var(--tp-text-secondary); --text-3: #64748b;
+  --ok: var(--tp-success); --bad: var(--tp-danger);
+}
+
+.tp-off { display: none !important; }
+#dashboard-empty[hidden], #remarks-empty[hidden], #promotion-empty[hidden], .tp-main .pg[hidden] { display: none !important; }
+.tp-main .es .btn { background: var(--brand); color: #fff; border: 0; border-radius: 10px; padding: .625rem 1.125rem; font-weight: 600; cursor: pointer; }
+.tp-main .pg--list { margin-bottom: 0; }
+.tp-main .tp-result-cards + .pg, .tp-main .att-mlist + .pg { margin-bottom: .75rem; }
+
+/* Sidebar footer: compact, so every menu link fits */
+.tp-sidebar-footer { padding-top: .625rem; padding-bottom: calc(.625rem + env(safe-area-inset-bottom)); }
+.tp-teacher-badge { display: block; margin-bottom: .375rem; padding: .5rem .75rem; word-break: normal; overflow-wrap: anywhere; }
+.tp-sidebar-actions { flex-direction: row; justify-content: space-between; gap: .25rem; }
+.tp-sidebar-actions .tp-footer-link { flex: 0 0 auto; gap: .375rem; padding: .5rem; margin: 0; white-space: nowrap; }
+.tp-sidebar-actions .tp-footer-link i, .tp-sidebar-actions .tp-footer-link svg { width: 16px; height: 16px; flex: 0 0 16px; }
+@media (max-height: 760px) { .tp-teacher-badge { display: none; } }
+
+/* Timetable sits in the same card as every other section */
+#timetable.tp-section.admin-card { background: var(--tp-surface); border: 1px solid var(--tp-border); padding: var(--tp-space-8); border-radius: var(--tp-radius-xl); }
+
+/* Result cards: labels wrap and nothing scrolls sideways */
+.tp-result-card__label { white-space: normal; line-height: 1.3; min-height: 2.6em; }
+.tp-result-card__max { display: block; }
+.tp-result-card__ca-total, .tp-result-card__exam-field, .tp-result-card__grand-total { align-items: stretch; }
+@media (max-width: 540px) {
+  .tp-result-card { overflow: hidden; }
+  .tp-result-card__name, .tp-result-card__ca-grid, .tp-result-card__totals { min-width: 0; }
+  .tp-result-card__field, .tp-result-card__ca-total, .tp-result-card__exam-field, .tp-result-card__grand-total { padding: .625rem .5rem; }
+}
+
+/* Lesson notes */
+.ln-card div[style*="ellipsis"] { white-space: normal !important; overflow-wrap: anywhere; }
+#ln-list-panel > div:first-child { gap: .75rem; }
+#ln-list-panel .form-row { gap: .75rem; }
+#ln-list-panel .form-group { padding: 0; background: none; border: 0; }
+
+@media (max-width: 768px) {
+  .tp-section.admin-card, #timetable.tp-section.admin-card { padding: 1.25rem 1rem !important; }
+
+  /* Data tables become one card per row */
+  .tp-section .table-container .responsive-table:not([id^="bulk-"]),
+  .tp-section .table-container .responsive-table:not([id^="bulk-"]) > tbody { display: block; width: 100%; min-width: 0; }
+  #cbt .responsive-table thead { display: none; }
+  #cbt .responsive-table tbody tr:not(.tp-off) { display: block; margin: 0; border: 0; border-radius: 0; border-bottom: 6px solid var(--tp-bg); }
+  #cbt .responsive-table td { display: flex; align-items: center; justify-content: space-between; gap: .75rem; text-align: right !important; }
+  #cbt .responsive-table td::before { content: attr(data-label); flex: 0 0 auto; text-align: left; font-weight: 600; color: #64748b; }
+}
+
+@media (max-width: 640px) {
+  #cbt .stat-card { padding: .875rem; }
+  #cbt-results-content > div:first-child { grid-template-columns: 1fr 1fr !important; }
+
+  #promotion-table-container .responsive-table tbody tr:not(.tp-off):not(.es-row) {
+    display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: "tick name name" "tick avg grade" "tick status status";
+    width: 100%; padding: 0; column-gap: 0;
+  }
+  #promotion-table-container tbody tr:not(.es-row) td { width: auto; min-width: 0; max-width: none; border: 0; white-space: normal; }
+  #promotion-table-container tbody tr:not(.es-row) td:nth-child(1) { grid-area: tick; width: 44px; border-right: 1px solid var(--tp-border); }
+  #promotion-table-container tbody tr:not(.es-row) td:nth-child(2) { grid-area: name; display: block; padding: .75rem .75rem .25rem !important; overflow-wrap: anywhere; }
+  #promotion-table-container tbody tr:not(.es-row) td:nth-child(3) { grid-area: avg; display: block; padding: 0 .75rem !important; text-align: left; }
+  #promotion-table-container tbody tr:not(.es-row) td:nth-child(4) { grid-area: grade; display: block; padding: 0 .75rem !important; }
+  #promotion-table-container tbody tr:not(.es-row) td:nth-child(5) { grid-area: status; display: block; padding: .375rem .75rem .75rem !important; text-align: left; }
+  #promotion-table-container td:nth-child(4)::before { content: "Grade: " !important; }
+  #promotion-table-container td:nth-child(5)::before { content: none !important; }
+}
+
+/* A row holding an empty state is never turned into a data card */
+.tp-section .responsive-table tbody tr.es-row { display: block !important; border: 0; box-shadow: none; }
+.tp-section .responsive-table tbody tr.es-row > td { display: block !important; width: auto !important; max-width: none !important; padding: 0 !important; background: none !important; border: 0 !important; text-align: center !important; }
+.tp-section .responsive-table tbody tr.es-row > td::before { content: none !important; }
+@media (min-width: 769px) {
+  .tp-section .responsive-table tbody tr.es-row { display: table-row !important; }
+  .tp-section .responsive-table tbody tr.es-row > td { display: table-cell !important; }
+}
+@media print { .tp-off { display: revert !important; } }
+
+/* Spacing tokens the lesson-note markup uses but the teacher styles never set */
+.tp-main {
+  --space-xs: .25rem; --space-sm: .5rem; --space-md: 1rem; --space-lg: 1.5rem; --space-xl: 2rem; --space-2xl: 3rem;
+}
+/* Wide results table scrolls on tablets instead of being cut off */
+@media (min-width: 769px) {
+  #cbt-results-content .table-container { overflow-x: auto; }
+  #cbt-results-content td:first-child { min-width: 130px; }
+}
+/* Slightly tighter menu on short laptop screens */
+@media (min-width: 1025px) and (max-height: 960px) {
+  .tp-nav-link { padding-top: .375rem; padding-bottom: .375rem; margin-bottom: 0; }
+  .tp-nav-label { padding-top: .5rem; padding-bottom: .25rem; }
+}
