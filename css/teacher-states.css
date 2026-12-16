@@ -96,3 +96,24 @@
   .tp-nav-link { padding-top: .375rem; padding-bottom: .375rem; margin-bottom: 0; }
   .tp-nav-label { padding-top: .5rem; padding-bottom: .25rem; }
 }
+
+/* ==========================================================================
+   Skeleton loading states
+   The real layout is drawn first; only the values that are still loading
+   shimmer, so nothing moves when the data arrives.
+   ========================================================================== */
+.tp-sk { display: inline-block; position: relative; min-width: 1em; max-width: 100%; color: transparent !important; -webkit-user-select: none; user-select: none; pointer-events: none; vertical-align: baseline; }
+.tp-sk::before { content: ""; position: absolute; inset: .12em 0; border-radius: 6px; background: linear-gradient(90deg, var(--tp-border-light) 25%, var(--tp-border) 50%, var(--tp-border-light) 75%); background-size: 200% 100%; animation: tp-skeleton-pulse 1.5s ease-in-out infinite; }
+.tp-teacher-badge .tp-sk::before { background: linear-gradient(90deg, rgba(255,255,255,.14) 25%, rgba(255,255,255,.3) 50%, rgba(255,255,255,.14) 75%); background-size: 200% 100%; }
+.tp-sk--pill::before { inset: 0; border-radius: 9999px; }
+
+.tp-loading { pointer-events: none; }
+.tp-loading input, .tp-loading select, .tp-loading textarea, .tp-loading .btn, .tp-loading .cbt-mgr-btn {
+  color: transparent !important; -webkit-text-fill-color: transparent; border-color: var(--tp-border-light) !important; box-shadow: none !important; resize: none;
+  background: linear-gradient(90deg, var(--tp-border-light) 25%, var(--tp-border) 50%, var(--tp-border-light) 75%) 0 0 / 200% 100% !important;
+  animation: tp-skeleton-pulse 1.5s ease-in-out infinite;
+}
+.tp-loading .btn svg, .tp-loading .cbt-mgr-btn svg { visibility: hidden; }
+.tp-loading input::placeholder, .tp-loading textarea::placeholder { color: transparent; }
+.tp-loading .status-badge { background: transparent !important; }
+@media (prefers-reduced-motion: reduce) { .tp-sk::before, .tp-loading input, .tp-loading select, .tp-loading textarea, .tp-loading .btn, .tp-loading .cbt-mgr-btn { animation: none; } }
