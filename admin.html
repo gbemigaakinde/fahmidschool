@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="css/admin-portal.css?v=20261215">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
+    <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
     <link rel="stylesheet" href="css/timetable.css?v=20261216">
     <link rel="stylesheet" href="css/admin-dashboard.css?v=20261215">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
@@ -58,9 +59,10 @@
     <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
-    <script src="js/admin.js?v=20261226"></script>
+    <script src="js/admin-ui.js?v=20261227"></script>
+    <script src="js/admin.js?v=20261227"></script>
     <script src="js/announcements.js?v=20261129"></script>
-    <script src="js/lesson-notes-admin.js?v=20261214"></script>
+    <script src="js/lesson-notes-admin.js?v=20261227"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
     <script src="js/timetable-core.js?v=20261215"></script>
     <script src="js/timetable-admin.js?v=20261215"></script>
@@ -977,13 +979,10 @@
                 </div>
             </div>
 
-            <!-- ── View results default state (replaces inline placeholder in #results-display-container) ── -->
+            <!-- ── View results default state (drawn by AdminUI.hydrate from the data-es-* attributes) ── -->
 <div id="results-display-container">
-  <div class="empty-state">
-    <i data-lucide="bar-chart-3"></i>
-    <p class="empty-state-title">Select Filters to View Results</p>
-    <p class="empty-state-desc">Choose session, class, and pupil from the filters above.</p>
-  </div>
+  <div data-es-art="chart" data-es-title="Select filters to view results"
+       data-es-desc="Choose a session, class and pupil from the filters above."></div>
 </div>
 
             <!-- Session Comparison -->
@@ -1209,13 +1208,6 @@
                     </tbody>
                 </table>
             </div>
-
-            <!-- ── No promotion requests (replaces #no-requests-message div) ── -->
-<div id="no-requests-message" class="empty-state" style="display:none;">
-  <i data-lucide="clipboard"></i>
-  <p class="empty-state-title">No Promotion Requests Yet</p>
-  <p class="empty-state-desc">Teachers submit requests when the promotion period is active.</p>
-</div>
         </div>
 
         <!-- Promotion Details Modal — IDs preserved -->
@@ -1267,13 +1259,6 @@
                     </tbody>
                 </table>
             </div>
-
-            <!-- ── No result approvals (replaces #no-approvals-message div) ── -->
-<div id="no-approvals-message" class="empty-state" style="display:none;">
-  <i data-lucide="clipboard-check"></i>
-  <p class="empty-state-title">No Pending Approvals</p>
-  <p class="empty-state-desc">Teachers will submit results here for your review.</p>
-</div>
         </div>
 
         <!-- ─────────────────────────────────────────
