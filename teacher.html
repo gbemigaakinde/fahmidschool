@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
     <link rel="stylesheet" href="css/timetable.css?v=20261216">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261216">
-    <link rel="stylesheet" href="css/teacher-states.css?v=20261216">
+    <link rel="stylesheet" href="css/teacher-states.css?v=20261224">
     <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
     <script src="js/remark-templates.js?v=20261221"></script>
 </head>
@@ -128,10 +128,7 @@
 
         <!-- Sidebar Footer -->
         <div class="tp-sidebar-footer">
-            <div class="tp-teacher-badge" id="teacher-info">
-                <div class="tp-teacher-avatar"><i data-lucide="user"></i></div>
-                <span>Loading...</span>
-            </div>
+            <div class="tp-teacher-badge" id="teacher-info" aria-busy="true">Logged in as:<br><strong><span class="tp-sk" style="width:9em" aria-hidden="true">&nbsp;</span></strong></div>
             <div class="tp-sidebar-actions">
                 <a href="index.html" class="tp-footer-link">
                     <i data-lucide="arrow-left"></i>
@@ -162,7 +159,7 @@
 
     <div class="tp-section-header">
         <div>
-            <h1 class="tp-section-title" id="dashboard-greeting">Dashboard</h1>
+            <h1 class="tp-section-title" id="dashboard-greeting"><span class="tp-sk" style="width:15em" aria-hidden="true">&nbsp;</span></h1>
             <p class="tp-section-subtitle section-description">Welcome back — here's a snapshot of your classes.</p>
         </div>
     </div>
@@ -174,7 +171,7 @@
                         </div>
                         <div class="tp-stat-body">
                             <div class="tp-stat-label">My Classes</div>
-                            <div class="tp-stat-value stat-number" id="my-class-count">—</div>
+                            <div class="tp-stat-value stat-number" id="my-class-count"><span class="tp-sk" style="width:1.2em" aria-hidden="true">&nbsp;</span></div>
                         </div>
                     </div>
                     <div class="tp-stat-card stat-card stat-card-orange">
@@ -183,7 +180,7 @@
                         </div>
                         <div class="tp-stat-body">
                             <div class="tp-stat-label">Pupils Assigned</div>
-                            <div class="tp-stat-value stat-number" id="my-pupil-count">—</div>
+                            <div class="tp-stat-value stat-number" id="my-pupil-count"><span class="tp-sk" style="width:1.8em" aria-hidden="true">&nbsp;</span></div>
                         </div>
                     </div>
                 </div>
@@ -528,11 +525,11 @@
                 <div class="tp-promo-cards promotion-info-cards">
                     <div class="tp-promo-card info-card">
                         <div class="tp-promo-card-label info-label">Current Class</div>
-                        <div class="tp-promo-card-value info-value" id="promotion-current-class">Loading…</div>
+                        <div class="tp-promo-card-value info-value" id="promotion-current-class"><span class="tp-sk" style="width:6em" aria-hidden="true">&nbsp;</span></div>
                     </div>
                     <div class="tp-promo-card tp-promo-card--next info-card info-card-next">
                         <div class="tp-promo-card-label info-label">Promoted To</div>
-                        <div class="tp-promo-card-value info-value" id="promotion-next-class">Loading…</div>
+                        <div class="tp-promo-card-value info-value" id="promotion-next-class"><span class="tp-sk" style="width:6em" aria-hidden="true">&nbsp;</span></div>
                     </div>
                 </div>
 
@@ -635,17 +632,17 @@
     <!-- Firebase & Core Scripts -->
     <script src="firebase-init.js?v=20261129"></script>
     <script src="js/admin-ui.js?v=20261216"></script>
-    <script src="js/teacher-kit.js?v=20261216"></script>
+    <script src="js/teacher-kit.js?v=20261224"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/result-locking.js?v=20261129"></script>
-    <script src="js/lesson-notes-teacher.js?v=20261223"></script>
+    <script src="js/lesson-notes-teacher.js?v=20261224"></script>
     <script src="js/school-calendar-admin.js?v=20261129"></script>
     <script src="js/attendance-daily.js?v=20261129"></script>
-    <script src="js/attendance-teacher-ui.js?v=20261223"></script>
+    <script src="js/attendance-teacher-ui.js?v=20261224"></script>
     <script src="js/announcements.js?v=20261213"></script>
-    <script src="js/timetable-core.js?v=20261215"></script>
-    <script src="js/timetable-portal.js?v=20261223"></script>
-    <script src="js/teacher.js?v=20261223"></script>
+    <script src="js/timetable-core.js?v=20261224"></script>
+    <script src="js/timetable-portal.js?v=20261224"></script>
+    <script src="js/teacher.js?v=20261224"></script>
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     
@@ -653,7 +650,7 @@
     <!-- CBT script and Lucide icon init -->
     <script src="js/api.js?v=20261205"></script>
     <script src="js/cbt-order.js?v=20261216"></script>
-    <script src="js/cbt-teacher.js?v=20261223"></script>
+    <script src="js/cbt-teacher.js?v=20261224"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
