@@ -614,12 +614,11 @@ async function loadAuditLog() {
       .get();
     
     if (logsSnap.empty) {
-      container.innerHTML = `
-        <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-          <p style="font-size:var(--text-lg); margin-bottom:var(--space-md);">No Audit Logs Yet</p>
-          <p style="font-size:var(--text-sm);">All administrative actions will be logged here for compliance and security.</p>
-        </div>
-      `;
+      container.innerHTML = AdminUI.emptyState({
+        art: 'log',
+        title: 'No audit entries yet',
+        desc: 'Every administrative action, such as adding a pupil or approving results, is recorded here for compliance and security.'
+      });
       allAuditLogsData = [];
       return;
     }
@@ -674,15 +673,12 @@ async function loadAuditLog() {
     
   } catch (error) {
     console.error('❌ Error loading audit log:', error);
-    container.innerHTML = `
-      <div style="text-align:center; padding:var(--space-2xl); color:var(--color-danger);">
-        <p><strong>Error Loading Audit Log</strong></p>
-        <p>${error.message}</p>
-        <button class="btn btn-primary" onclick="loadAuditLog()" style="margin-top:var(--space-md);">
-          Retry
-        </button>
-      </div>
-    `;
+    container.innerHTML = AdminUI.emptyState({
+      tone: 'error', art: 'alert',
+      title: 'Could not load the audit log',
+      desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
+      action: { label: 'Try again', onclick: 'loadAuditLog()' }
+    });
     window.showToast?.('Failed to load audit log', 'danger');
   }
 }
@@ -697,7 +693,11 @@ function renderAuditLogTable(logsData) {
   tbody.innerHTML = '';
   
   if (logsData.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-gray-600);">No logs match your search</td></tr>';
+    AdminUI.showEmpty(tbody, {
+      art: 'search',
+      title: 'No entries match your search',
+      desc: 'Try a different email, action or collection name.'
+    });
     return;
   }
   
@@ -1063,26 +1063,26 @@ async function loadPromotionRequests() {
     
     // Load promotion requests
     const tbody = document.getElementById('promotion-requests-table');
-    const noRequestsMsg = document.getElementById('no-requests-message');
     const bulkActions = document.getElementById('bulk-actions');
     
     if (!tbody) return;
     
+    AdminUI.clearPagination(tbody);
     tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading promotion requests...</td></tr>';
     
     const snapshot = await db.collection('promotions')
       .orderBy('createdAt', 'desc')
       .get();
     
-    tbody.innerHTML = '';
-    
     if (snapshot.empty) {
-      if (noRequestsMsg) noRequestsMsg.style.display = 'block';
       if (bulkActions) bulkActions.style.display = 'none';
+      AdminUI.showEmpty(tbody, {
+        art: 'promote',
+        title: 'No promotion requests yet',
+        desc: 'Teachers send promotion recommendations here while the promotion period is open.'
+      });
       return;
     }
-    
-    if (noRequestsMsg) noRequestsMsg.style.display = 'none';
     
     // Check if there are any pending requests
     const hasPending = snapshot.docs.some(doc => doc.data().status === 'pending');
@@ -1103,8 +1103,9 @@ async function loadPromotionRequests() {
       }
     }
     
-    snapshot.forEach(doc => {
-      const data = doc.data();
+    const requests = snapshot.docs.map(doc => ({ id: doc.id, data: doc.data() }));
+
+    paginateTable(requests, 'promotion-requests-table', 10, ({ id: docId, data }, tbody) => {
       const teacherName = teacherNames[data.initiatedBy] || 'Unknown';
       
       let statusBadge = '';
@@ -1127,27 +1128,29 @@ async function loadPromotionRequests() {
         <td data-label="Hold" class="cell-center">${data.heldBackPupils?.length || 0}</td>
         <td data-label="Status">${statusBadge}</td>
         <td data-label="Actions">
-          <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${doc.id}')">
+          <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${docId}')">
             View Details
           </button>
           ${data.status === 'pending' ? `
-            <button class="btn-small btn-success" onclick="quickApprovePromotion('${doc.id}')">
+            <button class="btn-small btn-success" onclick="quickApprovePromotion('${docId}')">
               Approve
             </button>
-            <button class="btn-small btn-danger" onclick="quickRejectPromotion('${doc.id}')">
+            <button class="btn-small btn-danger" onclick="quickRejectPromotion('${docId}')">
               Reject
             </button>
           ` : ''}
         </td>
       `;
       tbody.appendChild(tr);
-    });
+    }, { label: 'requests' });
     
   } catch (error) {
     console.error('Error loading promotion requests:', error);
     window.showToast?.('Failed to load promotion requests', 'danger');
-    document.getElementById('promotion-requests-table').innerHTML = 
-      '<tr><td colspan="7" class="cell-error">Could not load promotion requests. Please refresh.</td></tr>';
+    AdminUI.showError('promotion-requests-table', {
+      title: 'Could not load promotion requests',
+      action: { label: 'Try again', onclick: 'loadPromotionRequests()', secondary: true }
+    });
   }
 }
 
@@ -2006,6 +2009,11 @@ async function loadPromotionPeriodStatus() {
 
 let _resultApprovalsTab = 'pending';
 
+// Which pending submissions are ticked. Kept here (not read from the page)
+// because the list is paginated and ticked rows can sit on other pages.
+const _resultSelection = new Set();
+let _pendingSubmissionIds = [];
+
 /* ─────────────────────────────────────────────────────────────────────────────
    MAIN LOADER
 ───────────────────────────────────────────────────────────────────────────── */
@@ -2086,11 +2094,14 @@ async function switchResultApprovalsTab(tab) {
 
 async function _loadPendingResults() {
   const tbody = document.getElementById('result-approvals-table');
-  const noApprovalsMsg = document.getElementById('no-approvals-message');
 
   if (!tbody) return;
 
-  tbody.innerHTML = '<tr><td colspan="8" class="table-loading">Loading approvals...</td></tr>';
+  AdminUI.clearPagination(tbody);
+  _resultSelection.clear();
+  _pendingSubmissionIds = [];
+
+  tbody.innerHTML = '<tr><td colspan="9" class="table-loading">Loading approvals...</td></tr>';
 
   try {
     const submissionsSnap = await db.collection('result_submissions')
@@ -2098,16 +2109,16 @@ async function _loadPendingResults() {
       .orderBy('submittedAt', 'desc')
       .get();
 
-    tbody.innerHTML = '';
-
     if (submissionsSnap.empty) {
-      if (noApprovalsMsg) noApprovalsMsg.style.display = 'block';
       const existingBulkBar = document.getElementById('results-bulk-action-bar');
       if (existingBulkBar) existingBulkBar.style.display = 'none';
+      AdminUI.showEmpty(tbody, {
+        art: 'inbox',
+        title: 'No pending approvals',
+        desc: 'You are all caught up. When teachers submit results, they will appear here for your review.'
+      });
       return;
     }
-
-    if (noApprovalsMsg) noApprovalsMsg.style.display = 'none';
 
     // Inject bulk bar
     let bulkBar = document.getElementById('results-bulk-action-bar');
@@ -2118,14 +2129,14 @@ async function _loadPendingResults() {
       bulkBar.innerHTML = `
         <label style="display:flex; align-items:center; gap:var(--space-xs); cursor:pointer; font-weight:600;">
           <input type="checkbox" id="select-all-results" onchange="toggleAllResultsSelection(this)">
-          Select All
+          <span id="select-all-results-label">Select All</span>
         </label>
         <button id="approve-selected-results-btn" class="btn btn-success" disabled
             onclick="approveAllPendingResults()" style="font-size:var(--text-sm);">
           ✓ Approve Selected
         </button>
         <button id="approve-all-results-btn" class="btn btn-primary"
-            onclick="(function(){ document.querySelectorAll('.result-submission-checkbox').forEach(cb => cb.checked=false); approveAllPendingResults(); })()"
+            onclick="approveAllPendingResults(true)"
             style="font-size:var(--text-sm);">
           ✓ Approve All Pending
         </button>
@@ -2137,100 +2148,124 @@ async function _loadPendingResults() {
       if (selectAll) selectAll.checked = false;
     }
 
-    for (const submissionDoc of submissionsSnap.docs) {
-      const submissionData = submissionDoc.data();
-      const submissionId   = submissionDoc.id;
+    // Count the pupils in each submission. These are independent lookups, so
+    // run them a few at a time instead of one after another.
+    const CONCURRENCY = 8;
+    const docs = submissionsSnap.docs;
+    const entries = [];
 
-      const teacherName  = submissionData.teacherName  || 'Unknown';
-      const className    = submissionData.className    || '-';
-      const subject      = submissionData.subject      || '-';
-      const term         = submissionData.term         || '-';
-      const session      = submissionData.session      || '-';
+    for (let i = 0; i < docs.length; i += CONCURRENCY) {
+      const part = await Promise.all(docs.slice(i, i + CONCURRENCY).map(async (submissionDoc) => {
+        const data = submissionDoc.data();
+        let pupilCount = 0;
+        try {
+          const draftsSnap = await db.collection('results_draft')
+            .where('classId', '==', data.classId)
+            .where('term',    '==', data.term    || '-')
+            .where('subject', '==', data.subject || '-')
+            .where('session', '==', data.session || '-')
+            .get();
 
-      const submittedDate = submissionData.submittedAt
-        ? submissionData.submittedAt.toDate().toLocaleDateString('en-GB')
-        : '-';
-
-      // Count pupils from draft results
-      let pupilCount = 0;
-      try {
-        const draftsSnap = await db.collection('results_draft')
-          .where('classId', '==', submissionData.classId)
-          .where('term',    '==', term)
-          .where('subject', '==', subject)
-          .where('session', '==', session)
-          .get();
-
-        const uniquePupils = new Set();
-        draftsSnap.forEach(doc => {
-          const pid = doc.data().pupilId;
-          if (pid) uniquePupils.add(pid);
-        });
-        pupilCount = uniquePupils.size;
-      } catch (e) {
-        pupilCount = 0;
-      }
-
-      const pupilCountDisplay = pupilCount > 0
-        ? pupilCount
-        : `<span style="color:#dc3545; font-weight:600;">0 </span>`;
-
-      const tr = document.createElement('tr');
-      tr.dataset.submissionId = submissionId;
-      tr.innerHTML = `
-        <td data-label="Select" style="text-align:center;">
-          <input type="checkbox" class="result-submission-checkbox"
-                 data-submission-id="${submissionId}"
-                 onchange="updateResultsBulkButtons()">
-        </td>
-        <td data-label="Teacher">${teacherName}</td>
-        <td data-label="Class">${className}</td>
-        <td data-label="Subject">${subject}</td>
-        <td data-label="Term">${term}</td>
-        <td data-label="Pupils" style="text-align:center;">${pupilCountDisplay}</td>
-        <td data-label="Submitted">${submittedDate}</td>
-        <td data-label="Status"><span class="status-pending">Pending</span></td>
-        <td data-label="Actions">
-          <button
-            id="preview-btn-${submissionId}"
-            class="btn-small btn-secondary"
-            onclick="toggleResultPreview(
-              '${submissionId}',
-              '${submissionData.classId}',
-              '${term}',
-              '${subject}',
-              '${session}',
-              '${className}'
-            )">
-            Preview
-          </button>
-          ${pupilCount > 0 ? `
-            <button class="btn-small btn-success" onclick="approveResultSubmission('${submissionId}')">
-              ✓ Approve
-            </button>
-            <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
-              ✗ Reject
-            </button>
-          ` : `
-            <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
-              ✗ Reject (No Data)
-            </button>
-            <span style="font-size:0.75rem; color:#dc3545; display:block; margin-top:4px;">
-              Teacher submitted without saved scores. Reject to send it back.
-            </span>
-          `}
-        </td>
-      `;
-      tbody.appendChild(tr);
+          const uniquePupils = new Set();
+          draftsSnap.forEach(d => {
+            const pid = d.data().pupilId;
+            if (pid) uniquePupils.add(pid);
+          });
+          pupilCount = uniquePupils.size;
+        } catch (e) {
+          pupilCount = 0;
+        }
+        return { id: submissionDoc.id, data, pupilCount };
+      }));
+      entries.push(...part);
     }
+
+    _pendingSubmissionIds = entries.map(e => e.id);
+
+    paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
+      tb.appendChild(_buildPendingResultRow(entry));
+    }, { label: 'submissions', afterRender: () => updateResultsBulkButtons() });
+
+    updateResultsBulkButtons();
 
     console.log(`✓ Loaded ${submissionsSnap.size} pending submissions`);
 
   } catch (error) {
     console.error('❌ Error loading pending approvals:', error);
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--color-danger);">Error loading approvals</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load approvals',
+      action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
+    });
     window.showToast?.('Failed to load result approvals', 'danger');
   }
+}
+
+/**
+ * One row of the Pending tab.
+ */
+function _buildPendingResultRow({ id: submissionId, data: submissionData, pupilCount }) {
+  const teacherName  = submissionData.teacherName  || 'Unknown';
+  const className    = submissionData.className    || '-';
+  const subject      = submissionData.subject      || '-';
+  const term         = submissionData.term         || '-';
+  const session      = submissionData.session      || '-';
+
+  const submittedDate = submissionData.submittedAt
+    ? submissionData.submittedAt.toDate().toLocaleDateString('en-GB')
+    : '-';
+
+  const pupilCountDisplay = pupilCount > 0
+    ? pupilCount
+    : `<span style="color:#dc3545; font-weight:600;">0 </span>`;
+
+  const tr = document.createElement('tr');
+  tr.dataset.submissionId = submissionId;
+  tr.innerHTML = `
+    <td data-label="Select" style="text-align:center;">
+      <input type="checkbox" class="result-submission-checkbox"
+             data-submission-id="${submissionId}"
+             ${_resultSelection.has(submissionId) ? 'checked' : ''}
+             onchange="onResultCheckboxChange(this)">
+    </td>
+    <td data-label="Teacher">${teacherName}</td>
+    <td data-label="Class">${className}</td>
+    <td data-label="Subject">${subject}</td>
+    <td data-label="Term">${term}</td>
+    <td data-label="Pupils" style="text-align:center;">${pupilCountDisplay}</td>
+    <td data-label="Submitted">${submittedDate}</td>
+    <td data-label="Status"><span class="status-pending">Pending</span></td>
+    <td data-label="Actions">
+      <button
+        id="preview-btn-${submissionId}"
+        class="btn-small btn-secondary"
+        onclick="toggleResultPreview(
+          '${submissionId}',
+          '${submissionData.classId}',
+          '${term}',
+          '${subject}',
+          '${session}',
+          '${className}'
+        )">
+        Preview
+      </button>
+      ${pupilCount > 0 ? `
+        <button class="btn-small btn-success" onclick="approveResultSubmission('${submissionId}')">
+          ✓ Approve
+        </button>
+        <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
+          ✗ Reject
+        </button>
+      ` : `
+        <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
+          ✗ Reject (No Data)
+        </button>
+        <span style="font-size:0.75rem; color:#dc3545; display:block; margin-top:4px;">
+          Teacher submitted without saved scores. Reject to send it back.
+        </span>
+      `}
+    </td>
+  `;
+  return tr;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -2239,15 +2274,14 @@ async function _loadPendingResults() {
 
 async function _loadApprovedResults() {
   const tbody = document.getElementById('result-approvals-table');
-  const noApprovalsMsg = document.getElementById('no-approvals-message');
 
   if (!tbody) return;
 
   // Hide bulk bar — not needed for approved view
   const bulkBar = document.getElementById('results-bulk-action-bar');
   if (bulkBar) bulkBar.style.display = 'none';
-  if (noApprovalsMsg) noApprovalsMsg.style.display = 'none';
 
+  AdminUI.clearPagination(tbody);
   tbody.innerHTML = '<tr><td colspan="9" class="table-loading">Loading approved results...</td></tr>';
 
   try {
@@ -2256,86 +2290,90 @@ async function _loadApprovedResults() {
       .orderBy('approvedAt', 'desc')
       .get();
 
-    tbody.innerHTML = '';
-
     if (submissionsSnap.empty) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="9" style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-            <p style="font-weight:600;">No approved results yet.</p>
-            <p style="font-size:var(--text-sm);">Results will appear here once you approve pending submissions.</p>
-          </td>
-        </tr>
-      `;
+      AdminUI.showEmpty(tbody, {
+        art: 'archive',
+        title: 'No approved results yet',
+        desc: 'Results appear here once you approve pending submissions.'
+      });
       return;
     }
 
-    for (const submissionDoc of submissionsSnap.docs) {
-      const d  = submissionDoc.data();
-      const id = submissionDoc.id;
+    const entries = submissionsSnap.docs.map(d => ({ id: d.id, d: d.data() }));
 
-      const approvedDate = d.approvedAt
-        ? d.approvedAt.toDate().toLocaleDateString('en-GB')
-        : '-';
-
-      const submittedDate = d.submittedAt
-        ? d.submittedAt.toDate().toLocaleDateString('en-GB')
-        : '-';
-
-      const resultsPublished = d.resultsPublished ?? '—';
-
-      const tr = document.createElement('tr');
-      tr.dataset.submissionId = id;
-      tr.innerHTML = `
-        <td data-label="Select">—</td>
-        <td data-label="Teacher">${d.teacherName  || 'Unknown'}</td>
-        <td data-label="Class">${d.className    || '-'}</td>
-        <td data-label="Subject">${d.subject      || '-'}</td>
-        <td data-label="Term">${d.term         || '-'}</td>
-        <td data-label="Pupils" style="text-align:center;">${resultsPublished}</td>
-        <td data-label="Submitted">${submittedDate}</td>
-        <td data-label="Status">
-          <span style="
-            background:#16a34a;
-            color:white;
-            padding:3px 10px;
-            border-radius:999px;
-            font-size:var(--text-xs);
-            font-weight:700;
-          ">Approved ${approvedDate}</span>
-        </td>
-        <td data-label="Actions">
-          <button
-            id="preview-btn-${id}"
-            class="btn-small btn-secondary"
-            onclick="toggleResultPreview(
-              '${id}',
-              '${d.classId}',
-              '${d.term}',
-              '${d.subject}',
-              '${d.session}',
-              '${d.className}'
-            )">
-            Preview
-          </button>
-          <button
-            class="btn-small btn-warning"
-            style="background:#f59e0b; color:white; border:none;"
-            onclick="unlockApprovedResult('${id}')">
-            Unlock
-          </button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    }
+    paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
+      tb.appendChild(_buildApprovedResultRow(entry));
+    }, { label: 'approved submissions' });
 
     console.log(`✓ Loaded ${submissionsSnap.size} approved submissions`);
 
   } catch (error) {
     console.error('❌ Error loading approved results:', error);
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:var(--color-danger);">Error loading approved results</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load approved results',
+      action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
+    });
     window.showToast?.('Failed to load approved results', 'danger');
   }
+}
+
+/**
+ * One row of the Approved tab.
+ */
+function _buildApprovedResultRow({ id, d }) {
+  const approvedDate = d.approvedAt
+    ? d.approvedAt.toDate().toLocaleDateString('en-GB')
+    : '-';
+
+  const submittedDate = d.submittedAt
+    ? d.submittedAt.toDate().toLocaleDateString('en-GB')
+    : '-';
+
+  const resultsPublished = d.resultsPublished ?? '—';
+
+  const tr = document.createElement('tr');
+  tr.dataset.submissionId = id;
+  tr.innerHTML = `
+    <td data-label="Select">—</td>
+    <td data-label="Teacher">${d.teacherName  || 'Unknown'}</td>
+    <td data-label="Class">${d.className    || '-'}</td>
+    <td data-label="Subject">${d.subject      || '-'}</td>
+    <td data-label="Term">${d.term         || '-'}</td>
+    <td data-label="Pupils" style="text-align:center;">${resultsPublished}</td>
+    <td data-label="Submitted">${submittedDate}</td>
+    <td data-label="Status">
+      <span style="
+        background:#16a34a;
+        color:white;
+        padding:3px 10px;
+        border-radius:999px;
+        font-size:var(--text-xs);
+        font-weight:700;
+      ">Approved ${approvedDate}</span>
+    </td>
+    <td data-label="Actions">
+      <button
+        id="preview-btn-${id}"
+        class="btn-small btn-secondary"
+        onclick="toggleResultPreview(
+          '${id}',
+          '${d.classId}',
+          '${d.term}',
+          '${d.subject}',
+          '${d.session}',
+          '${d.className}'
+        )">
+        Preview
+      </button>
+      <button
+        class="btn-small btn-warning"
+        style="background:#f59e0b; color:white; border:none;"
+        onclick="unlockApprovedResult('${id}')">
+        Unlock
+      </button>
+    </td>
+  `;
+  return tr;
 }
 
 /**
@@ -3315,15 +3353,11 @@ async function loadPupilResults() {
         
         // Check if we found any results
         if (results.length === 0) {
-            container.innerHTML = `
-                <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-                    <p style="font-size: var(--text-lg); font-weight: 600;">No results found</p>
-                    <p>This pupil has no recorded results for session: <strong>${currentResultsSession}</strong></p>
-                    <p style="font-size: var(--text-sm); margin-top: var(--space-md); color: var(--color-gray-500);">
-                        Make sure results have been entered by the class teacher.
-                    </p>
-                </div>
-            `;
+            container.innerHTML = AdminUI.emptyState({
+                art: 'chart',
+                title: 'No results found',
+                desc: `This pupil has no recorded results for the <strong>${AdminUI.esc(currentResultsSession)}</strong> session. Results appear here once the class teacher enters them.`
+            });
             return;
         }
         
@@ -3699,11 +3733,12 @@ async function loadSessionComparison() {
       .get();
     
     if (allResultsSnap.empty) {
-      content.innerHTML = `
-        <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-          <p>No results found for comparison</p>
-        </div>
-      `;
+      content.innerHTML = AdminUI.emptyState({
+        art: 'chart',
+        title: 'Nothing to compare yet',
+        desc: 'This pupil has no results in any session, so there is nothing to compare.',
+        compact: true
+      });
       return;
     }
     
@@ -4013,12 +4048,11 @@ async function loadFeeStructures() {
     console.log(`Found ${snapshot.size} fee structures`);
     
     if (snapshot.empty) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <p class="empty-state-title">No fee structures yet</p>
-          <p class="empty-state-desc">Configure fees for your classes using the form above.</p>
-        </div>
-      `;
+      AdminUI.showEmpty(container, {
+        art: 'coins',
+        title: 'No fee structures yet',
+        desc: 'Set the fees for each class using the form above. They will be listed here once saved.'
+      });
       return;
     }
     
@@ -4047,10 +4081,13 @@ async function loadFeeStructures() {
       }
     });
     
-    container.innerHTML = '';
-    
     // Render each unique class (show most recent if duplicates exist)
-    feesByClass.forEach((fees, classId) => {
+    AdminUI.paginate({
+      target: container,
+      items: Array.from(feesByClass.entries()),
+      pageSize: 6,
+      label: 'classes',
+      render: ([classId, fees]) => {
       // If duplicates exist, use the most recently updated
       const feeToShow = fees.length > 1
         ? fees.reduce((latest, current) => {
@@ -4100,14 +4137,18 @@ async function loadFeeStructures() {
         </div>
       `;
 
-      container.appendChild(card);
+      return card;
+      }
     });
     
     console.log(`✓ Displayed ${feesByClass.size} unique fee structures`);
     
   } catch (error) {
     console.error('❌ Error loading fee structures:', error);
-    container.innerHTML = '<div class="alert alert-danger">Could not load fee structures. Please refresh and try again.</div>';
+    AdminUI.showError(container, {
+      title: 'Could not load fee structures',
+      action: { label: 'Try again', onclick: 'loadFeeStructures()', secondary: true }
+    });
   }
 }
 
@@ -4193,10 +4234,63 @@ window.fixDuplicateFees = fixDuplicateFees;
 console.log('✅ Fee structure duplicate prevention fix loaded');
 
 /**
+ * Record Payment: while no pupil is open, show a prompt instead of blank space.
+ * Reads the page itself, so it is always right whichever step the admin is on.
+ */
+function refreshPaymentPlaceholder() {
+  const form = document.getElementById('payment-form-container');
+  if (!form) return;
+
+  let placeholder = document.getElementById('payment-placeholder');
+  if (!placeholder) {
+    placeholder = document.createElement('div');
+    placeholder.id = 'payment-placeholder';
+    placeholder.style.marginBottom = 'var(--space-lg)';
+    form.parentNode.insertBefore(placeholder, form);
+  }
+
+  if (form.style.display !== 'none') {
+    placeholder.style.display = 'none';
+    placeholder.innerHTML = '';
+    return;
+  }
+
+  const classId = document.getElementById('payment-class-filter')?.value;
+  const pupilSelect = document.getElementById('payment-pupil-select');
+
+  let state;
+  if (!classId) {
+    state = {
+      art: 'receipt',
+      title: 'Choose a class to begin',
+      desc: 'Pick a class, then a pupil, to see what they owe, record a payment and print receipts.'
+    };
+  } else if (pupilSelect && pupilSelect.dataset.empty === '1') {
+    state = {
+      art: 'people',
+      title: 'No pupils in this class',
+      desc: 'Add pupils to this class in the Pupils section and they can be selected here.'
+    };
+  } else {
+    state = {
+      art: 'receipt',
+      title: 'Now choose a pupil',
+      desc: 'Select a pupil above to see their balance, record a payment and view their payment history.'
+    };
+  }
+
+  placeholder.innerHTML = AdminUI.emptyState(state);
+  placeholder.style.display = 'block';
+}
+window.refreshPaymentPlaceholder = refreshPaymentPlaceholder;
+
+/**
  * Load payment recording section
  */
 async function loadPaymentRecordingSection() {
   try {
+    refreshPaymentPlaceholder();
+
     // Populate class filter
     await populatePaymentClassFilter();
     
@@ -4250,9 +4344,13 @@ async function loadPupilsForPayment() {
   if (!pupilSelect) return;
   
   pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
+  pupilSelect.dataset.empty = '';
+
+  // The pupil list was just reset, so close any pupil that was open
+  document.getElementById('payment-form-container').style.display = 'none';
+  refreshPaymentPlaceholder();
   
   if (!classId) {
-    document.getElementById('payment-form-container').style.display = 'none';
     return;
   }
   
@@ -4264,7 +4362,9 @@ async function loadPupilsForPayment() {
     
     if (snapshot.empty) {
       pupilSelect.innerHTML = '<option value="">No pupils in this class</option>';
+      pupilSelect.dataset.empty = '1';
       document.getElementById('payment-form-container').style.display = 'none';
+      refreshPaymentPlaceholder();
       return;
     }
     
@@ -4294,6 +4394,7 @@ async function loadPupilPaymentStatus() {
 
   if (!pupilId) {
     document.getElementById('payment-form-container').style.display = 'none';
+    refreshPaymentPlaceholder();
     return;
   }
 
@@ -4305,6 +4406,7 @@ async function loadPupilPaymentStatus() {
   const statusContainer = document.getElementById('payment-status-display');
 
   formContainer.style.display = 'block';
+  refreshPaymentPlaceholder();
   statusContainer.innerHTML = '<div style="text-align:center; padding:var(--space-md);"><div class="spinner"></div></div>';
 
   try {
@@ -4529,7 +4631,11 @@ async function loadPaymentHistory(pupilId, session, term) {
       .get();
 
     if (snapshot.empty) {
-      container.innerHTML = '<p style="text-align:center; color:var(--color-gray-600); padding:var(--space-lg);">No payment history yet for this session</p>';
+      AdminUI.showEmpty(container, {
+        art: 'receipt',
+        title: 'No payments yet',
+        desc: `Nothing has been recorded for this pupil in the ${AdminUI.esc(session)} session. Each payment you record will appear here with a printable receipt.`
+      });
       return;
     }
 
@@ -4550,7 +4656,12 @@ async function loadPaymentHistory(pupilId, session, term) {
       });
     });
 
-    container.innerHTML = transactions.map(txn => {
+    AdminUI.paginate({
+      target: container,
+      items: transactions,
+      pageSize: 6,
+      label: 'payments',
+      render: (txn) => {
       const date = txn.paymentDate ? txn.paymentDate.toDate().toLocaleDateString('en-GB') : 'N/A';
       const hasArrears = txn.arrearsPayment > 0;
       const balanceAfter = typeof txn.balanceAfter === 'number' ? txn.balanceAfter : null;
@@ -4576,13 +4687,20 @@ async function loadPaymentHistory(pupilId, session, term) {
           </button>
         </div>
       `;
-    }).join('');
+      }
+    });
 
     console.log(`✓ Loaded ${transactions.length} payment transactions for ${session}`);
 
   } catch (error) {
     console.error('❌ Error loading payment history:', error);
-    container.innerHTML = '<p style="text-align:center; color:var(--color-danger);">Error loading payment history</p>';
+    AdminUI.showError(container, {
+      title: 'Could not load payment history',
+      action: {
+        label: 'Try again', secondary: true,
+        onclick: `loadPaymentHistory('${pupilId}', '${session}', '${term}')`
+      }
+    });
   }
 }
 
@@ -4598,7 +4716,9 @@ async function loadOutstandingFeesReport() {
 
   const tbody = container.querySelector('tbody');
   if (!tbody) return;
+  if (!tbody.id) tbody.id = 'outstanding-fees-tbody';
 
+  AdminUI.clearPagination(tbody);
   tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading outstanding fees...</td></tr>';
 
   try {
@@ -4609,7 +4729,11 @@ async function loadOutstandingFeesReport() {
     const pupilsSnap = await db.collection('pupils').get();
 
     if (pupilsSnap.empty) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:var(--space-2xl);">No pupils enrolled</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'people',
+        title: 'No pupils enrolled',
+        desc: 'Once pupils are added, anyone with an unpaid balance will be listed here.'
+      });
       updateSummaryDisplay(0, 0);
       return;
     }
@@ -4674,10 +4798,13 @@ async function loadOutstandingFeesReport() {
       });
     }
 
-    tbody.innerHTML = '';
-
     if (outstandingPupils.length === 0 && alumniWithBalance.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--color-success); padding:var(--space-2xl);">✓ All fees collected for ${currentTerm}!</td></tr>`;
+      AdminUI.showEmpty(tbody, {
+        art: 'check',
+        tone: 'success',
+        title: `All fees collected for ${currentTerm}`,
+        desc: 'No pupil has an outstanding balance right now.'
+      });
       updateSummaryDisplay(0, 0);
       if (errorCount > 0) {
         window.showToast?.(`Report complete with ${errorCount} error(s). Check console.`, 'warning', 6000);
@@ -4686,83 +4813,92 @@ async function loadOutstandingFeesReport() {
     }
 
     outstandingPupils.sort((a, b) => b.balance - a.balance);
+    alumniWithBalance.sort((a, b) => b.balance - a.balance);
 
-    const fragment = document.createDocumentFragment();
+    // Alumni balances count towards the total shown in the summary cards.
+    alumniWithBalance.forEach(pupil => { totalOutstanding += pupil.balance; });
 
-    outstandingPupils.forEach(pupil => {
-      const tr = document.createElement('tr');
+    // One flat list, so it can be paginated: current pupils first, then alumni.
+    const reportRows = [
+      ...outstandingPupils.map(pupil => ({ kind: 'pupil', pupil })),
+      ...alumniWithBalance.map(pupil => ({ kind: 'alumni', pupil }))
+    ];
 
-      let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
-      if (pupil.amountDue !== pupil.baseFee) {
-        feeDisplay = `
-          <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
-          <br>
-          <strong style="color:${pupil.amountDue < pupil.baseFee ? '#2196F3' : '#ff9800'};">
-            ₦${pupil.amountDue.toLocaleString()}
-          </strong>`;
-      }
+    paginateTable(reportRows, tbody.id, 15, (row, tb, index, pageStart) => {
+      const pupil = row.pupil;
 
-      const arrearsNote = pupil.arrears > 0
-        ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
-        : '';
-
-      tr.innerHTML = `
-        <td data-label="Pupil Name">${pupil.pupilName}</td>
-        <td data-label="Class">${pupil.className}</td>
-        <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
-        <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-        <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
-        <td data-label="Status">
-          <span class="status-badge" style="background:${
-            pupil.status === 'partial'      ? '#ff9800' :
-            pupil.arrears > 0              ? '#dc3545' :
-                                             '#f44336'};">
-            ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
-          </span>
-        </td>
-        <td data-label="Term">${currentTerm}</td>
-      `;
-      fragment.appendChild(tr);
-    });
-
-    if (alumniWithBalance.length > 0) {
-      const alumniHeaderTr = document.createElement('tr');
-      alumniHeaderTr.innerHTML = `
-        <td colspan="7" style="
-          background:#fff3cd;
-          color:#856404;
-          font-weight:700;
-          padding:var(--space-sm) var(--space-md);
-          border-top:2px solid #ffc107;
-        ">
-          Alumni with Outstanding Balances (${alumniWithBalance.length}) — 
-          Resolve before finalising graduation records
-        </td>
-      `;
-      fragment.appendChild(alumniHeaderTr);
-
-      alumniWithBalance.sort((a, b) => b.balance - a.balance);
-
-      alumniWithBalance.forEach(pupil => {
+      if (row.kind === 'pupil') {
         const tr = document.createElement('tr');
-        tr.style.background = '#fffdf0';
+
+        let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
+        if (pupil.amountDue !== pupil.baseFee) {
+          feeDisplay = `
+            <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
+            <br>
+            <strong style="color:${pupil.amountDue < pupil.baseFee ? '#2196F3' : '#ff9800'};">
+              ₦${pupil.amountDue.toLocaleString()}
+            </strong>`;
+        }
+
+        const arrearsNote = pupil.arrears > 0
+          ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
+          : '';
+
         tr.innerHTML = `
-          <td data-label="Pupil Name">${pupil.pupilName} <em style="color:#856404;">(Alumni)</em></td>
-          <td data-label="Class">${pupil.className || '—'}</td>
-          <td data-label="Amount Due">₦${pupil.amountDue.toLocaleString()}</td>
+          <td data-label="Pupil Name">${pupil.pupilName}</td>
+          <td data-label="Class">${pupil.className}</td>
+          <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
           <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-          <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
+          <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
           <td data-label="Status">
-            <span class="status-badge" style="background:#856404;">Alumni - Owing</span>
+            <span class="status-badge" style="background:${
+              pupil.status === 'partial'      ? '#ff9800' :
+              pupil.arrears > 0              ? '#dc3545' :
+                                               '#f44336'};">
+              ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
+            </span>
           </td>
           <td data-label="Term">${currentTerm}</td>
         `;
-        fragment.appendChild(tr);
-        totalOutstanding += pupil.balance;
-      });
-    }
+        tb.appendChild(tr);
+        return;
+      }
 
-    tbody.appendChild(fragment);
+      // Alumni: show the explanatory banner above the first alumni row, and
+      // again at the top of any page that begins part-way through the group.
+      const startsGroup = index === pageStart || reportRows[index - 1].kind !== 'alumni';
+      if (startsGroup) {
+        const alumniHeaderTr = document.createElement('tr');
+        alumniHeaderTr.innerHTML = `
+          <td colspan="7" style="
+            background:#fff3cd;
+            color:#856404;
+            font-weight:700;
+            padding:var(--space-sm) var(--space-md);
+            border-top:2px solid #ffc107;
+          ">
+            Alumni with Outstanding Balances (${alumniWithBalance.length}) — 
+            Resolve before finalising graduation records
+          </td>
+        `;
+        tb.appendChild(alumniHeaderTr);
+      }
+
+      const tr = document.createElement('tr');
+      tr.style.background = '#fffdf0';
+      tr.innerHTML = `
+        <td data-label="Pupil Name">${pupil.pupilName} <em style="color:#856404;">(Alumni)</em></td>
+        <td data-label="Class">${pupil.className || '—'}</td>
+        <td data-label="Amount Due">₦${pupil.amountDue.toLocaleString()}</td>
+        <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
+        <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
+        <td data-label="Status">
+          <span class="status-badge" style="background:#856404;">Alumni - Owing</span>
+        </td>
+        <td data-label="Term">${currentTerm}</td>
+      `;
+      tb.appendChild(tr);
+    }, { label: 'balances' });
 
     updateSummaryDisplay(
       outstandingPupils.length + alumniWithBalance.length,
@@ -4778,7 +4914,11 @@ async function loadOutstandingFeesReport() {
 
   } catch (error) {
     console.error('❌ Error loading outstanding fees:', error);
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--color-danger);">Error: ${error.message}</td></tr>`;
+    AdminUI.showError(tbody, {
+      title: 'Could not load outstanding fees',
+      desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
+      action: { label: 'Try again', onclick: 'loadOutstandingFeesReport()', secondary: true }
+    });
     updateSummaryDisplay(0, 0);
   }
 }
@@ -6453,157 +6593,53 @@ async function getClassDetails(classId) {
  * PAGINATION WITH MEMORY LEAK PREVENTION
  */
 
-function paginateTable(data, tbodyId, itemsPerPage = 20, renderRowCallback) {
+/**
+ * Paginate a <tbody>. Thin wrapper over AdminUI.paginate (js/admin-ui.js), which
+ * draws the "Showing 1–20 of 84" footer and the empty state.
+ *
+ * options (all optional):
+ *   label        plural noun for the footer, e.g. 'pupils'
+ *   empty        AdminUI.emptyState options, shown when `data` is empty
+ *   keepPage     stay on the current page when the same table is redrawn
+ *   afterRender  function(pageItems, page) called after each page is drawn
+ */
+const PAGINATION_LABELS = {
+  'teachers-table': 'teachers',
+  'pupils-table': 'pupils',
+  'alumni-table': 'alumni',
+  'classes-table': 'classes',
+  'subjects-table': 'subjects',
+  'assignments-table': 'classes',
+  'promotion-requests-table': 'requests',
+  'result-approvals-table': 'submissions',
+  'audit-log-tbody': 'log entries',
+  'ln-admin-tbody': 'lesson notes'
+};
+
+function paginateTable(data, tbodyId, itemsPerPage = 20, renderRowCallback, options = {}) {
   const tbody = document.getElementById(tbodyId);
-  
+
   if (!tbody || tbody.tagName !== 'TBODY') {
     console.error(`Invalid tbody element with id: ${tbodyId}`);
-    return;
+    return null;
   }
-  
+
   if (!Array.isArray(data)) {
     console.error('paginateTable: data must be an array');
-    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; color: var(--color-danger);">Invalid data format</td></tr>';
-    return;
+    AdminUI.showError(tbody, { title: 'Invalid data', desc: 'This list could not be displayed. Please refresh the page.' });
+    return null;
   }
 
-  const safeFuncKey = tbodyId.replace(/[^a-zA-Z0-9_]/g, '_');
-  const paginationFuncName = `changePage_${safeFuncKey}`;
-
-  // Clean up existing pagination function to prevent memory leak
-  if (window[paginationFuncName]) {
-    delete window[paginationFuncName];
-  }
-  
-  let currentPage = 1;
-  const totalPages = Math.ceil(data.length / itemsPerPage) || 1;
-
-  function renderPage(page) {
-    tbody.innerHTML = '';
-    
-    if (page < 1) page = 1;
-    if (page > totalPages) page = totalPages;
-    
-    const start = (page - 1) * itemsPerPage;
-    const end = start + itemsPerPage;
-    
-    if (start >= data.length && data.length > 0) {
-      renderPage(totalPages);
-      return;
-    }
-    
-    const pageData = data.slice(start, end);
-    
-    if (pageData.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: var(--space-xl); color: var(--color-gray-600);">No data available</td></tr>';
-      updatePaginationControls(1, 1);
-      return;
-    }
-    
-    pageData.forEach(item => {
-      try {
-        renderRowCallback(item, tbody);
-      } catch (error) {
-        console.error('Error rendering row:', error);
-      }
-    });
-    
-    updatePaginationControls(page, totalPages);
-  }
-  
-  function updatePaginationControls(page, total) {
-    const table = tbody.parentElement;
-    if (!table) return;
-    
-    const container = table.parentElement;
-    if (!container) return;
-    
-    let paginationContainer = container.querySelector(`#pagination-${safeFuncKey}`);
-    
-    if (!paginationContainer) {
-      paginationContainer = document.createElement('div');
-      paginationContainer.className = 'pagination';
-      paginationContainer.id = `pagination-${safeFuncKey}`;
-      container.appendChild(paginationContainer);
-    }
-
-    // Center the pagination controls
-    paginationContainer.style.cssText = `
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      padding: 16px 0;
-      flex-wrap: wrap;
-    `;
-
-    if (total <= 1) {
-      paginationContainer.innerHTML = '';
-      paginationContainer.style.display = 'none';
-      return;
-    }
-
-    paginationContainer.style.display = 'flex';
-
-    paginationContainer.innerHTML = `
-      <button
-        class="pagination-prev"
-        ${page === 1 ? 'disabled' : ''}
-        aria-label="Previous page"
-        style="padding:6px 16px; border:1.5px solid #e2e8f0; background:${page === 1 ? '#f8fafc' : 'white'}; border-radius:8px; cursor:${page === 1 ? 'not-allowed' : 'pointer'}; color:${page === 1 ? '#94a3b8' : '#0f172a'}; font-weight:600; font-size:0.875rem;">
-        ← Prev
-      </button>
-      <span
-        class="page-info"
-        role="status"
-        aria-live="polite"
-        style="font-size:0.875rem; color:#64748b; font-weight:500; white-space:nowrap;">
-        Page ${page} of ${total}
-      </span>
-      <button
-        class="pagination-next"
-        ${page === total ? 'disabled' : ''}
-        aria-label="Next page"
-        style="padding:6px 16px; border:1.5px solid #e2e8f0; background:${page === total ? '#f8fafc' : 'white'}; border-radius:8px; cursor:${page === total ? 'not-allowed' : 'pointer'}; color:${page === total ? '#94a3b8' : '#0f172a'}; font-weight:600; font-size:0.875rem;">
-        Next →
-      </button>
-    `;
-
-    // Use addEventListener instead of inline onclick to avoid identifier issues
-    const prevBtn = paginationContainer.querySelector('.pagination-prev');
-    const nextBtn = paginationContainer.querySelector('.pagination-next');
-
-    if (prevBtn && page > 1) {
-      prevBtn.addEventListener('click', function() {
-        window[paginationFuncName](currentPage - 1);
-      });
-    }
-
-    if (nextBtn && page < total) {
-      nextBtn.addEventListener('click', function() {
-        window[paginationFuncName](currentPage + 1);
-      });
-    }
-  }
-  
-  // Expose page-change function using sanitized key
-  window[paginationFuncName] = function(newPage) {
-    if (newPage < 1 || newPage > totalPages) return;
-    currentPage = newPage;
-    renderPage(currentPage);
-
-    // Bring the top of the table into view. Without this, a user who clicked
-    // "Next" at the bottom of a long page stays scrolled below the new rows
-    // and sees an empty area until they scroll.
-    const scrollTarget = tbody.closest('.table-container') || tbody.closest('table') || tbody;
-    scrollTarget.style.scrollMarginTop = '88px';
-    scrollTarget.scrollIntoView({ block: 'start', behavior: 'auto' });
-  };
-  
-  // Initial render
-  renderPage(1);
-  
-  console.log(`✓ Pagination initialized for ${tbodyId} (${data.length} items, ${totalPages} pages)`);
+  return AdminUI.paginate({
+    target: tbody,
+    items: data,
+    pageSize: itemsPerPage,
+    render: renderRowCallback,
+    label: options.label || PAGINATION_LABELS[tbodyId],
+    empty: options.empty,
+    keepPage: options.keepPage,
+    afterRender: options.afterRender
+  });
 }
 
 // Export for use
@@ -6630,7 +6666,11 @@ async function loadSessionHistory() {
     tbody.innerHTML = '';
     
     if (snapshot.empty) {
-      tbody.innerHTML = '<tr><td colspan="4" class="cell-muted">No archived sessions yet</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'calendar',
+        title: 'No sessions yet',
+        desc: 'Past academic sessions will be listed here after you start a new session.'
+      });
       return;
     }
     
@@ -6661,7 +6701,10 @@ async function loadSessionHistory() {
     
   } catch (error) {
     console.error('Error loading session history:', error);
-    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--color-danger);">Error loading history</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load session history',
+      action: { label: 'Try again', onclick: 'loadSessionHistory()', secondary: true }
+    });
     window.showToast?.('Failed to load session history', 'danger');
   }
 }
@@ -6699,7 +6742,11 @@ async function loadAlumni() {
     });
     
     if (alumni.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-gray-600);">No alumni yet. Pupils will appear here after graduating from terminal class.</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'cap',
+        title: 'No alumni yet',
+        desc: 'Pupils who graduate from the final class will appear here.'
+      });
       allAlumniData = [];
       return;
     }
@@ -6720,7 +6767,10 @@ async function loadAlumni() {
   } catch (error) {
     console.error('Error loading alumni:', error);
     window.showToast?.('Failed to load alumni list', 'danger');
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-danger);">Error loading alumni</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load alumni',
+      action: { label: 'Try again', onclick: 'loadAlumni()', secondary: true }
+    });
   }
 }
 
@@ -6734,7 +6784,11 @@ function renderAlumniTable(alumniData) {
   tbody.innerHTML = '';
   
   if (alumniData.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-gray-600);">No alumni match your search</td></tr>';
+    AdminUI.showEmpty(tbody, {
+      art: 'search',
+      title: 'No alumni match your search',
+      desc: 'Try a different name or graduation session.'
+    });
     return;
   }
   
@@ -7565,7 +7619,11 @@ async function loadTeachers() {
     tbody.innerHTML = '';
     
     if (snapshot.empty) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-gray-600);">No teachers registered yet. Add one above.</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'people',
+        title: 'No teachers yet',
+        desc: 'Teachers you register will appear here. Tap <strong>Add Teacher</strong> to add your first one.'
+      });
       allTeachersData = [];
       return;
     }
@@ -7584,7 +7642,10 @@ async function loadTeachers() {
   } catch (error) {
     console.error('Error loading teachers:', error);
     window.showToast?.('Failed to load teachers list. Check connection and try again.', 'danger');
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--color-danger);">Error loading teachers - please refresh</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load teachers',
+      action: { label: 'Try again', onclick: 'loadTeachers()', secondary: true }
+    });
   }
 }
 
@@ -7598,7 +7659,11 @@ function renderTeachersTable(teachersData) {
   tbody.innerHTML = '';
 
   if (teachersData.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--color-gray-600);">No teachers match your search</td></tr>';
+    AdminUI.showEmpty(tbody, {
+      art: 'search',
+      title: 'No teachers match your search',
+      desc: 'Try a different name, email or status, or clear the search box.'
+    });
     return;
   }
 
@@ -8285,7 +8350,11 @@ async function loadPupils() {
     tbody.innerHTML = '';
 
     if (snapshot.empty) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--color-gray-600);">No pupils registered yet. Add one above.</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'people',
+        title: 'No pupils yet',
+        desc: 'Pupils you register will appear here. Tap <strong>Add Pupil</strong> to add your first one.'
+      });
 
       const bulkActionsBar = document.getElementById('bulk-actions-bar');
       if (bulkActionsBar) bulkActionsBar.style.display = 'none';
@@ -8324,7 +8393,10 @@ async function loadPupils() {
   } catch (error) {
     console.error('Error loading pupils:', error);
     window.showToast?.('Failed to load pupils list. Check connection and try again.', 'danger');
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--color-danger);">Error loading pupils - please refresh</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load pupils',
+      action: { label: 'Try again', onclick: 'loadPupils()', secondary: true }
+    });
   }
 }
 
@@ -8418,7 +8490,11 @@ function renderPupilsTable(pupilsData) {
   tbody.innerHTML = '';
   
   if (pupilsData.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--color-gray-600);">No pupils match your search</td></tr>';
+    AdminUI.showEmpty(tbody, {
+      art: 'search',
+      title: 'No pupils match your search',
+      desc: 'Try a different name, admission number or class, or clear the filters.'
+    });
     return;
   }
 
@@ -9387,7 +9463,11 @@ pupilsSnap.forEach(pupilDoc => {
     tbody.innerHTML = '';
     
     if (classesSnap.empty) {
-      tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--color-gray-600);">No classes created yet. Add one above.</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'classes',
+        title: 'No classes yet',
+        desc: 'Tap <strong>Add Class</strong> to create your first one. Pupils, subjects and teachers are all organised by class.'
+      });
       return;
     }
     
@@ -9426,7 +9506,10 @@ pupilsSnap.forEach(pupilDoc => {
   } catch (error) {
     console.error('Error loading classes:', error);
     window.showToast?.('Failed to load classes list. Check connection and try again.', 'danger');
-    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; color:var(--color-danger);">Error loading classes - please refresh</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load classes',
+      action: { label: 'Try again', onclick: 'loadClasses()', secondary: true }
+    });
   }
 }
 
@@ -9484,8 +9567,11 @@ async function loadSubjects() {
     tbody.innerHTML = '';
 
     if (snapshot.empty) {
-      tbody.innerHTML =
-        '<tr><td colspan="2" style="text-align:center; color:var(--color-gray-600);">No subjects created yet. Add one above.</td></tr>';
+      AdminUI.showEmpty(tbody, {
+        art: 'book',
+        title: 'No subjects yet',
+        desc: 'Tap <strong>Add Subject</strong> to add the subjects your school teaches, then assign them to classes.'
+      });
       return;
     }
 
@@ -9517,8 +9603,10 @@ async function loadSubjects() {
       'Failed to load subjects list. Check connection and try again.',
       'danger'
     );
-    tbody.innerHTML =
-      '<tr><td colspan="2" style="text-align:center; color:var(--color-danger);">Error loading subjects please refresh</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load subjects',
+      action: { label: 'Try again', onclick: 'loadSubjects()', secondary: true }
+    });
   }
 }
 
@@ -9742,10 +9830,20 @@ async function loadTeacherAssignments() {
       classSelect.appendChild(opt);
     });
 
-    tbody.innerHTML = '';
+    if (classes.length === 0) {
+      AdminUI.showEmpty(tbody, {
+        art: 'link',
+        title: 'No classes to assign yet',
+        desc: 'Create a class first, then come back here to give it a teacher.',
+        action: { label: 'Go to Classes', onclick: "window.showSection('classes')", secondary: true }
+      });
+      return;
+    }
 
-    classes.forEach(cls => {
-      const assignedTeacher = teachers.find(t => t.uid === cls.teacherId);
+    const teacherByUid = new Map(teachers.map(t => [t.uid, t]));
+
+    paginateTable(classes, 'assignments-table', 15, (cls, tbody) => {
+      const assignedTeacher = teacherByUid.get(cls.teacherId);
 
       const tr = document.createElement('tr');
       tr.innerHTML = `
@@ -9756,7 +9854,7 @@ async function loadTeacherAssignments() {
         </td>
       `;
       tbody.appendChild(tr);
-    });
+    }, { label: 'classes', keepPage: true });
 
   } catch (error) {
     console.error('Error loading assignments:', error);
@@ -9764,8 +9862,10 @@ async function loadTeacherAssignments() {
       'Failed to load assignment data. Check connection and try again.',
       'danger'
     );
-    tbody.innerHTML =
-      '<tr><td colspan="3" style="text-align:center; color:var(--color-danger);">Error loading assignments please refresh</td></tr>';
+    AdminUI.showError(tbody, {
+      title: 'Could not load assignments',
+      action: { label: 'Try again', onclick: 'loadTeacherAssignments()', secondary: true }
+    });
   }
 }
 
@@ -10130,20 +10230,19 @@ async function loadAdminAnnouncements() {
       .orderBy('createdAt', 'desc')
       .get();
 
-    list.innerHTML = '';
+    const emptyAnnouncements = {
+      art: 'megaphone',
+      title: 'No announcements yet',
+      desc: 'Tap <strong>New Announcement</strong> to publish your first one. Pupils and teachers will see it on their dashboards.'
+    };
 
     if (snapshot.empty) {
-      list.innerHTML = `
-        <div class="empty-state">
-          <i data-lucide="megaphone"></i>
-          <p class="empty-state-title">No announcements yet</p>
-          <p class="empty-state-desc">Use the form above to publish your first announcement.</p>
-        </div>`;
-      if (typeof lucide !== 'undefined') lucide.createIcons();
+      AdminUI.showEmpty(list, emptyAnnouncements);
       return;
     }
 
     const now = new Date();
+    const visibleAnnouncements = [];
 
     snapshot.forEach(doc => {
       const ann = Object.assign({ id: doc.id }, doc.data());
@@ -10154,6 +10253,21 @@ async function loadAdminAnnouncements() {
         if (exp < now) return;
       }
 
+      visibleAnnouncements.push(ann);
+    });
+
+    // If everything had expired
+    if (visibleAnnouncements.length === 0) {
+      AdminUI.showEmpty(list, emptyAnnouncements);
+      return;
+    }
+
+    AdminUI.paginate({
+      target: list,
+      items: visibleAnnouncements,
+      pageSize: 8,
+      label: 'announcements',
+      render: (ann) => {
       const badge = getAudienceBadge(ann.targetAudience);
       const postedDate = ann.createdAt
         ? ann.createdAt.toDate().toLocaleDateString('en-GB', {
@@ -10184,24 +10298,18 @@ async function loadAdminAnnouncements() {
         </div>
         <p class="ann-item-body">${ann.content}</p>
       `;
-      list.appendChild(div);
+      return div;
+      }
     });
-
-    // If all were expired and filtered out
-    if (list.children.length === 0) {
-      list.innerHTML = `
-        <div class="empty-state">
-          <i data-lucide="megaphone"></i>
-          <p class="empty-state-title">No announcements yet</p>
-          <p class="empty-state-desc">Use the form above to publish your first announcement.</p>
-        </div>`;
-    }
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
   } catch (error) {
     console.error('Error loading announcements:', error);
-    list.innerHTML = '<p style="text-align:center;color:var(--color-danger);">Error loading announcements. Please refresh.</p>';
+    AdminUI.showError(list, {
+      title: 'Could not load announcements',
+      action: { label: 'Try again', onclick: 'loadAnnouncements()', secondary: true }
+    });
   }
 }
 
@@ -10881,15 +10989,12 @@ function renderEmptyHierarchyUI() {
   
   console.log('📭 Rendering empty hierarchy UI');
   
-  container.innerHTML = `
-    <div class="hx-empty">
-      <h4>No classes yet</h4>
-      <p>Create your classes in the <strong>Classes</strong> section first, then come back to put them in progression order.</p>
-      <button class="btn" onclick="window.showSection('classes')">
-        Go to Classes
-      </button>
-    </div>
-  `;
+  container.innerHTML = AdminUI.emptyState({
+    art: 'classes',
+    title: 'No classes yet',
+    desc: 'Create your classes in the <strong>Classes</strong> section first, then come back to put them in progression order.',
+    action: { label: 'Go to Classes', onclick: "window.showSection('classes')" }
+  });
 }
 
 function renderHierarchyUI(orderedClasses) {
@@ -11409,14 +11514,15 @@ window.getPreviousSessionName = function(currentSession) {
 ======================================== */
 
 /**
- * Approve all currently pending result submissions.
+ * Approve the ticked submissions, or every pending one when nothing is ticked
+ * (or when called with ignoreSelection = true, as "Approve All Pending" does).
+ * Ticks are remembered across pages, so rows on other pages are included.
  */
-async function approveAllPendingResults() {
-  const pendingCheckboxes = document.querySelectorAll('.result-submission-checkbox:checked');
-  const useSelected = pendingCheckboxes.length > 0;
+async function approveAllPendingResults(ignoreSelection = false) {
+  const useSelected = ignoreSelection !== true && _resultSelection.size > 0;
 
   const targetIds = useSelected
-    ? Array.from(pendingCheckboxes).map(cb => cb.dataset.submissionId)
+    ? Array.from(_resultSelection)
     : null;
 
   // If no checkboxes selected, fetch all pending from Firestore
@@ -11605,34 +11711,57 @@ async function _approveSubmissionSilently(submissionId, submissionDataHint) {
 }
 
 /**
- * Toggle all result submission checkboxes
+ * A single row checkbox was ticked or cleared.
+ */
+function onResultCheckboxChange(checkbox) {
+  const id = checkbox.dataset.submissionId;
+  if (checkbox.checked) _resultSelection.add(id);
+  else _resultSelection.delete(id);
+  updateResultsBulkButtons();
+}
+
+/**
+ * "Select All" ticks every pending submission, including those on other pages.
  */
 function toggleAllResultsSelection(masterCheckbox) {
-  const checkboxes = document.querySelectorAll('.result-submission-checkbox');
-  checkboxes.forEach(cb => {
+  if (masterCheckbox.checked) _pendingSubmissionIds.forEach(id => _resultSelection.add(id));
+  else _resultSelection.clear();
+
+  document.querySelectorAll('.result-submission-checkbox').forEach(cb => {
     cb.checked = masterCheckbox.checked;
   });
   updateResultsBulkButtons();
 }
 
 /**
- * Update bulk action button state based on selection
+ * Update the bulk bar (button label, "Select All" state) from the selection.
  */
 function updateResultsBulkButtons() {
-  const checked = document.querySelectorAll('.result-submission-checkbox:checked');
-  const approveSelectedBtn = document.getElementById('approve-selected-results-btn');
+  const count = _resultSelection.size;
+  const total = _pendingSubmissionIds.length;
 
+  const approveSelectedBtn = document.getElementById('approve-selected-results-btn');
   if (approveSelectedBtn) {
-    approveSelectedBtn.disabled = checked.length === 0;
-    approveSelectedBtn.textContent = checked.length > 0
-      ? `✓ Approve Selected (${checked.length})`
+    approveSelectedBtn.disabled = count === 0;
+    approveSelectedBtn.textContent = count > 0
+      ? `✓ Approve Selected (${count})`
       : '✓ Approve Selected';
   }
+
+  const master = document.getElementById('select-all-results');
+  if (master) {
+    master.checked = total > 0 && count === total;
+    master.indeterminate = count > 0 && count < total;
+  }
+
+  const label = document.getElementById('select-all-results-label');
+  if (label) label.textContent = total > 0 ? `Select All (${total})` : 'Select All';
 }
 
 // Expose globally
 window.approveAllPendingResults = approveAllPendingResults;
 window.toggleAllResultsSelection = toggleAllResultsSelection;
+window.onResultCheckboxChange = onResultCheckboxChange;
 window.updateResultsBulkButtons = updateResultsBulkButtons;
 
 /* ============================================================

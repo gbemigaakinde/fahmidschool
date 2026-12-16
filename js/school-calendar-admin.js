@@ -661,16 +661,17 @@ function _renderCalendarList() {
   }
 
   if (entries.length === 0) {
-    list.innerHTML = total === 0
-      ? `<div class="cx-empty">
-           <h4>No non-school days marked yet</h4>
-           <p>Add public holidays and breaks above. Once saved, they are left out of
-              attendance <em>timesOpened</em> automatically.</p>
-         </div>`
-      : `<div class="cx-empty">
-           <h4>Nothing of this type</h4>
-           <p>Choose All to see every marked day for this term.</p>
-         </div>`;
+    list.innerHTML = AdminUI.emptyState(total === 0
+      ? {
+          art: 'calendar', flush: true,
+          title: 'No non-school days marked yet',
+          desc: 'Add public holidays and breaks above. Once saved, they are left out of attendance <em>timesOpened</em> automatically.'
+        }
+      : {
+          art: 'search', flush: true,
+          title: 'Nothing of this type',
+          desc: 'Choose All to see every marked day for this term.'
+        });
     return;
   }
 

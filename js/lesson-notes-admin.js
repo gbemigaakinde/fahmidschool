@@ -175,14 +175,12 @@ window.loadLessonNotesAdminSection = async function () {
 
   } catch (error) {
     console.error('❌ Error loading lesson notes (admin):', error);
-    container.innerHTML = `
-      <div style="text-align:center; padding:var(--space-2xl); color:var(--color-danger);">
-        <p><strong>Error loading lesson notes</strong></p>
-        <p style="font-size:var(--text-sm);">${error.message}</p>
-        <button class="btn btn-primary" onclick="loadLessonNotesAdminSection()"
-          style="margin-top:var(--space-md);">Retry</button>
-      </div>
-    `;
+    container.innerHTML = AdminUI.emptyState({
+      tone: 'error', art: 'alert',
+      title: 'Could not load lesson notes',
+      desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
+      action: { label: 'Try again', onclick: 'loadLessonNotesAdminSection()' }
+    });
     window.showToast?.('Failed to load lesson notes', 'danger');
   }
 };
@@ -238,13 +236,18 @@ function _lnAdminRenderTable(notes) {
   tbody.innerHTML = '';
 
   if (notes.length === 0) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="9" class="empty-state-desc">
-          No lesson notes match the current filters.
-        </td>
-      </tr>
-    `;
+    const hasAnyNotes = (window._lnAdminAllNotes || []).length > 0;
+    AdminUI.showEmpty(tbody, hasAnyNotes
+      ? {
+          art: 'search',
+          title: 'No notes match these filters',
+          desc: 'Try a different status, term, class or teacher, or reset the filters.'
+        }
+      : {
+          art: 'notes',
+          title: 'No lesson notes yet',
+          desc: 'Notes your teachers write will appear here for review and approval.'
+        });
     return;
   }
 

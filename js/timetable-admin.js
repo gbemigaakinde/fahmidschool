@@ -113,14 +113,20 @@
       console.error('[timetable] load failed', err);
       var denied = err && (err.code === 'permission-denied' || /permission/i.test(err.message || ''));
       mount.innerHTML = denied ? rulesNotice() :
-        '<div class="ftt-empty"><strong>Could not load timetables</strong><p>' + esc(err && err.message || 'Please check your connection.') +
-        '</p><button type="button" class="btn btn-secondary" onclick="window.loadTimetableSection()">Try again</button></div>';
+        AdminUI.emptyState({
+          tone: 'error', art: 'alert', title: 'Could not load timetables',
+          desc: esc(err && err.message || 'Please check your connection.'),
+          action: { label: 'Try again', onclick: 'window.loadTimetableSection()', secondary: true }
+        });
       return;
     }
 
     if (S.classes.length === 0) {
-      mount.innerHTML = '<div class="ftt-empty"><strong>No classes yet</strong><p>Add your classes under Academic Setup first. Then come back here to build their timetables.</p>' +
-        '<button type="button" class="btn" onclick="showSection(\'classes\')">Go to Classes</button></div>';
+      mount.innerHTML = AdminUI.emptyState({
+        art: 'classes', title: 'No classes yet',
+        desc: 'Add your classes under Academic Setup first. Then come back here to build their timetables.',
+        action: { label: 'Go to Classes', onclick: "showSection('classes')" }
+      });
       return;
     }
 
@@ -492,7 +498,11 @@
     var t = target();
     if (!t) {
       el.innerHTML = S.scope === 'group' && S.creating ? '' :
-        '<section class="ttm-panel"><div class="ftt-empty"><strong>Choose a ' + (S.scope === 'group' ? 'group' : 'class') + ' above</strong><p>The timetable editor appears here.</p></div></section>';
+        '<section class="ttm-panel">' + AdminUI.emptyState({
+          art: 'calendar', compact: true, flush: true,
+          title: 'Choose a ' + (S.scope === 'group' ? 'group' : 'class') + ' above',
+          desc: 'The timetable editor appears here.'
+        }) + '</section>';
       return;
     }
 
