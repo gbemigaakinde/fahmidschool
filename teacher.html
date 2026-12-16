@@ -35,6 +35,8 @@
 <script src="vendor/firebase-9.23.0/firebase-firestore-compat.js"></script>
     <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
     <link rel="stylesheet" href="css/timetable.css?v=20261216">
+    <link rel="stylesheet" href="css/admin-empty-states.css?v=20261216">
+    <link rel="stylesheet" href="css/teacher-states.css?v=20261216">
     <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
     <script src="js/remark-templates.js?v=20261221"></script>
 </head>
@@ -185,6 +187,8 @@
                         </div>
                     </div>
                 </div>
+
+                <div id="dashboard-empty" hidden></div>
 
                 <!-- Quick Actions -->
                 <div class="tp-quick-actions">
@@ -439,6 +443,8 @@
                     </div>
                 </div>
 
+                <div id="remarks-empty" hidden></div>
+
                 <div id="remarks-form-container" class="remarks-form tp-remarks-form" hidden>
                     <div class="tp-remarks-grid">
 
@@ -563,6 +569,8 @@
                     </table>
                 </div>
 
+                <div id="promotion-empty" hidden></div>
+
                 <!-- Alerts -->
                 <div id="terminal-class-message" class="tp-alert tp-alert--info alert alert-info" style="display:none;">
                     <i data-lucide="info"></i>
@@ -626,16 +634,18 @@
 
     <!-- Firebase & Core Scripts -->
     <script src="firebase-init.js?v=20261129"></script>
+    <script src="js/admin-ui.js?v=20261216"></script>
+    <script src="js/teacher-kit.js?v=20261216"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/result-locking.js?v=20261129"></script>
-    <script src="js/lesson-notes-teacher.js?v=20261213"></script>
+    <script src="js/lesson-notes-teacher.js?v=20261223"></script>
     <script src="js/school-calendar-admin.js?v=20261129"></script>
     <script src="js/attendance-daily.js?v=20261129"></script>
-    <script src="js/attendance-teacher-ui.js?v=20261211"></script>
+    <script src="js/attendance-teacher-ui.js?v=20261223"></script>
     <script src="js/announcements.js?v=20261213"></script>
     <script src="js/timetable-core.js?v=20261215"></script>
-    <script src="js/timetable-portal.js?v=20261215"></script>
-    <script src="js/teacher.js?v=20261222"></script>
+    <script src="js/timetable-portal.js?v=20261223"></script>
+    <script src="js/teacher.js?v=20261223"></script>
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     
@@ -643,7 +653,7 @@
     <!-- CBT script and Lucide icon init -->
     <script src="js/api.js?v=20261205"></script>
     <script src="js/cbt-order.js?v=20261216"></script>
-    <script src="js/cbt-teacher.js?v=20261216"></script>
+    <script src="js/cbt-teacher.js?v=20261223"></script>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             lucide.createIcons();
