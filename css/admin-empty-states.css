@@ -1,0 +1,84 @@
+/* ==========================================================================
+   FAHMID ADMIN: shared empty states + pagination
+   admin-empty-states.css  ·  built on the admin-portal.css tokens.
+   Markup is produced by js/admin-ui.js (AdminUI.emptyState / emptyRow /
+   paginate). The look matches the School Documents + Report Archive pages.
+   ========================================================================== */
+
+/* ── Empty state ─────────────────────────────────────────────────────────── */
+.es {
+  text-align: center; padding: 3rem 1.5rem;
+  border: 1.5px dashed var(--line-strong); border-radius: var(--r-panel);
+  background: var(--surface);
+}
+.es .es-art { display: block; width: 132px; height: auto; margin: 0 auto 1rem; }
+.es .es-title { margin: 0 0 .25rem; font-size: 1.125rem; font-weight: 650; line-height: 1.3; color: var(--text); }
+.es .es-desc { margin: 0 auto; max-width: 40ch; font-size: .9375rem; line-height: 1.55; color: var(--text-3); overflow-wrap: anywhere; }
+.es .es-desc strong { color: var(--text-2); font-weight: 650; }
+.es .es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 1.25rem; }
+
+/* Sits inside a card/table that already has a frame, so no second border. */
+.es--flush { border: 0; border-radius: 0; background: transparent; }
+/* Small spots: a card body, a modal, a dashboard tile. */
+.es--compact { padding: 1.75rem 1rem; }
+.es.es--compact .es-art { width: 100px; margin-bottom: .75rem; }
+.es.es--compact .es-title { font-size: 1rem; }
+.es.es--compact .es-desc { font-size: .875rem; }
+
+/* Tone: only the title and the dash colour change, the art stays brand-coloured. */
+.es--success { border-color: #b9e0cd; }
+.es.es--success .es-title { color: var(--ok); }
+.es--error { border-color: #f3c4c8; }
+.es.es--error .es-title { color: var(--bad); }
+
+/* A table row that holds an empty state. */
+.admin-main tbody tr.es-row,
+.admin-main tbody tr.es-row:hover { background: transparent; }
+.admin-main tbody tr.es-row > td { padding: 0; border-bottom: 0; white-space: normal; }
+
+@media (max-width: 720px) {
+  /* Tables become one card per row here, so the empty state takes the
+     standalone dashed look and stands as its own card. */
+  .responsive-table tr.es-row { padding: 0; border: 0; background: none; margin-bottom: 0; }
+  .es--flush { border: 1.5px dashed var(--line-strong); border-radius: var(--r-panel); background: var(--surface); }
+  .es { padding: 2.25rem 1.125rem; }
+}
+
+/* ── Pagination footer ───────────────────────────────────────────────────── */
+.pg {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: .625rem 1rem; padding: .875rem 1rem;
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+/* On a table the footer is the bottom edge of the card. */
+.table-container > .pg { border-radius: 0 0 var(--r-panel) var(--r-panel); background: var(--surface-2); }
+/* Under a plain list it stands alone. */
+.pg--list { margin: .75rem 0 1.5rem; padding: .75rem 1rem; border: 1px solid var(--line); border-radius: var(--r-panel); }
+.pg .pg-info { margin: 0; font-size: .875rem; color: var(--text-3); }
+.pg .pg-info strong { color: var(--text); font-weight: 650; }
+.pg-btns { display: flex; align-items: center; gap: .375rem; flex-wrap: wrap; }
+.pg-btn, .pg-num {
+  min-width: 36px; height: 36px; padding: 0 .75rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: .25rem;
+  font: inherit; font-size: .875rem; font-weight: 600; line-height: 1;
+  color: var(--text-2); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px;
+  cursor: pointer; transition: background-color .15s, border-color .15s, color .15s;
+}
+.pg-btn:hover:not(:disabled), .pg-num:hover:not(.is-active) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.pg-btn:focus-visible, .pg-num:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.pg-btn:disabled { opacity: .45; cursor: not-allowed; }
+.pg-num.is-active { background: var(--brand); border-color: var(--brand); color: #fff; cursor: default; }
+.pg-gap { padding: 0 .125rem; color: var(--text-3); user-select: none; }
+.pg-here { display: none; font-size: .875rem; font-weight: 600; color: var(--text-2); padding: 0 .5rem; }
+
+@media (max-width: 560px) {
+  .pg { justify-content: center; text-align: center; }
+  .pg-info { width: 100%; }
+  .pg-num, .pg-gap { display: none; }
+  .pg-here { display: inline; }
+  .pg-btns { justify-content: center; }
+  /* Tables are separate cards here, so the footer is its own bar. */
+  .table-container > .pg { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); }
+}
+
+@media print { .pg { display: none; } }
