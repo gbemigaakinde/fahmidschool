@@ -16,6 +16,11 @@
 
   function empty(o) { return window.AdminUI.emptyState(o); }
 
+  /* A shimmering stand-in for a piece of text that is still loading (width in em). */
+  function sk(w, cls) {
+    return '<span class="tp-sk' + (cls ? ' ' + cls : '') + '" style="width:' + (w || 6) + 'em" aria-hidden="true">&nbsp;</span>';
+  }
+
   function paginate(items, o) {
     var key = o.key, size = o.pageSize || 10;
     var prev = pagers[key];
@@ -95,5 +100,5 @@
     });
   }
 
-  window.TeacherKit = { paginate: paginate, reveal: reveal, empty: empty };
+  window.TeacherKit = { paginate: paginate, reveal: reveal, empty: empty, sk: sk };
 })();

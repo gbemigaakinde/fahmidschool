@@ -118,12 +118,7 @@ function _lnRenderShell(container) {
       </div>
 
       <!-- Note Cards -->
-      <div id="ln-notes-list">
-        <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-          <div class="spinner" style="margin:0 auto var(--space-md);"></div>
-          Loading your lesson notes...
-        </div>
-      </div>
+      <div id="ln-notes-list"></div>
 
     </div>
 
@@ -140,15 +135,112 @@ function _lnRenderShell(container) {
 
 let _ln_allNotes = []; // cached for client-side filtering
 
+/** Turns the icon placeholders inside `root` into real icons. */
+function _lnIcons(root) {
+  try {
+    const nodes = Array.from((root || document).querySelectorAll('[data-lucide]'));
+    if (nodes.length && window.lucide) window.lucide.createIcons({ nodes });
+  } catch (_) { /* icons are decoration only */ }
+}
+
+/** Small inline icon, same size as the text next to it. */
+function _lnIcon(name) {
+  return `<i data-lucide="${name}" style="width:1em;height:1em;vertical-align:-.125em;" aria-hidden="true"></i>`;
+}
+
+/** Note cards, drawn exactly like the real ones, with every detail shimmering. */
+function _lnSkeletonCards() {
+  // Text-shaped placeholder: it wraps like the real line does, so card heights match
+  const txt = (t) => `<span class="tp-sk" style="display:block; width:fit-content; max-width:100%;" aria-hidden="true">${t}</span>`;
+  // The last known count (this visit, or the last one on this device), so repeat visits do not jump
+  let n = _ln_allNotes.length;
+  if (!n) { try { n = parseInt(localStorage.getItem('fahmid_ln_count'), 10) || 0; } catch (e) { n = 0; } }
+  n = Math.min(n || 3, 50);
+  return Array.from({ length: n }, () => `
+    <div class="ln-card"
+         style="background:white; border:1px solid var(--color-gray-200); border-radius:var(--radius-lg);
+                padding:var(--space-lg); margin-bottom:var(--space-md);
+                box-shadow:0 1px 3px rgba(0,0,0,0.06);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:var(--space-md); flex-wrap:wrap;">
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:700; font-size:var(--text-base); color:var(--color-gray-900);
+                      white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${txt('Week 3 — Our Environment')}</div>
+          <div style="font-size:var(--text-sm); color:var(--color-gray-600); margin-top:4px;">${txt('Second Term &nbsp;·&nbsp; 2025/2026 &nbsp;·&nbsp; Science')}</div>
+          <div style="font-size:var(--text-xs); color:var(--color-gray-500); margin-top:2px;">${txt('Last updated: 16 Dec 2026 &nbsp;·&nbsp; v1')}</div>
+        </div>
+        <div style="flex-shrink:0;">
+          <span class="tp-sk tp-sk--pill" style="padding:3px 10px; border-radius:12px; font-size:var(--text-xs); font-weight:700;">Pending Approval</span>
+        </div>
+      </div>
+      <div style="display:flex; gap:var(--space-sm); flex-wrap:wrap; margin-top:var(--space-md);">
+        <button class="btn btn-secondary btn-sm" tabindex="-1" disabled>${_lnIcon('pencil')} Edit</button>
+        <button class="btn btn-primary btn-sm" tabindex="-1" disabled>${_lnIcon('send')} Submit</button>
+        <button class="btn btn-sm" tabindex="-1" disabled>${_lnIcon('printer')} Print</button>
+      </div>
+    </div>`).join('');
+}
+
+/** Paints the skeleton note list into the list container. */
+function _lnShowListSkeleton(listEl) {
+  listEl.classList.add('tp-loading');
+  listEl.setAttribute('aria-busy', 'true');
+  listEl.innerHTML = _lnSkeletonCards();
+  _lnIcons(listEl);
+  TeacherKit.paginate([...listEl.children], { key: 'notes', pageSize: 8, after: listEl, label: 'lesson notes' });
+}
+
+/** The edit form, drawn like the real one, while the note is being fetched. */
+function _lnFormSkeleton() {
+  const sk = (w) => TeacherKit.sk(w);
+  const fields = LN_CONTENT_FIELDS.map(f => `
+      <div class="form-group">
+        <label>${f.label} ${f.required ? '<span class="required">*</span>' : ''}</label>
+        <textarea rows="${f.rows}" disabled tabindex="-1" style="resize:vertical;"></textarea>
+      </div>`).join('');
+  const select = (label, note) => `
+        <div class="form-group">
+          <label>${label} <span class="required">*</span></label>
+          <select disabled tabindex="-1"><option value=""></option></select>
+          ${note ? `<small style="color:var(--color-gray-500);">${note}</small>` : ''}
+        </div>`;
+  return `
+    <div class="tp-loading" aria-busy="true"
+         style="background:white; border:1px solid var(--color-gray-200); border-radius:var(--radius-lg); padding:var(--space-xl);
+                box-shadow:0 2px 8px rgba(0,0,0,0.06);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-xl); flex-wrap:wrap; gap:var(--space-md);">
+        <h2 style="margin:0; font-size:var(--text-xl); display:flex; align-items:center; gap:.5rem;">${_lnIcon('pencil')} Edit Lesson Note</h2>
+        <button class="btn btn-secondary btn-sm" tabindex="-1" disabled>${_lnIcon('x')} Close</button>
+      </div>
+      <div style="display:flex; gap:var(--space-md); align-items:center; flex-wrap:wrap;
+                  padding:var(--space-md) var(--space-lg); background:var(--color-gray-50);
+                  border-radius:var(--radius-md); margin-bottom:var(--space-xl);
+                  font-size:var(--text-sm); color:var(--color-gray-600);">
+        <span>Document ID: <code style="font-size:0.85em;">${sk(10)}</code></span>
+        <span>Version: <strong>${sk(1.5)}</strong></span>
+        <span>Status: <span class="tp-sk tp-sk--pill" style="padding:3px 10px; border-radius:12px; font-size:var(--text-xs); font-weight:700;">Draft</span></span>
+      </div>
+      <div class="form-row form-row-2" style="margin-bottom:var(--space-md);">
+        ${select('Class', 'Class cannot be changed after creation')}
+        ${select('Subject', '')}
+      </div>
+      <div class="form-row form-row-2" style="margin-bottom:var(--space-xl);">
+        ${select('Term', 'Term cannot be changed after creation')}
+        ${select('Week Number', 'Week cannot be changed after creation')}
+      </div>
+      <hr style="border:none; border-top:1px solid var(--color-gray-200); margin:var(--space-xl) 0;">
+      ${fields}
+      <div style="display:flex; gap:var(--space-md); flex-wrap:wrap; margin-top:var(--space-xl); padding-top:var(--space-xl); border-top:1px solid var(--color-gray-200);">
+        <button class="btn btn-primary" tabindex="-1" disabled>${_lnIcon('save')} Save Draft</button>
+        <button class="btn" tabindex="-1" disabled>Cancel</button>
+      </div>
+    </div>`;
+}
+
 async function _lnLoadNotesList() {
   const listEl = document.getElementById('ln-notes-list');
   if (!listEl) return;
 
-  listEl.innerHTML = `
-    <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-      <div class="spinner" style="margin:0 auto var(--space-md);"></div>
-      Loading...
-    </div>`;
+  _lnShowListSkeleton(listEl);
 
   try {
     const teacherId = window.currentUser?.uid;
@@ -161,6 +253,7 @@ async function _lnLoadNotesList() {
       .get();
 
     _ln_allNotes = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    try { localStorage.setItem('fahmid_ln_count', String(_ln_allNotes.length)); } catch (e) { /* optional */ }
     _lnRenderNoteCards(_ln_allNotes, listEl);
 
   } catch (err) {
@@ -172,6 +265,8 @@ async function _lnLoadNotesList() {
 
 function _lnRenderNoteCards(notes, container) {
   if (!container) return;
+  container.classList.remove('tp-loading');
+  container.setAttribute('aria-busy', 'false');
 
   if (notes.length === 0) {
     TeacherKit.paginate([], { key: 'notes' });
@@ -204,9 +299,9 @@ function _lnRenderNoteCards(notes, container) {
 
     const actionButtons = `
       <div style="display:flex; gap:var(--space-sm); flex-wrap:wrap; margin-top:var(--space-md);">
-        ${canEdit   ? `<button class="btn btn-secondary btn-sm" onclick="lnOpenEditForm('${note.id}')">✏️ Edit</button>` : ''}
-        ${canSubmit ? `<button class="btn btn-primary btn-sm"   onclick="lnSubmitNote('${note.id}')">📤 Submit</button>` : ''}
-        ${canPrint  ? `<button class="btn btn-sm" style="background:var(--color-gray-100); color:var(--color-gray-700);" onclick="lnPrintNote('${note.id}')">🖨️ Print</button>` : ''}
+        ${canEdit   ? `<button class="btn btn-secondary btn-sm" onclick="lnOpenEditForm('${note.id}')">${_lnIcon('pencil')} Edit</button>` : ''}
+        ${canSubmit ? `<button class="btn btn-primary btn-sm"   onclick="lnSubmitNote('${note.id}')">${_lnIcon('send')} Submit</button>` : ''}
+        ${canPrint  ? `<button class="btn btn-sm" style="background:var(--color-gray-100); color:var(--color-gray-700);" onclick="lnPrintNote('${note.id}')">${_lnIcon('printer')} Print</button>` : ''}
       </div>`;
 
     return `
@@ -239,6 +334,7 @@ function _lnRenderNoteCards(notes, container) {
   }).join('');
 
   container.innerHTML = cards;
+  _lnIcons(container);
   TeacherKit.paginate([...container.children], { key: 'notes', pageSize: 8, after: container, label: 'lesson notes' });
 }
 
@@ -296,11 +392,8 @@ async function lnOpenEditForm(docId) {
   const formPanel = document.getElementById('ln-form-panel');
   if (!formPanel) return;
 
-  formPanel.innerHTML = `
-    <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-      <div class="spinner" style="margin:0 auto var(--space-md);"></div>
-      Loading note...
-    </div>`;
+  formPanel.innerHTML = _lnFormSkeleton();
+  _lnIcons(formPanel);
   formPanel.style.display = 'block';
   _lnScrollToForm();
 
@@ -429,7 +522,7 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
   const rejectionBanner = (existingData?.status === 'rejected' && existingData?.adminFeedback) ? `
     <div style="padding:var(--space-lg); background:#fef2f2; border:1px solid #fca5a5;
                 border-radius:var(--radius-md); margin-bottom:var(--space-xl);">
-      <strong style="color:#991b1b;">⚠️ Rejected by Admin</strong>
+      <strong style="color:#991b1b;">${_lnIcon('triangle-alert')} Rejected by Admin</strong>
       <p style="margin:var(--space-sm) 0 0; color:#7f1d1d;">${_lnEscape(existingData.adminFeedback)}</p>
       <p style="margin:var(--space-sm) 0 0; font-size:var(--text-sm); color:#991b1b;">
         Please correct the note and resubmit.
@@ -444,11 +537,11 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
 
       <div style="display:flex; justify-content:space-between; align-items:center; 
                   margin-bottom:var(--space-xl); flex-wrap:wrap; gap:var(--space-md);">
-        <h2 style="margin:0; font-size:var(--text-xl);">
-          ${isNew ? '📝 New Lesson Note' : '✏️ Edit Lesson Note'}
+        <h2 style="margin:0; font-size:var(--text-xl); display:flex; align-items:center; gap:.5rem;">
+          ${isNew ? _lnIcon('file-pen-line') + ' New Lesson Note' : _lnIcon('pencil') + ' Edit Lesson Note'}
         </h2>
         <button class="btn btn-secondary btn-sm" onclick="lnCloseForm()">
-          ✕ Close
+          ${_lnIcon('x')} Close
         </button>
       </div>
 
@@ -497,7 +590,7 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
       <div style="display:flex; gap:var(--space-md); flex-wrap:wrap; margin-top:var(--space-xl); 
                   padding-top:var(--space-xl); border-top:1px solid var(--color-gray-200);">
         <button class="btn btn-primary" id="ln-save-btn" onclick="lnSaveNote()">
-          💾 Save Draft
+          ${_lnIcon('save')} Save Draft
         </button>
         <button class="btn" style="background:var(--color-gray-100); color:var(--color-gray-700);" 
                 onclick="lnCloseForm()">
@@ -506,6 +599,8 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
       </div>
     </div>
   `;
+
+  _lnIcons(container);
 
   const classSelect   = document.getElementById('ln-class');
   const subjectSelect = document.getElementById('ln-subject');
@@ -772,7 +867,7 @@ async function lnSaveNote() {
       _ln_currentStatus = docData.status;
     }
 
-    window.showToast?.('✓ Lesson note saved as draft.', 'success');
+    window.showToast?.('Lesson note saved as draft.', 'success');
 
     // Refresh the list (background, non-blocking)
     await _lnLoadNotesList();
@@ -794,7 +889,7 @@ async function lnSaveNote() {
   } finally {
     if (saveBtn) {
       saveBtn.disabled = false;
-      saveBtn.innerHTML = origHTML || '💾 Save Draft';
+      saveBtn.innerHTML = origHTML || 'Save Draft';
     }
     _ln_isSaving = false;
   }
@@ -877,7 +972,7 @@ async function lnSubmitNote(docId) {
       rejectedAt:     null,
     }, { merge: true });
 
-    window.showToast?.('✓ Lesson note submitted for admin approval.', 'success', 5000);
+    window.showToast?.('Lesson note submitted for admin approval.', 'success', 5000);
 
     // Close form if open, refresh list
     lnCloseForm();

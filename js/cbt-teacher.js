@@ -33,14 +33,150 @@ function renderCbtListView(container) {
                 Create New Test
             </button>
         </div>
-        <div id="cbt-tests-list">
-            <div style="text-align:center;padding:32px;color:#94a3b8;">
-                <div class="spinner" style="margin:0 auto 12px;"></div>
-                <p>Loading tests…</p>
-            </div>
-        </div>
+        <div id="cbt-tests-list">${cbtListSkeleton()}</div>
     `;
     if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+// ── Skeleton loading states ────────────────────────────────────────────
+// Drawn with the real classes, so nothing moves when the data arrives.
+const CBT_COUNT_KEY = 'fahmid_cbt_count';
+
+function cbtLastCount() {
+    let n = 0;
+    try { n = parseInt(localStorage.getItem(CBT_COUNT_KEY), 10) || 0; } catch (e) { /* optional */ }
+    return Math.min(n || 3, 8);
+}
+
+function cbtSkeletonCards(n) {
+    const sk = w => TeacherKit.sk(w);
+    const btn = (variant, icon, label) => `
+        <button class="cbt-mgr-btn cbt-mgr-btn--${variant}" tabindex="-1" disabled>
+            <i data-lucide="${icon}" style="width:13px;height:13px;" aria-hidden="true"></i>
+            ${label}
+        </button>`;
+    return Array.from({ length: n }, () => `
+        <div class="cbt-mgr-card">
+            <div class="cbt-mgr-card__top">
+                <div class="cbt-mgr-card__title-row">
+                    <span class="cbt-mgr-card__title">${sk(16)}</span>
+                    <span class="cbt-mgr-status-pill tp-sk tp-sk--pill" style="display:inline-flex;"><span class="cbt-status-dot" aria-hidden="true"></span>Upcoming</span>
+                </div>
+                <div class="cbt-mgr-card__meta">
+                    <span>${sk(6)}</span><span>${sk(5)}</span><span>${sk(6)}</span><span>${sk(4.5)}</span><span>${sk(5.5)}</span>
+                </div>
+            </div>
+            <div class="cbt-mgr-card__actions">
+                ${btn('edit', 'pencil', 'Edit')}${btn('results', 'bar-chart-2', 'Results')}${btn('publish', 'send', 'Publish')}${btn('delete', 'trash-2', 'Delete')}
+            </div>
+        </div>`).join('');
+}
+
+// Puts skeleton cards into `body` and marks it as loading
+function cbtShowCardsSkeleton(body, n) {
+    body.classList.add('tp-loading');
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = cbtSkeletonCards(n);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+}
+
+function cbtHideCardsSkeleton(body) {
+    body.classList.remove('tp-loading');
+    body.setAttribute('aria-busy', 'false');
+}
+
+// The whole list: the current-term block with skeleton cards
+function cbtListSkeleton() {
+    return `
+        <div class="cbt-current tp-loading" aria-busy="true">
+            <div class="cbt-current__head">
+                <h4 class="cbt-current__title">${TeacherKit.sk(14)}</h4>
+                <span class="cbt-current__tag">Current term</span>
+            </div>
+            <p class="cbt-current__sub">${TeacherKit.sk(9)}</p>
+            <div class="cbt-current__body">${cbtSkeletonCards(cbtLastCount())}</div>
+        </div>`;
+}
+
+// The results page: stat cards, toolbar and table, one row per submission
+function cbtResultsSkeleton(testId) {
+    const sk = w => TeacherKit.sk(w);
+    const n = Math.min(_cbtTestMap.get(testId)?.attemptCount || 5, 60);
+    const stat = (cls, label, w) => `<div class="stat-card ${cls}"><h3>${label}</h3><div class="stat-number">${sk(w)}</div></div>`;
+    const rows = Array.from({ length: n }, (_, i) => `
+        <tr>
+            <td data-label="Pupil">${sk([10, 8.5, 11, 9.5][i % 4])}</td>
+            <td data-label="Score" style="text-align:center;">${sk(3)}</td>
+            <td data-label="Percentage" style="text-align:center;">${sk(3)}</td>
+            <td data-label="Grade" style="text-align:center;">${sk(1.6)}</td>
+            <td data-label="Flagged" style="text-align:center;">${sk(1)}</td>
+            <td data-label="Tab Switches" style="text-align:center;">${sk(1)}</td>
+            <td data-label="Submitted">${sk(6.5)}</td>
+            <td data-label="Retake" style="text-align:center;">${sk(4.5)}</td>
+            <td data-label="To Results" style="text-align:center;">
+                <button class="cbt-mgr-btn" tabindex="-1" disabled style="padding:4px 10px;font-size:11.5px;">Send</button>
+            </td>
+        </tr>`).join('');
+    return `
+        <div class="tp-loading" aria-busy="true" aria-label="Loading results">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px;">
+                ${stat('', 'Submissions', 1.6)}${stat('stat-card-primary', 'Average', 2.4)}${stat('stat-card-primary', 'Highest', 2.4)}${stat('stat-card-orange', 'Lowest', 2.4)}${stat('', 'Flagged', 1.2)}
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+                <button type="button" class="btn tp-btn-primary" tabindex="-1" disabled style="padding:9px 16px;font-size:13px;">
+                    <i data-lucide="arrow-right-circle" style="width:15px;height:15px;"></i>
+                    Send scores to Results
+                </button>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <label style="font-size:12.5px;font-weight:600;color:#64748b;">Sort by:</label>
+                    <select tabindex="-1" disabled style="padding:6px 12px;border-radius:8px;border:1.5px solid #e2e8f0;background:#ffffff;color:#0f172a;font-size:13px;font-weight:600;">
+                        <option>Pupil name (A–Z)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="table-container">
+                <table class="responsive-table">
+                    <thead>
+                        <tr>
+                            <th>Pupil</th>
+                            <th style="text-align:center;">Score</th>
+                            <th style="text-align:center;">Percentage</th>
+                            <th style="text-align:center;">Grade</th>
+                            <th style="text-align:center;">Flagged</th>
+                            <th style="text-align:center;">Tab Switches</th>
+                            <th>Submitted</th>
+                            <th style="text-align:center;">Retake</th>
+                            <th style="text-align:center;">To Results</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
+        </div>`;
+}
+
+// The attempt review: question cards with their four options, while the answers are fetched
+function cbtAttemptSkeleton(testId) {
+    const sk = w => TeacherKit.sk(w);
+    const n = Math.min(_cbtTestMap.get(testId)?.qCount || 3, 6);
+    const option = (letter, w) => `
+        <div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border:1.5px solid #e2e8f0;margin-bottom:6px;font-size:13px;">
+            <span style="width:22px;height:22px;min-width:22px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">${letter}</span>
+            <span>${sk(w)}</span>
+        </div>`;
+    const card = i => `
+        <div style="border:1px solid #e2e8f0;background:#ffffff;border-radius:12px;padding:16px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${i + 1}</span>
+                <span class="tp-sk tp-sk--pill" style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;">Incorrect</span>
+            </div>
+            <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:12px;line-height:1.5;">${sk(28)}</div>
+            ${option('A', 9)}${option('B', 12)}${option('C', 7)}${option('D', 10)}
+        </div>`;
+    return `<div aria-busy="true" aria-label="Loading attempt">
+        <p style="font-size:11.5px;color:#64748b;margin:0 0 10px;">Question numbers and option letters match what the pupil saw.</p>
+        ${Array.from({ length: n }, (_, i) => card(i)).join('')}
+    </div>`;
 }
 
 // Store test metadata keyed by doc ID so buttons can look it up safely
@@ -111,6 +247,8 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
     ]);
     const qCount = qSnap.size;
     const attemptCount = aSnap.size;
+    const mapped = _cbtTestMap.get(tid);
+    if (mapped) { mapped.qCount = qCount; mapped.attemptCount = attemptCount; }   // sizes the skeletons later
 
     const statusColors = {
         open:     { bg: '#dbeafe', color: '#1e40af' },
@@ -202,15 +340,17 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
 let _cbtPagerSeq = 0;
 async function cbtFillGroup(body, items, isCurrent) {
     if (body.nextElementSibling?.classList.contains('pg')) body.nextElementSibling.remove();
-    body.innerHTML = '<p class="cbt-group__note">Loading tests…</p>';
+    cbtShowCardsSkeleton(body, Math.min(items.length, 8));
     try {
         const cards = await Promise.all(items.map(item => cbtBuildTestCard(item, isCurrent)));
+        cbtHideCardsSkeleton(body);
         body.replaceChildren(...cards);
         TeacherKit.paginate(cards, { key: 'cbt-' + (++_cbtPagerSeq), pageSize: 8, after: body, label: 'tests' });
         if (typeof lucide !== 'undefined') lucide.createIcons();
         return true;
     } catch (err) {
         console.error('Error loading CBT tests:', err);
+        cbtHideCardsSkeleton(body);
         body.innerHTML = '<p class="cbt-group__note cbt-group__note--error">Could not load these tests. Close this group and open it again.</p>';
         return false;
     }
@@ -294,6 +434,8 @@ async function loadCbtTests(container) {
         const currentItems = thisSession.get(curTerm) || [];
         thisSession.delete(curTerm);
         sessions.delete(curSession);
+
+        try { localStorage.setItem(CBT_COUNT_KEY, String(currentItems.length)); } catch (e) { /* optional */ }
 
         listEl.innerHTML = '';
 
@@ -1783,15 +1925,14 @@ async function viewCbtResults(testId, testTitle) {
                 <p style="font-size:12px;color:#64748b;margin:0;">All submissions for this test. Click a pupil's score to review their full attempt.</p>
             </div>
         </div>
-        <div id="cbt-results-content">
-            <div style="text-align:center;padding:32px;color:#94a3b8;">
-                <div class="spinner" style="margin:0 auto 12px;"></div>
-                <p>Loading results…</p>
-            </div>
-        </div>
+        <div id="cbt-results-content">${cbtResultsSkeleton(testId)}</div>
         <div id="cbt-resit-panel" style="margin-top:28px;"></div>
     `;
     if (typeof lucide !== 'undefined') lucide.createIcons();
+    {
+        const skTable = container.querySelector('#cbt-results-content .table-container');
+        if (skTable) TeacherKit.paginate([...skTable.querySelectorAll('tbody tr')], { key: 'cbt-results', pageSize: 15, into: skTable, label: 'submissions' });
+    }
 
     _cbtViewed = { id: testId, title: testTitle };
 
@@ -1820,7 +1961,7 @@ async function viewCbtResults(testId, testTitle) {
         // cached array, so switching sort order costs zero Firestore reads.
         const results = resultsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
-        for (const r of results) {
+        await Promise.all(results.map(async r => {
             let pupilName = r.pupilId;
             try {
                 const pDoc = await db.collection('pupils').doc(r.pupilId).get();
@@ -1828,7 +1969,7 @@ async function viewCbtResults(testId, testTitle) {
             } catch(e) {}
             r.pupilName = pupilName;
             _cbtResultMap.set(r.id, r);
-        }
+        }));
 
         _cbtResultsCache = { testId, results, sortBy: 'latest' };
 
@@ -2172,12 +2313,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
         <div id="cbt-proctoring-timeline">
             <div style="text-align:center;padding:10px;color:#94a3b8;font-size:12px;">Loading proctoring log…</div>
         </div>
-        <div id="cbt-attempt-body">
-            <div style="text-align:center;padding:24px;color:#94a3b8;">
-                <div class="spinner" style="margin:0 auto 10px;"></div>
-                <p style="font-size:13px;">Loading attempt…</p>
-            </div>
-        </div>
+        <div id="cbt-attempt-body">${cbtAttemptSkeleton(resultMeta ? resultMeta.testId : null)}</div>
     `;
 
     overlay.appendChild(box);

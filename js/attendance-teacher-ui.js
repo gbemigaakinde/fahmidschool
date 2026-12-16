@@ -203,25 +203,11 @@
 
         if (!classes.some(c => c.id === S.classId)) S.classId = classes[0].id;
 
-        container.innerHTML = `<div class="att-loading">${skeleton(5)}</div>`;
-
-        try {
-            await loadSettings();
-        } catch (err) {
-            console.error('attendance: settings failed', err);
-            container.innerHTML = emptyState(
-                'triangle-alert',
-                'Could not load attendance',
-                'Check your connection and try again.',
-                `<button type="button" class="att-btn-print" data-act="retry-load">${icon('rotate-ccw')}<span>Try again</span></button>`
-            );
-            refreshIcons(container);
-            return;
-        }
-
         const pupils = classPupils();
 
-        container.innerHTML = `
+        // Draws header, tabs and both panels. Used straight away (before settings arrive) and again once they have.
+        const paintShell = () => {
+            container.innerHTML = `
             ${buildContextHeader(term, pupils.length)}
 
             <div class="att-tabs" role="tablist" aria-label="Attendance entry mode">
@@ -240,10 +226,44 @@
             </div>
 
             <div id="att-panel-manual" class="att-panel" role="tabpanel" aria-labelledby="att-tab-manual" hidden>
-                <div id="manual-attendance-container">${skeleton(4)}</div>
+                <div id="manual-attendance-container">${manualSkeleton()}</div>
             </div>`;
+            refreshIcons(container);
+            const mlist = container.querySelector('.att-mlist');
+            if (mlist) window.TeacherKit.paginate([...container.querySelectorAll('.att-mrow')],
+                { key: 'manual', pageSize: 20, after: mlist, label: 'pupils', keepPage: true });
+        };
 
-        refreshIcons(container);
+        if (!S.settings) {
+            // First visit: show the real layout at once; only the figures shimmer
+            S.weekMonday = window.dailyAttendance.getMondayOfWeek(new Date());
+            paintShell();
+            const dates = window.dailyAttendance.getWeekDates(S.weekMonday);
+            fillWeekHeading(dates);
+            const g = document.getElementById('daily-register-grid');
+            if (g) {
+                g.innerHTML = registerSkeleton(pupils, dates);
+                window.TeacherKit.paginate([...g.querySelectorAll('tbody tr.att-row')],
+                    { key: 'register', pageSize: 20, after: g, label: 'pupils' });
+                updateScrollHint();
+            }
+        }
+
+        try {
+            await loadSettings();
+        } catch (err) {
+            console.error('attendance: settings failed', err);
+            container.innerHTML = emptyState(
+                'triangle-alert',
+                'Could not load attendance',
+                'Check your connection and try again.',
+                `<button type="button" class="att-btn-print" data-act="retry-load">${icon('rotate-ccw')}<span>Try again</span></button>`
+            );
+            refreshIcons(container);
+            return;
+        }
+
+        paintShell();
 
         S.weekMonday = window.dailyAttendance.getMondayOfWeek(new Date());
         await Promise.all([renderWeek(), loadManualPanel()]);
@@ -323,6 +343,110 @@
         return html;
     }
 
+    /** The real weekly register (header, day columns, pupil names, totals row); marks and counts shimmer. */
+    function registerSkeleton(pupils, weekDates) {
+        const sk = w => window.TeacherKit.sk(w);
+        const today = todayISO();
+        const headCells = weekDates.map(date => {
+            const isToday = date === today;
+            const future  = date > today;
+            const d       = new Date(date + 'T12:00:00');
+            const inner = `
+                <span class="att-day-name">${d.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+                <span class="att-day-num">${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}</span>
+                ${isToday ? '<span class="att-today-chip">Today</span>' : ''}`;
+            return `<th scope="col" class="att-th-day${isToday ? ' att-th-day--today' : ''}${future ? ' att-th-day--future' : ''}">
+                ${future ? `<div class="att-day-inner">${inner}</div>` : `<button type="button" class="att-day-btn" tabindex="-1" disabled>${inner}</button>`}
+            </th>`;
+        }).join('');
+
+        const rows = pupils.map((pupil, idx) => {
+            const g = genderOf(pupil);
+            const cells = weekDates.map(() =>
+                `<td class="att-cell att-cell--unmarked" aria-hidden="true">${sk(1.2)}</td>`).join('');
+            return `<tr class="att-row${idx % 2 ? ' att-row--alt' : ''}">
+                <th scope="row" class="att-td-name">
+                    <span class="att-name-text">${esc(pupil.name || 'Unnamed pupil')}</span>
+                    ${g ? `<span class="att-gen att-gen--${g}">${g}</span>` : ''}
+                </th>
+                ${cells}
+                <td class="att-td-stat att-td-stat--pres">${sk(1)}</td>
+                <td class="att-td-stat att-td-stat--abs">${sk(1)}</td>
+                <td class="att-td-stat att-td-stat--pct"><span class="att-pct-main">${sk(2.2)}</span><span class="att-pct-sub">${sk(2.5)}</span></td>
+            </tr>`;
+        }).join('');
+
+        const foot = weekDates.map(() => `<td>${sk(2.2)}</td>`).join('');
+        return `
+        <table class="att-register-table" aria-label="Weekly attendance register" aria-busy="true">
+            <thead><tr>
+                <th scope="col" class="att-th-name">Pupil</th>
+                ${headCells}
+                <th scope="col" class="att-th-stat att-th-stat--pres">Pres</th>
+                <th scope="col" class="att-th-stat att-th-stat--abs">Abs</th>
+                <th scope="col" class="att-th-stat att-th-stat--pct">Rate</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+            <tfoot><tr class="att-row-totals">
+                <th scope="row" class="att-td-name">Present per day</th>
+                ${foot}
+                <td class="att-foot-fill" colspan="3"></td>
+            </tr></tfoot>
+        </table>`;
+    }
+
+    /** The Manual Totals panel with every box shimmering. */
+    function manualSkeleton() {
+        const pupils = classPupils();
+        const rows = pupils.map(pupil => {
+            const g = genderOf(pupil);
+            const field = label => `
+                <label class="att-mfield">
+                    <span class="att-mfield__label">${label}</span>
+                    <input type="text" disabled tabindex="-1" placeholder="0">
+                </label>`;
+            return `
+            <div class="att-mrow">
+                <div class="att-mrow__name">
+                    <span class="att-name-text">${esc(pupil.name || 'Unnamed pupil')}</span>
+                    ${g ? `<span class="att-gen att-gen--${g}">${g}</span>` : ''}
+                    <span class="att-mrow__msg" role="status"></span>
+                </div>
+                ${field('Present')}${field('Absent')}
+            </div>`;
+        }).join('');
+        return `
+        <div class="tp-loading" aria-busy="true">
+            <div class="att-legacy-banner">
+                ${icon('info')}
+                <div>
+                    <strong>Legacy manual entry</strong>
+                    <p>Type the totals directly. Saving the Daily Register later will replace these values with the register's own count.</p>
+                </div>
+            </div>
+            <div class="att-opened-card">
+                <label class="att-opened-card__label">${icon('calendar-check')}<span>Times school opened</span></label>
+                <input type="text" disabled tabindex="-1" placeholder="e.g. 60">
+                <p class="att-opened-card__hint"><span class="tp-sk" style="display:block;width:100%" aria-hidden="true">Every pupil shares this number. Absent is worked out from Present, and the other way round.</span></p>
+            </div>
+            <div class="att-manual-toolbar">
+                <p class="att-manual-progress">${window.TeacherKit.sk(10)}</p>
+                <button type="button" class="att-bulk-btn att-bulk-btn--present att-bulk-btn--inline" tabindex="-1" disabled>
+                    ${icon('check-check')}<span>Everyone present all days</span>
+                </button>
+            </div>
+            <div class="att-mlist">
+                <div class="att-mlist__head" aria-hidden="true"><span>Pupil</span><span>Present</span><span>Absent</span></div>
+                ${rows}
+            </div>
+            <div class="att-savebar">
+                <button type="button" class="att-modal-save-btn att-savebar__btn" tabindex="-1" disabled>
+                    ${icon('save')}<span>Save manual totals</span>
+                </button>
+            </div>
+        </div>`;
+    }
+
     function buildContextHeader(term, pupilCount) {
         const classes   = getClasses();
         const cls       = getClass();
@@ -346,7 +470,7 @@
                 ${title}
                 <div class="att-context-header__badges">
                     <span class="att-badge">${icon('calendar-days')}<span>${esc(term)}</span></span>
-                    ${session ? `<span class="att-badge">${icon('graduation-cap')}<span>${esc(session)}</span></span>` : ''}
+                    ${session ? `<span class="att-badge">${icon('graduation-cap')}<span>${esc(session)}</span></span>` : (!S.settings ? `<span class="att-badge">${icon('graduation-cap')}<span>${window.TeacherKit.sk(5.5)}</span></span>` : '')}
                     <span class="att-badge">${icon('users')}<span>${pupilCount} pupil${pupilCount === 1 ? '' : 's'}</span></span>
                 </div>
             </div>
@@ -401,7 +525,7 @@
         </div>
 
         <div class="att-register-scroll">
-            <div id="daily-register-grid">${skeleton(6)}</div>
+            <div id="daily-register-grid"></div>
         </div>
         <p class="att-scroll-hint" id="att-scroll-hint" hidden>Swipe sideways to see all columns</p>
 
@@ -447,16 +571,10 @@
        § 6  DAILY REGISTER: LOAD + RENDER WEEK
     ══════════════════════════════════════════════════════════════ */
 
-    async function renderWeek() {
-        const grid = document.getElementById('daily-register-grid');
-        if (!grid || !S.weekMonday) return;
-
-        const seq       = ++S.renderSeq;
-        const term      = currentTerm();
-        const weekDates = window.dailyAttendance.getWeekDates(S.weekMonday);
-        const label     = document.getElementById('week-label');
-        const sub       = document.getElementById('week-sub');
-
+    /** Writes the week range ("12 Dec to 16 Dec") and its sub-label into the week bar. */
+    function fillWeekHeading(weekDates) {
+        const label = document.getElementById('week-label');
+        const sub   = document.getElementById('week-sub');
         if (label) label.textContent = `${fmtShort(weekDates[0])} to ${fmtShort(weekDates[4])}`;
         if (sub) {
             sub.textContent = mondayISO(S.weekMonday) === mondayISO(new Date())
@@ -464,15 +582,32 @@
                 : new Date(weekDates[0] + 'T12:00:00').getFullYear();
         }
         updateNavState();
+    }
+
+    async function renderWeek() {
+        const grid = document.getElementById('daily-register-grid');
+        if (!grid || !S.weekMonday) return;
+
+        const seq       = ++S.renderSeq;
+        const term      = currentTerm();
+        const weekDates = window.dailyAttendance.getWeekDates(S.weekMonday);
+        fillWeekHeading(weekDates);
 
         const pupils = classPupils();
-        grid.innerHTML = skeleton(Math.min(pupils.length || 6, 8));
+        if (pupils.length) {
+            grid.innerHTML = registerSkeleton(pupils, weekDates);
+            window.TeacherKit.paginate([...grid.querySelectorAll('tbody tr.att-row')],
+                { key: 'register', pageSize: 20, after: grid, label: 'pupils', keepPage: grid.dataset.cls === S.classId });
+            updateScrollHint();
+        } else {
+            grid.innerHTML = '';
+        }
         hideSummary();
-        document.getElementById('tpg-register')?.setAttribute('hidden', '');
 
         try {
             const classId = S.classId;
             if (!classId) {
+                document.getElementById('tpg-register')?.setAttribute('hidden', '');
                 grid.innerHTML = emptyState('clipboard-list', 'No class assigned', 'Contact the admin.');
                 refreshIcons(grid);
                 return;
@@ -494,6 +629,7 @@
         } catch (err) {
             if (seq !== S.renderSeq) return;
             console.error('renderWeek error:', err);
+            document.getElementById('tpg-register')?.setAttribute('hidden', '');
             grid.innerHTML = emptyState(
                 'triangle-alert',
                 'Could not load the register',

@@ -36,12 +36,12 @@ if (typeof window.showToast !== 'function') {
       container.style.cssText = 'position:fixed;top:16px;right:16px;z-index:99999;display:flex;flex-direction:column;gap:10px;max-width:min(420px,calc(100vw - 32px));pointer-events:none;';
 
       const colors = {
-        success: ['#f1f8f4', '#4caf50', '#2e7d32', '✓'],
-        danger:  ['#fef2f2', '#f44336', '#c62828', '✕'],
-        warning: ['#fff9f0', '#ff9800', '#e65100', '⚠'],
-        info:    ['#f0f8ff', '#2196F3', '#1565c0', 'ℹ']
+        success: ['#f1f8f4', '#4caf50', '#2e7d32', 'circle-check'],
+        danger:  ['#fef2f2', '#f44336', '#c62828', 'circle-x'],
+        warning: ['#fff9f0', '#ff9800', '#e65100', 'triangle-alert'],
+        info:    ['#f0f8ff', '#2196F3', '#1565c0', 'info']
       };
-      const [bg, border, fg, icon] = colors[type] || colors.info;
+      const [bg, border, fg, iconName] = colors[type] || colors.info;
 
       const toast = document.createElement('div');
       toast.className = `toast toast-${type} show`;
@@ -51,14 +51,15 @@ if (typeof window.showToast !== 'function') {
         'box-shadow:0 6px 20px rgba(0,0,0,.15);pointer-events:auto;white-space:pre-line;opacity:1;transform:none;';
 
       const ic = document.createElement('span');
-      ic.textContent = icon;
-      ic.style.cssText = 'font-weight:700;flex-shrink:0;';
+      ic.style.cssText = 'flex-shrink:0;display:inline-flex;align-items:center;height:1.4em;';
+      ic.innerHTML = `<i data-lucide="${iconName}" style="width:18px;height:18px;" aria-hidden="true"></i>`;
       const msg = document.createElement('span');
       msg.textContent = message;
       toast.appendChild(ic);
       toast.appendChild(msg);
       toast.addEventListener('click', () => toast.remove());
       container.appendChild(toast);
+      try { if (window.lucide) window.lucide.createIcons({ nodes: Array.from(ic.querySelectorAll('[data-lucide]')) }); } catch (_) { /* icon is decoration only */ }
 
       setTimeout(() => { toast.style.opacity = '0'; toast.style.transition = 'opacity .3s'; }, Math.max(500, duration - 300));
       setTimeout(() => toast.remove(), duration);
@@ -1010,36 +1011,6 @@ async function loadResultsTable() {
   const loadSeq = ++resultsLoadSeq;
   resultsInputsLocked = false;
 
-  // ── SKELETON LOADER ──────────────────────────────────────────────────────
-  const skeletonRows = Array.from({ length: 5 }, () => `
-    <div class="tp-result-skeleton-card">
-      <div class="tp-skeleton-name tp-skeleton"></div>
-      <div class="tp-skeleton-fields">
-        <div class="tp-skeleton-field">
-          <div class="tp-skeleton tp-skeleton--label"></div>
-          <div class="tp-skeleton tp-skeleton--input"></div>
-        </div>
-        <div class="tp-skeleton-field">
-          <div class="tp-skeleton tp-skeleton--label"></div>
-          <div class="tp-skeleton tp-skeleton--input"></div>
-        </div>
-        <div class="tp-skeleton-field">
-          <div class="tp-skeleton tp-skeleton--label"></div>
-          <div class="tp-skeleton tp-skeleton--input"></div>
-        </div>
-      </div>
-      <div class="tp-skeleton tp-skeleton--total"></div>
-    </div>
-  `).join('');
-
-  container.innerHTML = `
-    <div class="tp-results-skeleton" aria-label="Loading results…">
-      ${skeletonRows}
-    </div>
-  `;
-  if (saveBtn) saveBtn.hidden = true;
-  // ────────────────────────────────────────────────────────────────────────
-
   const classFilteredPupils = allPupils.filter(p => {
     if (p.class?.id !== selectedClassId) return false;
     return window.isSubjectApplicableToPupil
@@ -1053,6 +1024,48 @@ async function loadResultsTable() {
     return;
   }
   
+  // ── SKELETON LOADER ──────────────────────────────────────────────────────
+  // Same cards, same info bar: only the scores shimmer until they arrive.
+  const skField = (label, max, extra) => `
+    <div class="tp-result-card__field">
+      <label class="tp-result-card__label">${label} <span class="tp-result-card__max">(max ${max})</span></label>
+      <input type="number" class="tp-result-card__input${extra || ''}" disabled tabindex="-1">
+    </div>`;
+  container.innerHTML = `
+    <div class="tp-ca-info-bar">
+      <strong>CA Breakdown:</strong> Assignment (max 10) + Mid-term (max 20) + Project (max 10) = CA Total (40).
+      The system auto-calculates the CA Total as you type. Exam is entered separately (max 60).
+    </div>
+    <div id="results-cards-container" class="tp-result-cards tp-loading" aria-busy="true" aria-label="Loading results">
+      ${classFilteredPupils.map(pupil => `
+        <div class="tp-result-card">
+          <div class="tp-result-card__name">${_escResultsHtml(pupil.name)}</div>
+          <div class="tp-result-card__ca-grid">
+            ${skField('ASSIGNMENT', 10)}${skField('MID-TERM', 20)}${skField('PROJECT', 10)}
+          </div>
+          <div class="tp-result-card__totals">
+            <div class="tp-result-card__ca-total">
+              <span class="tp-result-card__total-label">CA TOTAL (AUTO)</span>
+              <span class="tp-result-card__total-value tp-result-card__total-value--ca">${TeacherKit.sk(1.5)}</span>
+            </div>
+            <div class="tp-result-card__exam-field">
+              <label class="tp-result-card__label">EXAM SCORE <span class="tp-result-card__max">(max 60)</span></label>
+              <input type="number" class="tp-result-card__input tp-result-card__input--exam" disabled tabindex="-1">
+            </div>
+            <div class="tp-result-card__grand-total">
+              <span class="tp-result-card__total-label">TOTAL SCORE</span>
+              <span class="tp-result-card__total-value tp-result-card__total-value--grand">${TeacherKit.sk(1.5)}</span>
+            </div>
+          </div>
+        </div>`).join('')}
+    </div>`;
+  {
+    const skCards = document.getElementById('results-cards-container');
+    TeacherKit.paginate([...skCards.children], { key: 'results', pageSize: 12, after: skCards, label: 'pupils' });
+  }
+  if (saveBtn) saveBtn.hidden = true;
+  // ────────────────────────────────────────────────────────────────────────
+
   try {
     const settings = await window.getCurrentSettings();
     const currentSession = settings.session;
@@ -1118,7 +1131,7 @@ async function loadResultsTable() {
           rejectionBanner = `
             <div class="tp-rejection-banner" style="margin-bottom: var(--tp-space-5);">
               <div style="display:flex;gap:var(--tp-space-3);align-items:flex-start;">
-                <div style="font-size:1.25rem;">⚠️</div>
+                <div style="color:#991b1b;display:flex;"><i data-lucide="triangle-alert" style="width:22px;height:22px;" aria-hidden="true"></i></div>
                 <div>
                   <strong style="color:#991b1b;">Results Rejected by Admin</strong>
                   <p style="margin:6px 0 0;font-size:.875rem;color:#7f1d1d;">${_escResultsHtml(submissionData.rejectionReason)}</p>
@@ -1144,6 +1157,7 @@ async function loadResultsTable() {
       </div>
       <div id="results-cards-container" class="tp-result-cards"></div>
     `;
+    remarkIcons(container);
 
     // ── RENDER CARDS ────────────────────────────────────────────────────────
     // Every card is rendered once; pagination only hides the other pages.
@@ -1756,7 +1770,7 @@ async function submitResultsForApproval() {
                 }, { merge: true });
 
                 window.showToast?.(
-                    `✅ Results published!\n\n${validDrafts.length} pupil result(s) are now visible to pupils.`,
+                    `Results published!\n\n${validDrafts.length} pupil result(s) are now visible to pupils.`,
                     'success', 7000
                 );
                 await checkResultLockStatus();
@@ -2023,7 +2037,7 @@ async function saveAllResults(opts) {
 
     if (!silent) {
       window.showToast?.(
-        '✓ Results saved to your workspace\n\nℹ️ Not visible to pupils yet — submit for approval when ready.',
+        'Results saved to your workspace.\n\nNot visible to pupils yet — submit for approval when ready.',
         'success', 6000
       );
     }
@@ -2210,7 +2224,7 @@ async function saveAllAttendance() {
 
   if (validationErrors.length > 0) {
     const errorMessage =
-      `⚠️ ATTENDANCE VALIDATION ERRORS (${validationErrors.length}):\n\n` +
+      `ATTENDANCE VALIDATION ERRORS (${validationErrors.length}):\n\n` +
       validationErrors.slice(0, 5).join('\n') +
       (validationErrors.length > 5 ? `\n... and ${validationErrors.length - 5} more errors` : '');
 
@@ -2254,7 +2268,7 @@ async function saveAllAttendance() {
 
   try {
     await batch.commit();
-    window.showToast?.('✓ Attendance saved successfully', 'success');
+    window.showToast?.('Attendance saved successfully', 'success');
   } catch (err) {
     console.error('Error saving attendance:', err);
     window.handleError?.(err, 'Failed to save attendance');
@@ -2286,6 +2300,7 @@ function loadTraitsSection() {
  * - All selects share the same data-pupil / data-field / data-type attributes
  *   so saveBulkTraitsAndSkills() still works unchanged.
  */
+let traitsLoadSeq = 0;
 async function loadBulkTraitsTable() {
   const container = document.getElementById('traits-form-container');
   const term = document.getElementById('traits-term')?.value;
@@ -2297,29 +2312,8 @@ async function loadBulkTraitsTable() {
     return;
   }
 
-  container.innerHTML = `
-    <div style="text-align:center; padding: var(--space-2xl);">
-      <div class="spinner" style="margin: 0 auto var(--space-md);"></div>
-      <p style="color: var(--color-gray-600);">Loading traits data...</p>
-    </div>
-  `;
-
-  try {
-    const settings = await window.getCurrentSettings();
-    const encodedSession = settings.session.replace(/\//g, '-');
-
-    const traitsData = {};
-    const skillsData = {};
-
-    for (const pupil of allPupils) {
-      const traitsDocId = `${pupil.id}_${encodedSession}_${term}`;
-      const traitsDoc = await db.collection('behavioral_traits').doc(traitsDocId).get();
-      if (traitsDoc.exists) traitsData[pupil.id] = traitsDoc.data();
-
-      const skillsDoc = await db.collection('psychomotor_skills').doc(traitsDocId).get();
-      if (skillsDoc.exists) skillsData[pupil.id] = skillsDoc.data();
-    }
-
+  /** Draws the whole form. With loading = true every rating is an empty, shimmering select. */
+  function renderForm(traitsData, skillsData, loading) {
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     const traitsFields = [
@@ -2348,7 +2342,7 @@ async function loadBulkTraitsTable() {
     function selectHTML(pupilId, field, type, existingData) {
       const value = existingData[field] || '';
       return `
-        <select data-pupil="${pupilId}" data-field="${field}" data-type="${type}">
+        <select data-pupil="${pupilId}" data-field="${field}" data-type="${type}"${loading ? ' disabled tabindex="-1"' : ''}>
           <option value="">-</option>
           ${[1,2,3,4,5].map(n => `<option value="${n}" ${value == n ? 'selected' : ''}>${n}</option>`).join('')}
         </select>`;
@@ -2408,7 +2402,7 @@ async function loadBulkTraitsTable() {
       <div style="margin-bottom: var(--tp-space-5); padding: var(--tp-space-4) var(--tp-space-5);
                   background: #e0f2fe; border: 1px solid #0284c7;
                   border-radius: var(--tp-radius-md);">
-        <strong style="color:#0c4a6e;">📊 Bulk Entry Mode</strong>
+        <strong style="color:#0c4a6e;display:inline-flex;align-items:center;gap:.4rem;"><i data-lucide="bar-chart-2" style="width:18px;height:18px;" aria-hidden="true"></i> Bulk Entry Mode</strong>
         <p style="margin:.5rem 0 0; color:#075985; font-size:var(--text-sm);">
           Rate each trait/skill from 1 (Poor) to 5 (Excellent). Leave blank if not assessed.
         </p>
@@ -2441,8 +2435,8 @@ async function loadBulkTraitsTable() {
       </div>
 
       <button class="btn btn-primary" onclick="saveBulkTraitsAndSkills()"
-              style="width:100%; margin-top: var(--tp-space-4);">
-        💾 Save All Traits &amp; Skills
+              style="width:100%; margin-top: var(--tp-space-4);"${loading ? ' disabled tabindex="-1"' : ''}>
+        <i data-lucide="save" aria-hidden="true"></i> Save All Traits &amp; Skills
       </button>
     `;
 
@@ -2461,7 +2455,12 @@ async function loadBulkTraitsTable() {
       });
     }
 
+    container.classList.toggle('tp-loading', loading);
+    container.setAttribute('aria-busy', loading ? 'true' : 'false');
+    remarkIcons(container);
     applyVisibility();
+    if (window.__tpTraitsVisibility) window.removeEventListener('resize', window.__tpTraitsVisibility);
+    window.__tpTraitsVisibility = applyVisibility;
     window.addEventListener('resize', applyVisibility);
 
     // The table and the phone cards hold the same ratings: keep them in step
@@ -2478,6 +2477,34 @@ async function loadBulkTraitsTable() {
         const cards = document.getElementById(cardsId);
         TeacherKit.paginate(rows.map((r, i) => [r, cards.children[i]]), { key, pageSize: 10, after: cards, label: 'pupils' });
       });
+
+  }
+
+  const loadSeq = ++traitsLoadSeq;
+  try {
+    // Draw the real tables straight away; the ratings shimmer until they arrive
+    renderForm({}, {}, true);
+
+    const settings = await window.getCurrentSettings();
+    const encodedSession = settings.session.replace(/\//g, '-');
+
+    const traitsData = {};
+    const skillsData = {};
+
+    await Promise.all(allPupils.map(async pupil => {
+      const traitsDocId = `${pupil.id}_${encodedSession}_${term}`;
+      const [traitsDoc, skillsDoc] = await Promise.all([
+        db.collection('behavioral_traits').doc(traitsDocId).get(),
+        db.collection('psychomotor_skills').doc(traitsDocId).get()
+      ]);
+      if (traitsDoc.exists) traitsData[pupil.id] = traitsDoc.data();
+      if (skillsDoc.exists) skillsData[pupil.id] = skillsDoc.data();
+    }));
+
+    // The teacher changed term while this was loading: drop this one
+    if (loadSeq !== traitsLoadSeq) return;
+
+    renderForm(traitsData, skillsData, false);
 
     console.log(`✓ Bulk traits table loaded for ${allPupils.length} pupils`);
 
@@ -2640,7 +2667,7 @@ async function saveBulkTraitsAndSkills() {
 
     if (failed.length === 0) {
       window.showToast?.(
-        `✓ Saved traits & skills for ${savedIds.length} pupil(s)`,
+        `Saved traits & skills for ${savedIds.length} pupil(s)`,
         'success'
       );
     } else if (savedIds.length === 0) {
@@ -3230,6 +3257,14 @@ async function loadPromotionSection() {
     
     // Display current class
     document.getElementById('promotion-current-class').textContent = currentClass.name;
+    document.getElementById('promotion-next-class').innerHTML = TeacherKit.sk(6);
+
+    // Draw the real controls and table straight away; the figures shimmer until they arrive
+    if (allPupils.length) {
+      if (controls) controls.style.display = 'flex';
+      if (tableContainer) tableContainer.style.display = 'block';
+      paintPromotionSkeleton();
+    }
     
     // Get next class in hierarchy
     const nextClass = await window.classHierarchy.getNextClass(currentClass.name);
@@ -3249,6 +3284,7 @@ async function loadPromotionSection() {
       window.showToast?.('Next class not found in hierarchy. Contact admin.', 'warning', 6000);
       if (controls) controls.style.display = 'none';
       if (tableContainer) tableContainer.style.display = 'none';
+      setPromotionLoading(false);
       return;
     }
     
@@ -3274,9 +3310,7 @@ async function loadPromotionSection() {
 async function loadPromotionPupils() {
   const tbody = document.getElementById('promotion-pupils-table');
   if (!tbody) return;
-  TeacherKit.paginate([], { key: 'promotion' });
-
-  tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading pupils and calculating averages...</td></tr>';
+  paintPromotionSkeleton();
 
   try {
     const settings = await window.getCurrentSettings();
@@ -3325,13 +3359,43 @@ async function loadPromotionPupils() {
       tbody.appendChild(tr);
     });
 
+    setPromotionLoading(false);
     updateSelectAllCheckbox();
     TeacherKit.paginate([...tbody.rows], { key: 'promotion', pageSize: 20, into: tbody.closest('.table-container'), label: 'pupils' });
 
   } catch (error) {
     console.error('Error loading promotion pupils:', error);
+    setPromotionLoading(false);
+    TeacherKit.paginate([], { key: 'promotion' });
     AdminUI.showError(tbody, { title: 'Could not load pupils' });
   }
+}
+
+/** Marks the promotion controls and table as loading (or not). */
+function setPromotionLoading(on) {
+  ['promotion-controls', 'promotion-table-container'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('tp-loading', on);
+    el.setAttribute('aria-busy', on ? 'true' : 'false');
+  });
+}
+
+/** Same rows as the real table (one per pupil, paged the same way); every figure shimmers. */
+function paintPromotionSkeleton() {
+  const tbody = document.getElementById('promotion-pupils-table');
+  if (!tbody) return;
+  const widths = [10, 8.5, 11.5, 9, 10.5, 8];
+  tbody.innerHTML = allPupils.map((_, i) => `
+    <tr>
+      <td style="text-align:center;"><input type="checkbox" class="pupil-promote-checkbox" disabled tabindex="-1"></td>
+      <td data-label="Name"><strong>${TeacherKit.sk(widths[i % widths.length])}</strong></td>
+      <td data-label="Average" style="text-align:center;">${TeacherKit.sk(3.5)}</td>
+      <td data-label="Grade" style="text-align:center;">${TeacherKit.sk(1.2)}</td>
+      <td data-label="Status" style="text-align:center;"><span class="status-badge">${TeacherKit.sk(4.5)}</span></td>
+    </tr>`).join('');
+  setPromotionLoading(true);
+  TeacherKit.paginate([...tbody.rows], { key: 'promotion', pageSize: 20, into: tbody.closest('.table-container'), label: 'pupils' });
 }
 
 // BUG 4 FIX: Added `session` parameter — only returns results from the current school year
@@ -3470,8 +3534,8 @@ async function submitPromotionRequest() {
 
   const confirmation = confirm(
     `Submit Promotion Request?\n\n` +
-    `✓ Promote: ${promotedPupils.length} pupil(s) to ${destinationText}\n` +
-    `✗ Hold back: ${heldBackPupils.length} pupil(s) in ${promotionData.currentClassName}\n\n` +
+    `Promote: ${promotedPupils.length} pupil(s) to ${destinationText}\n` +
+    `Hold back: ${heldBackPupils.length} pupil(s) in ${promotionData.currentClassName}\n\n` +
     `This request will be sent to the admin for approval.`
   );
 
@@ -3500,7 +3564,7 @@ async function submitPromotionRequest() {
         window.showToast?.('Next class not found in database. Contact admin.', 'danger');
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '📋 Submit Promotion List';
+          submitBtn.innerHTML = '<i data-lucide="send" aria-hidden="true"></i> Submit Promotion List'; remarkIcons(submitBtn);
         }
         return;
       }
@@ -3554,7 +3618,7 @@ async function submitPromotionRequest() {
     });
 
     window.showToast?.(
-      '✓ Promotion request submitted successfully!\nAdmin will review and approve your recommendations.',
+      'Promotion request submitted successfully!\nAdmin will review and approve your recommendations.',
       'success',
       8000
     );
@@ -3567,7 +3631,7 @@ async function submitPromotionRequest() {
   } finally {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.innerHTML = '📋 Submit Promotion List';
+      submitBtn.innerHTML = '<i data-lucide="send" aria-hidden="true"></i> Submit Promotion List'; remarkIcons(submitBtn);
     }
   }
 }
@@ -3638,7 +3702,7 @@ window._saveAttendanceFromInputs = async function(inputs, term) {
 
   try {
     await batch.commit();
-    window.showToast?.('✓ Manual attendance totals saved', 'success');
+    window.showToast?.('Manual attendance totals saved', 'success');
   } catch (err) {
     window.handleError?.(err, 'Failed to save attendance');
   }

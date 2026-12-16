@@ -17,11 +17,11 @@
 
   var handles = {};   // one live grid per mount point
 
-  function swap(id, mountId, classId, title) {
+  function swap(id, mountId, classId, title, skeleton) {
     var el = document.getElementById(mountId);
     if (!el) return;
     if (handles[id]) { handles[id].stop(); handles[id] = null; }
-    handles[id] = TT.mount(el, function (force) { return TT.loadForClass(window.db, classId, force); }, { title: title });
+    handles[id] = TT.mount(el, function (force) { return TT.loadForClass(window.db, classId, force); }, { title: title, skeleton: !!skeleton, classId: classId });
   }
 
   /* ───────────── pupil ───────────── */
@@ -65,7 +65,7 @@
 
     function show() {
       var c = classes.find(function (x) { return x.id === teacherClassId; }) || classes[0];
-      swap('teacher', 'teacher-timetable-grid', c.id, c.name + ' timetable');
+      swap('teacher', 'teacher-timetable-grid', c.id, c.name + ' timetable', true);
       root.querySelectorAll('.ftt-tab').forEach(function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-class') === teacherClassId)); });
     }
     root.querySelectorAll('.ftt-tab').forEach(function (b) {

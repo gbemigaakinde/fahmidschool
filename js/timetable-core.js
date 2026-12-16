@@ -369,6 +369,33 @@
     '</div>';
   }
 
+  /* The real grid with every lesson shimmering. Uses the last timetable this device saved for the
+     class (so the rows match) or a typical school day. Used only while loading. */
+  function renderGridSkeleton(opts) {
+    opts = opts || {};
+    var saved = null, periods = null;
+    try { saved = JSON.parse(localStorage.getItem('fahmid_tt_' + opts.classId) || 'null'); } catch (e) {}
+    var cached = saved && saved.value && saved.value.tt;
+    if (cached && Array.isArray(cached.periods) && cached.periods.length) periods = cached.periods;
+    if (!periods) periods = defaultPeriods();
+
+    var fake = periods.map(function (p) {
+      var special = isSpecialRow(p);
+      var row = { time: 'SKTIME' };
+      DAY_KEYS.forEach(function (k, i) {
+        row[k] = special ? special : (i < 5 || (cellHasEvent(p[k]) && !/^(break|lunch)$/i.test(p[k] || '')) ? 'SKCELL' : '');
+      });
+      return row;
+    });
+    var html = renderGrid({
+      periods: fake, note: '',
+      isUsingPermanent: !!(cached && cached.isUsingPermanent),
+      source: cached && cached.source, label: cached && cached.label
+    }, opts);
+    var bar = function (w) { return '<span class="tp-sk" style="width:' + w + 'em" aria-hidden="true">&nbsp;</span>'; };
+    return html.replace(/SKTIME/g, bar(6.5)).replace(/SKCELL/g, bar(5));
+  }
+
   /* Draws into `el`, keeps Now / Next fresh every 30 s, and handles the 12/24 button. */
   function mount(el, getTimetable, opts) {
     if (!el) return { stop: function () {} };
@@ -378,6 +405,7 @@
       if (dead) return;
       last = res || last;
       if (!last) return;
+      el.setAttribute('aria-busy', 'false');
       if (!last.tt) {
         el.innerHTML = '<div class="ftt-empty"><strong>' + (last.error === 'denied' ? 'Timetable is not available yet' : last.error === 'failed' ? 'Could not load the timetable' : 'No timetable yet') + '</strong>' +
           '<p>' + (last.error === 'denied' ? 'The school has not finished turning this feature on. Please check again later.'
@@ -391,7 +419,10 @@
     }
 
     function load(force) {
-      el.innerHTML = '<div class="ftt-loading"><span class="ftt-spin"></span>Loading timetable…</div>';
+      el.innerHTML = opts && opts.skeleton
+        ? renderGridSkeleton(opts)
+        : '<div class="ftt-loading"><span class="ftt-spin"></span>Loading timetable…</div>';
+      el.setAttribute('aria-busy', 'true');
       return Promise.resolve(getTimetable(force)).then(draw).catch(function () { draw({ tt: null, error: 'failed' }); });
     }
 
