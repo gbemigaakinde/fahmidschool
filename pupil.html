@@ -12,7 +12,7 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
-<link rel="stylesheet" href="css/pupil-portal.css?v=20261216">
+<link rel="stylesheet" href="css/pupil-portal.css?v=20261225">
 <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
 <link rel="stylesheet" href="css/cbt-portal.css?v=20261213">
 <link rel="stylesheet" href="css/timetable.css?v=20261216">
@@ -1232,15 +1232,15 @@ button.btn-small.btn-secondary:disabled {
         <i data-lucide="user" class="pp-avatar__fallback" aria-hidden="true"></i>
       </div>
       <div class="pp-hero__meta">
-        <h1 class="pp-hero__greeting" id="pupil-welcome">Welcome back</h1>
+        <h1 class="pp-hero__greeting" id="pupil-welcome"><span class="tp-sk" style="width:12em" aria-hidden="true">&nbsp;</span></h1>
         <div class="pp-hero__tags" aria-label="Current class and session">
           <span class="pp-tag pp-tag--class">
             <i data-lucide="book-open" aria-hidden="true"></i>
-            <span id="student-class">Loading…</span>
+            <span id="student-class"><span class="tp-sk" style="width:5em" aria-hidden="true">&nbsp;</span></span>
           </span>
           <span class="pp-tag pp-tag--session">
             <i data-lucide="calendar" aria-hidden="true"></i>
-            <span id="student-session">Loading…</span>
+            <span id="student-session"><span class="tp-sk" style="width:5.5em" aria-hidden="true">&nbsp;</span></span>
           </span>
         </div>
       </div>
@@ -1292,7 +1292,7 @@ button.btn-small.btn-secondary:disabled {
           <span class="pp-field__label" id="label-name">
             <i data-lucide="user" aria-hidden="true"></i> Full Name
           </span>
-          <span class="pp-field__value pp-field__value--name" id="pupil-name-display" aria-labelledby="label-name">Loading…</span>
+          <span class="pp-field__value pp-field__value--name" id="pupil-name-display" aria-labelledby="label-name"><span class="tp-sk" style="width:13em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
         <div class="pp-field-row">
@@ -1300,13 +1300,13 @@ button.btn-small.btn-secondary:disabled {
             <span class="pp-field__label" id="label-admission">
               <i data-lucide="hash" aria-hidden="true"></i> Admission No.
             </span>
-            <span class="pp-field__value" id="pupil-admission-display" aria-labelledby="label-admission">Loading…</span>
+            <span class="pp-field__value" id="pupil-admission-display" aria-labelledby="label-admission"><span class="tp-sk" style="width:6.5em" aria-hidden="true">&nbsp;</span></span>
           </div>
           <div class="pp-field">
             <span class="pp-field__label" id="label-gender">
               <i data-lucide="users" aria-hidden="true"></i> Gender
             </span>
-            <span class="pp-field__value" id="pupil-gender-display" aria-labelledby="label-gender">Loading…</span>
+            <span class="pp-field__value" id="pupil-gender-display" aria-labelledby="label-gender"><span class="tp-sk" style="width:4.5em" aria-hidden="true">&nbsp;</span></span>
           </div>
         </div>
 
@@ -1314,21 +1314,21 @@ button.btn-small.btn-secondary:disabled {
           <span class="pp-field__label" id="label-dob">
             <i data-lucide="calendar" aria-hidden="true"></i> Date of Birth
           </span>
-          <span class="pp-field__value" id="pupil-dob-display" aria-labelledby="label-dob">Loading…</span>
+          <span class="pp-field__value" id="pupil-dob-display" aria-labelledby="label-dob"><span class="tp-sk" style="width:7em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
         <div class="pp-field">
           <span class="pp-field__label" id="label-contact">
             <i data-lucide="phone" aria-hidden="true"></i> Contact Number
           </span>
-          <span class="pp-field__value" id="pupil-contact-display" aria-labelledby="label-contact">Loading…</span>
+          <span class="pp-field__value" id="pupil-contact-display" aria-labelledby="label-contact"><span class="tp-sk" style="width:8em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
         <div class="pp-field">
           <span class="pp-field__label" id="label-address">
             <i data-lucide="map-pin" aria-hidden="true"></i> Address
           </span>
-          <span class="pp-field__value" id="pupil-address-display" aria-labelledby="label-address">Loading…</span>
+          <span class="pp-field__value" id="pupil-address-display" aria-labelledby="label-address"><span class="tp-sk" style="width:13em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
       </div>
@@ -1344,21 +1344,21 @@ button.btn-small.btn-secondary:disabled {
           <span class="pp-field__label" id="label-class">
             <i data-lucide="book-open" aria-hidden="true"></i> Class
           </span>
-          <span class="pp-field__value pp-field__value--highlight" id="pupil-class-display" aria-labelledby="label-class">Loading…</span>
+          <span class="pp-field__value pp-field__value--highlight" id="pupil-class-display" aria-labelledby="label-class"><span class="tp-sk" style="width:6em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
         <div class="pp-field">
           <span class="pp-field__label" id="label-teacher">
             <i data-lucide="user-check" aria-hidden="true"></i> Assigned Teacher
           </span>
-          <span class="pp-field__value" id="pupil-teacher-display" aria-labelledby="label-teacher">Loading…</span>
+          <span class="pp-field__value" id="pupil-teacher-display" aria-labelledby="label-teacher"><span class="tp-sk" style="width:10em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
         <div class="pp-field">
           <span class="pp-field__label" id="label-subjects">
             <i data-lucide="library" aria-hidden="true"></i> Subjects
           </span>
-          <span class="pp-field__value pp-field__value--subjects" id="pupil-subjects-display" aria-labelledby="label-subjects">Loading…</span>
+          <span class="pp-field__value pp-field__value--subjects" id="pupil-subjects-display" aria-labelledby="label-subjects"><span class="tp-sk" style="width:16em" aria-hidden="true">&nbsp;</span></span>
         </div>
 
       </div>
@@ -1379,10 +1379,6 @@ button.btn-small.btn-secondary:disabled {
       </div>
     </div>
     <div style="padding:0 32px 24px;" id="pp-timetable-content">
-      <div style="text-align:center;padding:32px;color:#94a3b8;">
-        <div class="spinner" style="margin:0 auto 12px;"></div>
-        <p style="font-size:13px;">Loading timetable…</p>
-      </div>
     </div>
   </section>
 
@@ -1400,10 +1396,6 @@ button.btn-small.btn-secondary:disabled {
     </div>
 
     <div style="padding:0 32px 24px;" id="pp-tests-content">
-      <div style="text-align:center;padding:32px;color:#94a3b8;">
-        <div class="spinner" style="margin:0 auto 12px;"></div>
-        <p style="font-size:13px;">Loading tests…</p>
-      </div>
     </div>
 
   </section>
@@ -1430,7 +1422,7 @@ button.btn-small.btn-secondary:disabled {
         <p class="pp-session-bar__hint" id="session-hint">
           Results update automatically when you select a session
         </p>
-        <div class="pp-select-wrap">
+        <div class="pp-select-wrap tp-loading">
           <select id="pupil-session-select" class="pp-select" aria-describedby="session-hint">
             <option value="current">Current Session (Loading…)</option>
           </select>
@@ -1501,9 +1493,9 @@ button.btn-small.btn-secondary:disabled {
 <script src="js/finance.js?v=20261208"></script>
 <script src="js/subject-names.js?v=20261215"></script>
 <script src="js/archive-client.js?v=20261221"></script>
-<script src="js/timetable-core.js?v=20261215"></script>
-<script src="js/timetable-portal.js?v=20261215"></script>
-<script src="js/pupil.js?v=20261221"></script>
+<script src="js/timetable-core.js?v=20261225"></script>
+<script src="js/timetable-portal.js?v=20261225"></script>
+<script src="js/pupil.js?v=20261225"></script>
 <script src="js/announcements.js?v=20261213"></script>
 
 <script>
@@ -1647,6 +1639,43 @@ let cbtAllTests = [];
 let cbtCompletedTestIds = new Set();
 let cbtResitTestIds = new Set();   // tests the teacher has allowed this pupil to retake
 let cbtVisibleCount = CBT_TESTS_PAGE_SIZE;
+
+/* Test cards, drawn like the real ones, with every detail shimmering until the tests arrive */
+function pupilTestsSkeleton() {
+  const sk = window.ppSk;
+  const n = Math.min(Math.max((window.ppSkMemory().tests || 2), 1), CBT_TESTS_PAGE_SIZE);
+  // Placeholders shaped like typical text, so they wrap the way real titles and details do
+  const txt = t => `<span class="tp-sk" aria-hidden="true">${t}</span>`;
+  const meta = (icon, t) => `<span><i data-lucide="${icon}"></i>${txt(t)}</span>`;
+  const card = () => `
+    <div class="cbt-test-card cbt-test-card--open">
+      <div class="cbt-test-card__body">
+        <div class="cbt-test-card__title-row">
+          <div class="cbt-test-card__title">${txt('Mathematics CA Test 1')}</div>
+          <span class="cbt-status-pill cbt-status-pill--open tp-sk tp-sk--pill" style="display:inline-flex;"><span class="cbt-status-dot" aria-hidden="true"></span> Open</span>
+        </div>
+        <div class="cbt-test-card__meta">
+          ${meta('book-open', 'Mathematics')}${meta('tag', 'Test')}${meta('clock', '30 min')}${meta('calendar', 'Second Term')}
+        </div>
+      </div>
+      <div class="cbt-test-card__action">
+        <span class="pp-action-btn pp-action-btn--solid" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:10px 20px;">
+          <i data-lucide="play" style="width:14px;height:14px;"></i> Start Test
+        </span>
+      </div>
+    </div>`;
+  const more = window.ppSkMemory().testsMore
+    ? `<button type="button" class="cbt-load-more-btn" tabindex="-1" disabled><i data-lucide="chevron-down"></i> Load 3 more tests (3 remaining)</button>`
+    : '';
+  return `<div class="tp-loading" aria-busy="true" aria-label="Loading tests"><div style="display:flex;flex-direction:column;gap:12px;">${Array.from({ length: n }, card).join('')}</div>${more}</div>`;
+}
+
+(function paintTestsSkeletonNow() {
+  const c = document.getElementById('pp-tests-content');
+  if (!c) return;
+  c.innerHTML = pupilTestsSkeleton();
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+})();
 
 async function loadPupilTests() {
   const container = document.getElementById('pp-tests-content');
@@ -1923,6 +1952,7 @@ async function renderPupilTestsPage() {
   }
 
   container.innerHTML = cardsHTML;
+  window.ppSkRemember({ tests: Math.min(cbtAllTests.length, CBT_TESTS_PAGE_SIZE), testsMore: cbtAllTests.length > CBT_TESTS_PAGE_SIZE });
   if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 window.renderPupilTestsPage = renderPupilTestsPage;
