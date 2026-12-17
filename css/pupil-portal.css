@@ -1448,3 +1448,34 @@
 .term-panel .results-table { margin: 0; border: 0 !important; border-top: 1px solid #eceef3 !important; border-radius: 0 !important; box-shadow: none !important; }
 @media (min-width: 641px) and (max-width: 768px) { .term-panel .results-table { display: table; } }
 @media (prefers-reduced-motion: reduce) { .term-panel__body, .pp-body .term-panel__chevron { transition: none; } }
+
+/* ==========================================================================
+   Skeleton loading states
+   The real layout is drawn first; only the values still loading shimmer,
+   so nothing moves when the data arrives.
+   ========================================================================== */
+@keyframes tp-skeleton-pulse { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+.tp-sk { display: inline-block; position: relative; min-width: 1em; max-width: 100%; color: transparent !important; -webkit-user-select: none; user-select: none; pointer-events: none; vertical-align: baseline; }
+.tp-sk::before { content: ""; position: absolute; inset: .12em 0; border-radius: 6px; background: linear-gradient(90deg, var(--pp-gray-1) 25%, var(--pp-gray-2) 50%, var(--pp-gray-1) 75%); background-size: 200% 100%; animation: tp-skeleton-pulse 1.5s ease-in-out infinite; }
+.tp-sk--pill::before { inset: 0; border-radius: 9999px; }
+/* on the dark blue hero and on coloured cards the shimmer is white-ish */
+.pp-hero .tp-sk::before, .tp-on-dark .tp-sk::before { background: linear-gradient(90deg, rgba(255,255,255,.14) 25%, rgba(255,255,255,.32) 50%, rgba(255,255,255,.14) 75%); background-size: 200% 100%; }
+
+.tp-loading { pointer-events: none; }
+.tp-loading select, .tp-loading .pp-action-btn, .tp-loading .btn-small, .tp-loading .cbt-load-more-btn, .tp-loading .term-panel__toggle {
+  color: transparent !important; -webkit-text-fill-color: transparent; border-color: var(--pp-gray-2) !important; box-shadow: none !important;
+  background: linear-gradient(90deg, var(--pp-gray-1) 25%, var(--pp-gray-2) 50%, var(--pp-gray-1) 75%) 0 0 / 200% 100% !important;
+  animation: tp-skeleton-pulse 1.5s ease-in-out infinite;
+}
+.tp-loading .pp-action-btn svg, .tp-loading .btn-small svg, .tp-loading .cbt-load-more-btn svg { visibility: hidden; }
+.tp-loading .term-panel__title, .tp-loading .term-panel__score { visibility: hidden; }
+.tp-loading .pp-select-chevron { opacity: .35; }
+.tp-loading .cbt-status-pill { background: transparent !important; border-color: transparent !important; }
+@media (prefers-reduced-motion: reduce) { .tp-sk::before, .tp-loading select, .tp-loading .pp-action-btn, .tp-loading .btn-small, .tp-loading .cbt-load-more-btn, .tp-loading .term-panel__toggle { animation: none; } }
+
+/* Fee skeleton: plain grey cards instead of the coloured ones, text kept legible */
+#pp-fees .tp-fee-sk { background: var(--pp-gray-1) !important; border-color: var(--pp-gray-2) !important; color: var(--pp-gray-5) !important; box-shadow: none !important; }
+#pp-fees .tp-fee-sk h3, #pp-fees .tp-fee-sk p, #pp-fees .tp-fee-sk h4 { color: var(--pp-gray-5) !important; }
+.tp-loading .tp-sk-older { background: transparent; color: transparent; border-color: var(--pp-gray-2) !important; }
+.tp-loading .tp-sk-older svg { visibility: hidden; }
