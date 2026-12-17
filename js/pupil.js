@@ -14,6 +14,184 @@ let currentClassInfo = null;
 let pupilListener = null;
 let classListener = null;
 
+// ── Skeleton loading states ──────────────────────────────────────────────
+// Each one is drawn with the same markup as the real content, so nothing moves
+// when the data arrives. Sizes come from what this device saw last time.
+const PP_SK_KEY = 'fahmid_pp_sk';
+
+function ppSkMemory() {
+    try { return JSON.parse(localStorage.getItem(PP_SK_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function ppSkRemember(patch) {
+    try { localStorage.setItem(PP_SK_KEY, JSON.stringify(Object.assign(ppSkMemory(), patch))); } catch (e) { /* optional */ }
+}
+function ppSk(w) {
+    return `<span class="tp-sk" style="width:${w}em" aria-hidden="true">&nbsp;</span>`;
+}
+window.ppSkMemory = ppSkMemory;
+window.ppSkRemember = ppSkRemember;
+window.ppSk = ppSk;
+
+/** The results card: the open term panel with its table, plus any collapsed terms. */
+function ppResultsSkeleton() {
+    const mem = ppSkMemory();
+    const rows = Math.min(Math.max(mem.subjects || 8, 1), 20);
+    const terms = Math.min(Math.max(mem.terms || 1, 1), 3);
+    const widths = [6.5, 5, 7.5, 4.5, 6, 5.5, 7, 4];
+    const bodyRows = Array.from({ length: rows }, (_, i) => `
+        <tr>
+            <td><strong>${ppSk(widths[i % widths.length])}</strong></td>
+            <td style="text-align:center;">${ppSk(1.6)}</td>
+            <td style="text-align:center;">${ppSk(1.6)}</td>
+            <td style="text-align:center;font-weight:bold;">${ppSk(2)}</td>
+            <td style="text-align:center;">${ppSk(1.8)}</td>
+        </tr>`).join('');
+    const panel = (i, open) => `
+        <section class="term-panel${open ? ' is-open' : ''}" style="pointer-events:none;">
+            <h3 class="term-panel__heading">
+                <button type="button" class="term-panel__toggle" tabindex="-1" aria-expanded="${open}">
+                    <span class="term-panel__title">
+                        <span class="term-panel__name">${ppSk(7)}</span>
+                        <span class="term-panel__meta">${ppSk(5)}</span>
+                    </span>
+                    <span class="term-panel__score">
+                        <span class="term-panel__average">${ppSk(3.5)}</span>
+                        <span class="term-panel__grade">${ppSk(4.5)}</span>
+                    </span>
+                    <i data-lucide="chevron-down" class="term-panel__chevron" aria-hidden="true"></i>
+                </button>
+            </h3>
+            <div class="term-panel__body"><div class="term-panel__inner">
+                ${open ? `
+                <table class="results-table">
+                    <thead><tr>
+                        <th scope="col">SUBJECT</th><th scope="col">CA (40)</th><th scope="col">EXAM (60)</th>
+                        <th scope="col">TOTAL (100)</th><th scope="col">GRADE</th>
+                    </tr></thead>
+                    <tbody>${bodyRows}
+                        <tr class="summary-row"><td colspan="3"><strong>TOTAL SCORE</strong></td><td colspan="2"><strong>${ppSk(6)}</strong></td></tr>
+                        <tr class="summary-row"><td colspan="3"><strong>AVERAGE</strong></td><td colspan="2"><strong>${ppSk(6.5)}</strong></td></tr>
+                    </tbody>
+                </table>` : ''}
+            </div></div>
+        </section>`;
+    return `<div aria-busy="true" aria-label="Loading results">${Array.from({ length: terms }, (_, i) => panel(i, i === terms - 1)).join('')}</div>`;
+}
+
+/** Payment history, drawn like the real one: a header and a record per session, plus "show older" bars. */
+function ppHistorySkeleton() {
+    // pattern = for each session, whether it had older payments hidden behind a "Show older" bar
+    const pattern = (ppSkMemory().histPattern || [false]).slice(0, 4);
+    const meta = icon => `<span style="display: flex; align-items: center; gap: var(--space-xs);">
+        <i data-lucide="${icon}" style="width: 14px; height: 14px;"></i>${ppSk(5.5)}</span>`;
+    const session = hasOlder => `
+            <div style="font-weight: 700; font-size: var(--text-lg); color: #0f172a; margin-top: var(--space-lg); margin-bottom: var(--space-md);
+                        padding-bottom: var(--space-sm); border-bottom: 2px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between;">
+                <span><i data-lucide="calendar" class="pp-inline-icon" aria-hidden="true"></i> ${ppSk(11)}</span>
+            </div>
+            <div style="padding: var(--space-md); background: #f8fafc; border: 1px solid #e2e8f0; border-radius: var(--radius-md); display: flex; justify-content: space-between;
+                        align-items: flex-start; margin-bottom: var(--space-sm); position: relative; width: 100%; min-width: 0; box-sizing: border-box; flex-wrap: wrap; gap: 8px;">
+                <div style="flex: 1; min-width: 0; overflow-wrap: break-word; word-break: break-word;">
+                    <div class="payment-amount" style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: var(--space-xs);">${ppSk(5.5)}</div>
+                    <div style="font-size: var(--text-sm); color: #64748b; display: flex; flex-direction: column; gap: var(--space-xs);">
+                        <div style="display: flex; flex-wrap: wrap; gap: var(--space-md);">
+                            ${meta('calendar')}${meta('bookmark')}${meta('banknote')}${meta('hash')}
+                        </div>
+                        <div style="display: inline-flex; align-items: center; gap: 3px; margin-top: 4px; padding: 2px 6px; border-radius: 16px; font-size: 11px; font-weight: 600; line-height: 1.4; white-space: nowrap; width: fit-content; flex-wrap: nowrap;">
+                            ${ppSk(16)}
+                        </div>
+                    </div>
+                </div>
+                <button class="btn-small btn-secondary" tabindex="-1" disabled style="flex-shrink: 0; align-self: flex-start; margin-top: 4px;">
+                <i data-lucide="eye" style="width: 16px; height: 16px;"></i>
+                        View Receipt
+                </button>
+            </div>
+            ${hasOlder ? `
+            <button class="tp-sk-older" tabindex="-1" disabled style="display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 8px 14px; margin-bottom: var(--space-sm);
+                    border: 1px dashed #cbd5e1; border-radius: var(--radius-md); font-size: 12.5px; font-weight: 600;">
+                <i data-lucide="chevron-down" style="width:14px;height:14px;"></i>
+                Show 1 older payment in this session
+            </button>` : ''}`;
+    return pattern.map(session).join('');   // the list element itself carries .tp-loading
+}
+
+/** The whole fees card while the balance is worked out. These are direct children of #pp-fees, like the real ones. */
+function ppFeeSkeleton() {
+    const mem = ppSkMemory();
+    const card = (label, valueW, extra, cls) => `
+        <div class="tp-fee-sk" style="text-align: center; padding: var(--space-xl); border-radius: var(--radius-lg);">
+            <div style="font-size: var(--text-xs); text-transform: uppercase; margin-bottom: var(--space-xs);">${label}</div>
+            <div style="font-size: var(--text-3xl); font-weight: 700;">${ppSk(valueW)}</div>
+            ${extra ? `<div style="font-size: var(--text-xs); margin-top: var(--space-xs);">${ppSk(5)}</div>` : ''}
+        </div>`;
+    const arrearsBanner = mem.feeBanner ? `
+        <div class="tp-fee-sk" style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-xl);">
+            <div style="display: flex; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md);">
+                <i data-lucide="alert-circle" style="width: 32px; height: 32px; visibility: hidden;"></i>
+                <div>
+                    <h3 style="margin: 0;">Outstanding Arrears</h3>
+                    <p style="margin: var(--space-xs) 0 0;">From Previous Term(s)</p>
+                </div>
+            </div>
+            <div style="font-size: var(--text-3xl); font-weight: 700; margin-bottom: var(--space-sm);">${ppSk(7)}</div>
+            <p style="margin: 0; font-size: var(--text-sm);">This amount must be paid along with current term fees.</p>
+        </div>` : '';
+    return `
+        <div class="section-header" aria-busy="true">
+            <div class="section-icon" style="background: #e4e4e7;"><i data-lucide="clock" style="visibility:hidden;"></i></div>
+            <div class="section-title">
+                <h2>Fee Status - ${ppSk(6.5)}</h2>
+                <p>${ppSk(13)}</p>
+            </div>
+        </div>
+        ${arrearsBanner}
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg); margin-bottom: var(--space-xl);" aria-label="Loading fee information">
+            ${mem.feeArrearsCard ? card('Arrears', 6, false) : ''}${card('Current Term Fee', 5, false)}${card('Total Paid', 4.5, true)}${card('Outstanding', 5, false)}
+        </div>
+        <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
+            <h3 style="margin: 0 0 var(--space-lg); display: flex; align-items: center; gap: var(--space-sm);">
+                <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
+                Payment History (All Sessions)
+            </h3>
+            <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
+        </div>
+        <div class="tp-fee-sk" style="margin-top: var(--space-xl); padding: var(--space-lg); border: 2px solid #e2e8f0; border-radius: var(--radius-md);">
+            <h4 style="margin: 0 0 var(--space-sm); display: flex; align-items: center; gap: var(--space-sm);">
+                <i data-lucide="info" style="width: 18px; height: 18px; visibility: hidden;"></i>${ppSk(9)}
+            </h4>
+            <p style="margin: 0; font-size: var(--text-sm);">${ppSk(30)}</p>
+        </div>`;
+}
+
+/** A shimmering block that wraps like a text of `len` characters would. */
+function ppSkText(len) {
+    // Plain letters are wider than the mix of letters, commas and spaces in real text, so use fewer of them
+    const text = 'abcde fghij klmno pqrst uvwxy '.repeat(Math.ceil(len / 30) + 1).slice(0, Math.round(len * 0.85));
+    return `<span class="tp-sk" style="display:block;width:fit-content;max-width:100%;" aria-hidden="true">${text}</span>`;
+}
+
+// Long profile values (address, subjects) wrap over several lines, so their placeholders wrap too
+(function paintProfileSkeletonNow() {
+    const mem = ppSkMemory();
+    const fill = (id, len) => {
+        const el = document.getElementById(id);
+        if (el && len && el.querySelector('.tp-sk')) el.innerHTML = ppSkText(len);
+    };
+    fill('pupil-address-display', mem.addressLen);
+    fill('pupil-subjects-display', mem.subjectsLen);
+})();
+
+// Show the results skeleton at once, before the pupil's data has even started to load
+(function paintResultsSkeletonNow() {
+    const c = document.getElementById('results-container');
+    if (c && !c.firstElementChild) {
+        c.innerHTML = ppResultsSkeleton();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    }
+})();
+
+
 checkRole('pupil')
     .then(async user => await loadPupilProfile(user))
     .catch(() => window.location.href = 'login');
@@ -463,6 +641,7 @@ function renderProfile(profile) {
             subjectsDisplay.style.color = '#94a3b8';
         }
     } else {
+        ppSkRemember({ addressLen: String(profile.address || '').length });
         if (classDisplay) classDisplay.textContent = profile.class;
         if (teacherDisplay) {
             teacherDisplay.textContent = profile.teacher;
@@ -474,6 +653,7 @@ function renderProfile(profile) {
                 : '-';
             subjectsDisplay.textContent = subjectList;
             subjectsDisplay.style.color = '';
+            ppSkRemember({ subjectsLen: subjectList.length });
         }
     }
 }
@@ -494,13 +674,8 @@ async function loadResults() {
     const container = document.getElementById('results-container');
     if (!container) return;
 
-    container.innerHTML = `
-        <div class="skeleton-container">
-            <div class="skeleton" style="height:40px;width:60%;margin:var(--space-xl) auto;"></div>
-            <div class="skeleton" style="height:30px;margin:var(--space-lg) 0 var(--space-sm);"></div>
-            <div class="skeleton" style="height:30px;margin-bottom:var(--space-sm);"></div>
-        </div>
-    `;
+    container.innerHTML = ppResultsSkeleton();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 
     try {
         await populateSessionSelector();
@@ -515,12 +690,8 @@ async function loadResults() {
             newSessionSelect.addEventListener('change', async function() {
                 const selectedValue = this.value;
 
-                container.innerHTML = `
-                    <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-                        <div class="spinner" style="margin: 0 auto var(--space-md); width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #00B2FF; border-radius: 50%; animation: spin 1s linear infinite;"></div>
-                        <p>Loading results for ${selectedValue === 'current' ? 'current session' : selectedValue}...</p>
-                    </div>
-                `;
+                container.innerHTML = ppResultsSkeleton();
+                if (typeof lucide !== 'undefined') lucide.createIcons();
 
                 await new Promise(resolve => setTimeout(resolve, 300));
                 await loadSessionResults();
@@ -561,12 +732,8 @@ async function loadFeeBalance() {
     if (!feeSection) return;
 
     feeSection.style.display = 'block';
-    feeSection.innerHTML = `
-        <div style="text-align:center; padding:var(--space-2xl);">
-            <div class="spinner"></div>
-            <p>Loading fee information...</p>
-        </div>
-    `;
+    feeSection.innerHTML = ppFeeSkeleton();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 
     try {
         const pupilDoc = await db.collection('pupils').doc(currentPupilId).get();
@@ -607,12 +774,7 @@ async function loadFeeBalance() {
                         <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
                         Complete Payment History
                     </h3>
-                    <div id="payment-history-list" style="display: grid; gap: var(--space-md);">
-                        <div style="text-align:center; padding:var(--space-lg); color:var(--color-gray-600);">
-                            <div class="spinner"></div>
-                            <p>Loading payment records...</p>
-                        </div>
-                    </div>
+                    <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
                 </div>
 
                 <div style="margin-top: var(--space-xl); padding: var(--space-lg); background: #f0fdf4; border: 2px solid #4CAF50; border-radius: var(--radius-md);">
@@ -763,6 +925,7 @@ async function loadFeeBalance() {
             </div>
         ` : '';
 
+        ppSkRemember({ feeBanner: !!(arrears > 0 && !arrearsCleared), feeArrearsCard: arrears > 0 });
         const totalDue = amountDue + arrears;
         const percentPaid = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
 
@@ -812,12 +975,7 @@ async function loadFeeBalance() {
                     <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
                     Payment History (All Sessions)
                 </h3>
-                <div id="payment-history-list" style="display: grid; gap: var(--space-md);">
-                    <div style="text-align:center; padding:var(--space-lg); color:var(--color-gray-600);">
-                        <div class="spinner"></div>
-                        <p>Loading payment records...</p>
-                    </div>
-                </div>
+                <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
             </div>
 
             <div style="margin-top: var(--space-xl); padding: var(--space-lg); background: ${balance > 0 ? '#fef2f2' : '#f0fdf4'}; border: 2px solid ${balance > 0 ? '#dc3545' : '#4CAF50'}; border-radius: var(--radius-md);">
@@ -863,6 +1021,9 @@ async function loadAllPaymentHistory(pupilId) {
             .where('pupilId', '==', pupilId)
             .orderBy('paymentDate', 'desc')
             .get();
+
+        container.classList.remove('tp-loading');
+        container.setAttribute('aria-busy', 'false');
 
         if (snapshot.empty) {
             container.innerHTML = `
@@ -964,6 +1125,8 @@ async function loadAllPaymentHistory(pupilId) {
 
             return itemDiv;
         }
+
+        ppSkRemember({ histPattern: sortedSessions.map(sn => transactionsBySession[sn].length > 1).slice(0, 4) });
 
         sortedSessions.forEach((session, sessionIndex) => {
             const txns = transactionsBySession[session];
@@ -1072,6 +1235,8 @@ async function loadAllPaymentHistory(pupilId) {
         if (typeof lucide !== 'undefined') lucide.createIcons();
 
     } catch (error) {
+        container.classList.remove('tp-loading');
+        container.setAttribute('aria-busy', 'false');
         container.innerHTML = `
             <div style="text-align:center; padding:var(--space-lg); color:var(--color-danger); background: #fef2f2; border-radius: var(--radius-md);">
                 <p style="margin: 0;">Error loading payment history</p>
@@ -1167,6 +1332,8 @@ async function populateSessionSelector() {
 
     } catch (error) {
         selector.innerHTML = '<option value="current">Current Session (Error loading)</option>';
+    } finally {
+        selector.closest('.pp-select-wrap')?.classList.remove('tp-loading');
     }
 }
 
@@ -1180,12 +1347,8 @@ async function loadSessionResults() {
     const sessionInfo = document.getElementById('session-info');
     const selectedSessionNameEl = document.getElementById('selected-session-name');
 
-    container.innerHTML = `
-        <div style="text-align:center; padding:var(--space-2xl); color:var(--color-gray-600);">
-            <div class="spinner" style="margin: 0 auto var(--space-md); width: 40px; height: 40px; border: 4px solid #f3f3f3; border-top: 4px solid #00B2FF; border-radius: 50%; animation: spin 1s linear infinite;"></div>
-            <p>Loading results...</p>
-        </div>
-    `;
+    container.innerHTML = ppResultsSkeleton();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 
     try {
         const selectedSession = sessionSelect?.value || 'current';
@@ -1387,6 +1550,9 @@ table.innerHTML += `
             }));
         });
 
+        if (selectedSession === 'current') {
+            ppSkRemember({ terms: termsShown.length, subjects: Math.max(...termsShown.map(t => terms[t].length)) });
+        }
         if (typeof lucide !== 'undefined') lucide.createIcons();
 
     } catch (error) {

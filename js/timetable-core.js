@@ -381,7 +381,8 @@
 
     var fake = periods.map(function (p) {
       var special = isSpecialRow(p);
-      var row = { time: 'SKTIME' };
+      // Period times rarely change, so a saved copy lets the Now / Next badges show from the first paint
+      var row = { time: (cached && periods === cached.periods) ? p.time : 'SKTIME' };
       DAY_KEYS.forEach(function (k, i) {
         row[k] = special ? special : (i < 5 || (cellHasEvent(p[k]) && !/^(break|lunch)$/i.test(p[k] || '')) ? 'SKCELL' : '');
       });
@@ -441,6 +442,6 @@
     computeNowNext: computeNowNext, prettyLabel: prettyLabel,
     getClockPref: getClockPref, setClockPref: setClockPref, fmt24to12: fmt24to12, convertTimeStr: convertTimeStr,
     pickTimetable: pickTimetable, loadAll: loadAll, resolveFromAll: resolveFromAll, loadForClass: loadForClass,
-    renderGrid: renderGrid, mount: mount
+    renderGrid: renderGrid, renderGridSkeleton: renderGridSkeleton, mount: mount
   };
 })(window);

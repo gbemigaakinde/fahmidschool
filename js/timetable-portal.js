@@ -27,10 +27,21 @@
   /* ───────────── pupil ───────────── */
 
   var pupilClassId = null;
+
+  // Before the pupil's class is even known, draw the grid from the last visit so the card does not jump
+  (function paintFirstSkeleton() {
+    var el = document.getElementById('pp-timetable-content');
+    if (!el || !TT.renderGridSkeleton) return;
+    var last = null;
+    try { last = JSON.parse(localStorage.getItem('fahmid_pp_class') || 'null'); } catch (e) { /* optional */ }
+    el.innerHTML = TT.renderGridSkeleton({ title: last && last.name ? last.name + ' timetable' : 'Class timetable', classId: last && last.id });
+    el.setAttribute('aria-busy', 'true');
+  })();
   window.mountPupilTimetable = function (classId, className) {
     if (!classId || classId === pupilClassId) return;   // the profile listener can fire many times
     pupilClassId = classId;
-    swap('pupil', 'pp-timetable-content', classId, (className ? className + ' timetable' : 'Class timetable'));
+    try { localStorage.setItem('fahmid_pp_class', JSON.stringify({ id: classId, name: className || '' })); } catch (e) { /* optional */ }
+    swap('pupil', 'pp-timetable-content', classId, (className ? className + ' timetable' : 'Class timetable'), true);
     var sub = document.getElementById('pp-timetable-sub');
     if (sub) sub.textContent = className ? 'Lessons for ' + className + ' this week' : 'Lessons for your class this week';
   };
