@@ -1628,7 +1628,10 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       throw new Error(`Set the ${billedTerm} fee for ${data.fromClass.name} in Fee Management before promoting, or that term would not be billed.`);
     }
     if (feeIds.length) {
-      const prepared = await syncPupils(feeIds, 'promotion', { fromSession: data.fromSession });
+      // Pupils who are graduating are not billed for a term they will not attend.
+      const leavingIds = (data.isTerminalClass ? promotedList : [])
+        .concat(Array.from(overrideMap.values()).filter(o => o.classId === 'alumni').map(o => o.pupilId));
+      const prepared = await syncPupils(feeIds, 'promotion', { fromSession: data.fromSession, leavingIds });
       if (prepared.errors > 0) {
         throw new Error('Fee records could not be saved before promotion. Nothing was moved; please try again.');
       }
@@ -1802,7 +1805,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     if (!stillSameSession && feeIds.length) {
       try {
         window.finance.clearFeeCache();
-        await syncPupils(feeIds, 'rollover');
+        await syncPupils(feeIds, 'rollover');   // the server skips anyone who has just graduated
       } catch (e) {
         console.warn('Could not refresh fee records after promotion:', e.message);
         window.showToast?.('Promotion done, but fee records need refreshing: use "Migrate Arrears" in Fee Management.', 'warning', 9000);
@@ -4349,8 +4352,8 @@ function refreshPaymentPlaceholder() {
   } else if (pupilSelect && pupilSelect.dataset.empty === '1') {
     state = {
       art: 'people',
-      title: 'No pupils in this class',
-      desc: 'Add pupils to this class in the Pupils section and they can be selected here.'
+      title: classId === FORMER_PUPILS ? 'No former pupil owes anything' : 'No pupils in this class',
+      desc: classId === FORMER_PUPILS ? 'Graduates with unpaid fees will be listed here.' : 'Add pupils to this class in the Pupils section and they can be selected here.'
     };
   } else {
     state = {
@@ -4409,9 +4412,63 @@ async function populatePaymentClassFilter() {
       opt.textContent = data.name;
       select.appendChild(opt);
     });
+
+    // Graduates and other former pupils have no class, but may still owe fees.
+    const former = document.createElement('option');
+    former.value = FORMER_PUPILS;
+    former.textContent = 'Former pupils who still owe';
+    select.appendChild(former);
     
   } catch (error) {
     console.error('Error populating class filter:', error);
+  }
+}
+
+const FORMER_PUPILS = '__former__';
+
+/** Fills the pupil list with graduates / former pupils who have an unpaid balance. */
+async function loadFormerPupilsForPayment(pupilSelect) {
+  const stillWanted = () => document.getElementById('payment-class-filter')?.value === FORMER_PUPILS;
+  pupilSelect.innerHTML = '<option value="">Checking balances…</option>';
+  try {
+    const settings = await window.getCurrentSettings();
+    const snapshot = await db.collection('pupils').where('status', '==', 'alumni').get();
+    const owing = [];
+    let failed = 0;
+    for (let i = 0; i < snapshot.docs.length; i += 8) {
+      await Promise.all(snapshot.docs.slice(i, i + 8).map(async doc => {
+        try {
+          const r = await window.finance.calculateCurrentOutstanding(doc.id, settings.session, settings.term);
+          if (!r.reason && r.balance > 0) owing.push(r);
+        } catch (error) {
+          console.error('Could not check former pupil:', doc.id, error);
+          failed++;
+        }
+      }));
+      if (!stillWanted()) return;
+    }
+    owing.sort((a, b) => String(a.pupilName).localeCompare(String(b.pupilName)));
+
+    pupilSelect.innerHTML = '';
+    const first = document.createElement('option');
+    first.value = '';
+    first.textContent = owing.length ? '-- Select Pupil --' : 'No former pupil owes anything';
+    pupilSelect.appendChild(first);
+    pupilSelect.dataset.empty = owing.length ? '' : '1';
+    owing.forEach(r => {
+      const opt = document.createElement('option');
+      opt.value = r.pupilId;
+      opt.textContent = `${r.pupilName} (owes ₦${r.balance.toLocaleString()})`;
+      opt.dataset.pupilName = r.pupilName;
+      opt.dataset.className = r.className;
+      pupilSelect.appendChild(opt);
+    });
+    if (failed) window.showToast?.(`${failed} former pupil(s) could not be checked. Please try again.`, 'warning', 8000);
+    refreshPaymentPlaceholder();
+  } catch (error) {
+    console.error('Error loading former pupils:', error);
+    pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
+    window.showToast?.('Failed to load former pupils', 'danger');
   }
 }
 
@@ -4432,6 +4489,11 @@ async function loadPupilsForPayment() {
   refreshPaymentPlaceholder();
   
   if (!classId) {
+    return;
+  }
+
+  if (classId === FORMER_PUPILS) {
+    await loadFormerPupilsForPayment(pupilSelect);
     return;
   }
   
@@ -4528,7 +4590,12 @@ async function loadPupilPaymentStatus() {
     const totalDue = amountDue + arrears;
     
     const feeMissing = result.feeMissing === true;
-    const canPay = !feeMissing || balance > 0;
+    const departed = result.departed === true;
+    const canPay = departed ? balance > 0 : (!feeMissing || balance > 0);
+    const departedHTML = departed ? `
+      <div class="alert alert-info" role="status">
+        <span><strong>Former pupil.</strong> Last billed: ${AdminUI.esc(result.lastBilled.term)}, ${AdminUI.esc(result.lastBilled.session)}. No new fees are added; only this debt can be paid.</span>
+      </div>` : '';
     const feeMissingHTML = feeMissing ? `
       <div class="alert alert-warning" role="status">
         <span><strong>No ${term} fee is set for ${AdminUI.esc(className)}.</strong>
@@ -4550,7 +4617,7 @@ async function loadPupilPaymentStatus() {
 
     // Build adjustment info
     let adjustmentBadge = '';
-    if (amountDue !== baseFee) {
+    if (!departed && amountDue !== baseFee) {
       const difference = baseFee - amountDue;
       const percentDiff = baseFee > 0 ? Math.abs((difference / baseFee) * 100).toFixed(0) : 0;
       
@@ -4611,18 +4678,19 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
       <div style="background:white; border:1px solid var(--color-gray-300); border-radius:var(--radius-md); padding:var(--space-lg);">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-md);">
           <div>
-            <h3 style="margin:0;">${pupilName}</h3>
+            <h3 style="margin:0;">${AdminUI.esc(pupilName)}</h3>
             <p style="margin:var(--space-xs) 0 0; color:var(--color-gray-600);">${className} • ${session} • ${term}</p>
           </div>
           ${statusBadge}
         </div>
 
+        ${departedHTML}
         ${feeMissingHTML}
         ${adjustmentBadge}
         ${arrearsHTML}
 
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:var(--space-md); margin-bottom:var(--space-xl);">
-          ${baseFee !== amountDue ? `
+          ${!departed && baseFee !== amountDue ? `
           <div style="text-align:center; padding:var(--space-md); background:#f8fafc; border:1px solid #e2e8f0; border-radius:var(--radius-sm);">
             <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">Base Fee</div>
             <div style="font-size:var(--text-lg); font-weight:700; color:var(--color-gray-700); text-decoration: line-through;">₦${baseFee.toLocaleString()}</div>
@@ -4634,10 +4702,11 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
             <div style="font-size:var(--text-xl); font-weight:700; color:#dc3545;">₦${arrears.toLocaleString()}</div>
           </div>` : ''}
 
+          ${departed && amountDue === 0 ? '' : `
           <div style="text-align:center; padding:var(--space-md); background:var(--color-gray-50); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">Current Term Fee</div>
+            <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">${departed ? 'Fee in this balance' : 'Current Term Fee'}</div>
             <div style="font-size:var(--text-xl); font-weight:700; color:var(--color-gray-900);">${feeMissing ? 'Not set' : `₦${amountDue.toLocaleString()}`}</div>
-          </div>
+          </div>`}
 
           <div style="text-align:center; padding:var(--space-md); background:var(--color-success-light); border:1px solid var(--color-success); border-radius:var(--radius-sm);">
             <div style="font-size:var(--text-xs); color:var(--color-success-dark); margin-bottom:var(--space-xs);">Total Paid</div>
@@ -4661,6 +4730,8 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
           <p style="margin: 0; font-size: var(--text-sm); color: ${balance > 0 ? '#7f1d1d' : '#14532d'};">
             ${balance > 0 
               ? `Outstanding balance of ₦${balance.toLocaleString()} for ${term}. ${arrears > 0 ? `Includes ₦${arrears.toLocaleString()} arrears.` : ''}`
+              : departed
+                ? 'This former pupil owes nothing.'
               : feeMissing
                 ? `Nothing is owed from earlier terms. The ${term} fee has not been set yet.`
                 : `All fees for ${term} have been paid in full. Thank you!`}
@@ -4871,9 +4942,6 @@ async function loadOutstandingFeesReport() {
 
         if (isAlumni) {
           if (!result.reason && result.balance > 0) {
-            console.warn(
-              `Alumni ${result.pupilName} has outstanding balance: ₦${result.balance.toLocaleString()}`
-            );
             alumniWithBalance.push({ ...result, isAlumni: true });
           }
           return;
@@ -4918,7 +4986,7 @@ async function loadOutstandingFeesReport() {
     outstandingPupils.sort((a, b) => b.balance - a.balance);
     alumniWithBalance.sort((a, b) => b.balance - a.balance);
 
-    // Alumni balances count towards the total shown in the summary cards.
+    // Former pupils' balances count towards the total shown in the summary cards.
     alumniWithBalance.forEach(pupil => { totalOutstanding += pupil.balance; });
 
     // One flat list, so it can be paginated: current pupils first, then alumni.
@@ -4948,8 +5016,8 @@ async function loadOutstandingFeesReport() {
           : '';
 
         tr.innerHTML = `
-          <td data-label="Pupil Name">${pupil.pupilName}</td>
-          <td data-label="Class">${pupil.className}</td>
+          <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
+          <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
           <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
           <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
           <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
@@ -4980,8 +5048,8 @@ async function loadOutstandingFeesReport() {
             padding:var(--space-sm) var(--space-md);
             border-top:2px solid #ffc107;
           ">
-            Alumni with Outstanding Balances (${alumniWithBalance.length}) — 
-            Resolve before finalising graduation records
+            Former pupils who still owe (${alumniWithBalance.length}).
+            Record their payments under Record Payment, class "Former pupils who still owe".
           </td>
         `;
         tb.appendChild(alumniHeaderTr);
@@ -4990,13 +5058,13 @@ async function loadOutstandingFeesReport() {
       const tr = document.createElement('tr');
       tr.style.background = '#fffdf0';
       tr.innerHTML = `
-        <td data-label="Pupil Name">${pupil.pupilName} <em style="color:#856404;">(Alumni)</em></td>
-        <td data-label="Class">${pupil.className || '—'}</td>
-        <td data-label="Amount Due">₦${pupil.amountDue.toLocaleString()}</td>
+        <td data-label="Pupil Name"><span>${AdminUI.esc(pupil.pupilName)} <em style="color:#856404;">(Former)</em></span></td>
+        <td data-label="Class">${AdminUI.esc(pupil.className || '—')}</td>
+        <td data-label="Amount Due"><span>₦${pupil.totalDue.toLocaleString()}<br><span style="font-size:0.85em; color:#856404;">last billed ${AdminUI.esc(pupil.lastBilled.term)}, ${AdminUI.esc(pupil.lastBilled.session)}</span></span></td>
         <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
         <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
         <td data-label="Status">
-          <span class="status-badge" style="background:#856404;">Alumni - Owing</span>
+          <span class="status-badge" style="background:#856404; color:#fff;">Former - Owing</span>
         </td>
         <td data-label="Term">${currentTerm}</td>
       `;
@@ -5126,12 +5194,9 @@ async function loadFinancialReports() {
     let errorCount     = 0;
 
     const CONCURRENCY = 8;
-    const activeDocs = pupilsSnap.docs.filter(pupilDoc => {
-      const d = pupilDoc.data();
-      return !(d.status === 'alumni' || d.isActive === false);
-    });
+    // Former pupils are included: their unpaid fees are still money owed to the school.
+    const activeDocs = pupilsSnap.docs;
 
-    skippedCount += pupilsSnap.docs.length - activeDocs.length;
 
     for (let i = 0; i < activeDocs.length; i += CONCURRENCY) {
       const batch = activeDocs.slice(i, i + CONCURRENCY);
@@ -5155,7 +5220,7 @@ async function loadFinancialReports() {
         }
 
         if (result.reason) {
-          skippedCount++;
+          if (!result.departed) skippedCount++;
           return;
         }
 
@@ -5607,7 +5672,10 @@ window.runFinanceSync = runFinanceSync;
 async function syncPupils(ids, mode, extra) {
   const out = { errors: 0, feeMissing: 0, feeMissingClasses: [], session: null };
   for (let i = 0; i < ids.length; i += 4) {
-    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 4), mode, ...extra });
+    const chunk = ids.slice(i, i + 4);
+    const more = extra && extra.leavingIds
+      ? { ...extra, leavingIds: extra.leavingIds.filter(id => chunk.includes(id)) } : extra;
+    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: chunk, mode, ...more });
     out.session = res.session;
     out.errors += res.errors;
     out.feeMissing += res.feeMissing || 0;
@@ -5935,7 +6003,7 @@ async function exportFinancialCSV(session, term) {
         // Process pupils in small concurrent batches instead of one at a time.
         // This keeps CSV export fast even as pupil count grows into the hundreds.
         const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
+        const allDocs = pupilsSnap.docs;
 
         for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
             const batch = allDocs.slice(i, i + CONCURRENCY);
@@ -5960,13 +6028,13 @@ async function exportFinancialCSV(session, term) {
                 }
 
                 if (result.reason) {
-                    skippedCount++;
+                    if (!result.departed) skippedCount++;
                     return;
                 }
 
                 reportData.push({
                     pupilName: result.pupilName,
-                    className: result.className,
+                    className: result.departed ? `${result.className} (former pupil)` : result.className,
                     baseFee: result.baseFee,
                     adjustedFee: result.amountDue,
                     arrears: result.arrears,
@@ -6077,7 +6145,7 @@ async function exportFinancialPDF(session, term) {
 
         // Process pupils in small concurrent batches instead of one at a time.
         const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
+        const allDocs = pupilsSnap.docs;
 
         for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
             const batch = allDocs.slice(i, i + CONCURRENCY);
@@ -6102,13 +6170,13 @@ async function exportFinancialPDF(session, term) {
                 }
 
                 if (result.reason) {
-                    skippedCount++;
+                    if (!result.departed) skippedCount++;
                     return;
                 }
 
                 reportData.push({
                     pupilName: result.pupilName,
-                    className: result.className,
+                    className: result.departed ? `${result.className} (former pupil)` : result.className,
                     baseFee: `₦${result.baseFee.toLocaleString()}`,
                     adjustedFee: `₦${result.amountDue.toLocaleString()}`,
                     arrears: `₦${result.arrears.toLocaleString()}`,

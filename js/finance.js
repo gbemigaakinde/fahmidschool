@@ -1,7 +1,7 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Finance Management Module
- * @version 6.0.0
+ * @version 6.1.0
  * @date 2026-12-24
  *
  * This file is the ONE place where fees, arrears, balances and payments are
@@ -131,6 +131,57 @@ const finance = {
 
   // ───────────────────────── balances and arrears ─────────────────────────
 
+  /** Graduated or otherwise no longer a pupil. */
+  isDeparted(pupilData) {
+    return !!pupilData && (pupilData.status === 'alumni' || pupilData.isActive === false);
+  },
+
+  /**
+   * What a former pupil still owes. Worked out ONLY from saved payment records, so no term
+   * after they left (and no term that was never recorded) can ever be billed to them.
+   * Same rule as departedPosition() in worker/index.js. Returns null when nothing applies.
+   */
+  departedPosition(records, pupil, session, term, current) {
+    const usable = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+    const num = v => Math.max(0, Math.round(Number(v) || 0));
+    const at = (s, t) => this.periodIndex(s, t);
+    const reqIdx = at(session, term);
+    // The last term they can be billed for: the year they graduated, or their exit term.
+    const exitIdx = this.sessionStartYear(pupil.graduationSession) ? at(pupil.graduationSession, 'Third Term')
+      : this.sessionStartYear(pupil.exitSession) ? at(pupil.exitSession, pupil.exitTerm || 'Third Term') : Infinity;
+    const limit = current && reqIdx < at(current.session, current.term) ? reqIdx : Infinity;
+    const rows = records
+      .filter(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term])
+      .map(r => ({ r, i: at(r.session, r.term) }))
+      .filter(x => x.i <= limit);
+    const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx).sort((a, b) => b.i - a.i)[0];
+    if (!last) return null;          // nothing was ever billed, so nothing can be shown as owed
+
+    const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
+    const now = rows.find(x => x.i === reqIdx);
+    const totalPaid = now ? num(now.r.totalPaid) : 0;
+    let amountDue = 0, arrears, totalDue, balance;
+    const isLast = now === last;
+    if (isLast) {
+      arrears = num(last.r.arrears);
+      totalDue = owed + totalPaid;
+      amountDue = num(totalDue - arrears);
+      balance = owed;
+    } else {
+      // Money paid in any later term (other than this one) has already reduced the debt.
+      const paidElsewhere = rows.filter(x => x.i > last.i && x !== now).reduce((a, x) => a + num(x.r.totalPaid), 0);
+      arrears = totalDue = num(owed - paidElsewhere);
+      balance = num(totalDue - totalPaid);
+    }
+    if (totalDue === 0 && totalPaid === 0) return null;
+    return {
+      amountDue, arrears, totalDue, totalPaid, balance, isLast,
+      baseFee: isLast ? num(last.r.baseFee) : 0,
+      classId: last.r.classId || null, className: last.r.className || pupil.finalClass || '',
+      lastBilled: { session: last.r.session, term: last.r.term }
+    };
+  },
+
   /** The class fee for one term, or null when none has been set for it. */
   feeForTerm(feeData, term) {
     if (!feeData) return null;
@@ -184,13 +235,22 @@ const finance = {
       balance: 0, credit: 0, reason
     }, extra || {});
 
-    if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-      return empty('Alumni, not an active pupil');
+    const cur = await this._currentPeriod();
+
+    if (this.isDeparted(pupilData)) {
+      // A failed read must not look like "owes nothing", so errors are left to the caller.
+      const snap = await db.collection('payments').where('pupilId', '==', pupilId).get();
+      const pos = this.departedPosition(snap.docs.map(d => d.data()), pupilData, session, term, cur);
+      if (!pos) return empty('Alumni, nothing owed', { departed: true });
+      return {
+        pupilId, pupilName: pupilData.name, session, term, ...pos,
+        className: pos.className || 'Unknown', credit: 0, departed: true, enrolled: false,
+        status: this.computeStatus(pos.totalDue, pos.totalPaid, pos.arrears)
+      };
     }
 
     // A CLOSED term is frozen: show what was recorded for it, not today's class, fee or discount.
     // This is the same number that was carried forward as arrears, so history can never disagree with it.
-    const cur = await this._currentPeriod();
     if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term)) {
       try {
         const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();

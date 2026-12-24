@@ -98,7 +98,8 @@ async function gatherFinancialData() {
     const classSummary = {};
     
     // Process each pupil
-    const activePupilDocs = pupilsSnap.docs.filter(d => { const x = d.data(); return x.status !== 'alumni' && x.isActive !== false; });
+    // Former pupils are included when they still owe (or paid this term); the rest return a reason.
+    const activePupilDocs = pupilsSnap.docs;
     for (const pupilDoc of activePupilDocs) {
       const pupilId = pupilDoc.id;
       const pupilData = pupilDoc.data();
@@ -114,8 +115,8 @@ async function gatherFinancialData() {
         pupils.push({
           id: pupilId,
           name: result.pupilName,
-          className: result.className,
-          classId: result.classId,
+          className: result.departed ? 'Former pupils' : result.className,
+          classId: result.departed ? 'former' : result.classId,
           amountDue: result.amountDue,
           arrears: result.arrears,
           totalDue: result.totalDue,
@@ -141,9 +142,10 @@ async function gatherFinancialData() {
         }
         
         // Class-level aggregation
-        if (!classSummary[result.classId]) {
-          classSummary[result.classId] = {
-            className: result.className,
+        const groupId = result.departed ? 'former' : result.classId;
+        if (!classSummary[groupId]) {
+          classSummary[groupId] = {
+            className: result.departed ? 'Former pupils' : result.className,
             pupils: 0,
             expected: 0,
             collected: 0,
@@ -151,10 +153,10 @@ async function gatherFinancialData() {
           };
         }
         
-        classSummary[result.classId].pupils++;
-        classSummary[result.classId].expected += result.totalDue;
-        classSummary[result.classId].collected += result.totalPaid;
-        classSummary[result.classId].outstanding += result.balance;
+        classSummary[groupId].pupils++;
+        classSummary[groupId].expected += result.totalDue;
+        classSummary[groupId].collected += result.totalPaid;
+        classSummary[groupId].outstanding += result.balance;
         
         // Store payment record
         paymentsByPupil[pupilId] = result;

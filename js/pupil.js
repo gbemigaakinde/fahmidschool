@@ -725,6 +725,25 @@ function getClassIdSafely(pupilData) {
 
 window.getClassIdSafely = getClassIdSafely;
 
+/** Shows a graduate what they still owe. Shows nothing if it cannot be worked out. */
+async function showFormerPupilBalance(pupilId) {
+    const box = document.getElementById('alumni-balance');
+    if (!box) return;
+    try {
+        const settings = await window.getCurrentSettings();
+        const result = await window.calculateCurrentOutstanding(pupilId, settings.session, settings.term);
+        if (result.reason || !(result.balance > 0)) return;
+        box.innerHTML = `
+            <div class="alert alert-warning" role="status" style="margin-bottom: var(--space-xl);">
+                <span><strong>You still owe ₦${result.balance.toLocaleString()}</strong> in school fees
+                (last billed: ${result.lastBilled.term}, ${result.lastBilled.session}).
+                Please contact the school office to pay.</span>
+            </div>`;
+    } catch (error) {
+        console.warn('Could not work out the balance:', error.message);
+    }
+}
+
 async function loadFeeBalance() {
     if (!currentPupilId) return;
 
@@ -769,6 +788,8 @@ async function loadFeeBalance() {
                     </p>
                 </div>
 
+                <div id="alumni-balance"></div>
+
                 <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
                     <h3 style="margin: 0 0 var(--space-lg); display: flex; align-items: center; gap: var(--space-sm);">
                         <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
@@ -789,6 +810,7 @@ async function loadFeeBalance() {
             `;
 
             if (typeof lucide !== 'undefined') lucide.createIcons();
+            await showFormerPupilBalance(currentPupilId);
             await loadAllPaymentHistory(currentPupilId);
             return;
         }
