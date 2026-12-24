@@ -1,5 +1,5 @@
 // Finance BULK simulation. Run: node tests/finance-bulk.js [seed]
-// 120 pupils x 3 sessions x 9 terms: joins, exits, discounts, fee changes, promotions, payments and overpayment attempts,
+// 120 pupils x 3 sessions x 9 terms: joins, exits, discounts, per-term fee changes, repeated rollovers, promotions, payments and overpayment attempts,
 // checked against an independent ledger, admin/pupil view vs worker parity, and frozen history.
 
 // Runs js/finance.js (admin + pupil view) and worker/index.js finance code against ONE in-memory database.
@@ -105,7 +105,13 @@ const PER = []; for (const s of ['2024/2025','2025/2026','2026/2027']) for (cons
 const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct||0) / 100) + (p.fix||0)));
 (async () => {
   reset(); finance.clearFeeCache(); setTerm(...PER[0]);
-  const fees = { c1: 30000, c2: 45000, c3: 60000 }; const setFees = () => { for (const k in fees) seedFee(k, fees[k]); finance.clearFeeCache(); }; setFees();
+  // one fee per class per term (First Term dearer), reused every session
+  const fees = { c1: [50000, 30000, 30000], c2: [65000, 45000, 45000], c3: [80000, 60000, 60000] };
+  const setFees = () => {
+    for (const k in fees) put('fee_structures/fee_' + k, { terms: Object.fromEntries(['First Term','Second Term','Third Term'].map((t, i) => [t, { fees: {}, total: fees[k][i] }])) });
+    finance.clearFeeCache();
+  };
+  setFees();
   const N = 120, pupils = [];
   for (let i = 0; i < N; i++) {
     const adm = ri(0, 5), ex = rnd() < 0.25 ? ri(adm, 8) : null;
@@ -125,12 +131,15 @@ const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct|
     else { for (let i = 0; i < N; i += 6) await sync(pupils.slice(i, i + 6).map(m => m.id), 'ensure'); }
     // mid-term edits
     for (const m of pupils) { if (rnd() < .08) { m.pct = pick([0,-10,-25,-100]); save(m); } if (rnd() < .03) { m.fix = pick([0,-1000,2000]); save(m); } }
-    if (rnd() < .3) { fees.c1 += 2000; fees.c2 += 3000; setFees(); }
+    // edit ANY term's fee, not only the running one; closed terms must not move
+    if (rnd() < .7) { const i = ri(0, 2); fees.c1[i] += 2000; fees.c2[i] += 3000; setFees(); }
+    // "Migrate Arrears" pressed again after those edits
+    if (pi > 0 && rnd() < .6) { for (let i = 0; i < N; i += 4) await sync(pupils.slice(i, i + 4).map(m => m.id), 'rollover'); }
     // payments
     for (const m of pupils) {
       const enrolled = pi >= m.adm && (m.ex === null || pi <= m.ex);
       const prev = pi > 0 ? (m.close[pi - 1] || 0) : 0;
-      const v = await both(m.id, s, t); const expDue = enrolled ? adj(m, fees[m.cls]) : 0;
+      const v = await both(m.id, s, t); const expDue = enrolled ? adj(m, fees[m.cls][pi % 3]) : 0;
       chk(v.amountDue === expDue && v.arrears === prev, `${m.id} ${s} ${t} live: due ${v.amountDue}/${expDue} arrears ${v.arrears}/${prev}`);
       let paid = 0;
       for (let k = 0; k < ri(0, 3); k++) {

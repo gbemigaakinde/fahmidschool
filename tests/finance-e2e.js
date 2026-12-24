@@ -299,6 +299,148 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); return sync(ids, 'rollover'
     assert.strictEqual(finance.getPreviousSessionName('2026 / 2027'), '2025/2026');
   });
 
+  // ---- per-term fees ----
+  const entry = total => ({ fees: { tuition: total }, total });
+  const seedTerms = (cls, first, second, third) => {
+    const terms = {};
+    [['First Term', first], ['Second Term', second], ['Third Term', third]].forEach(([t, n]) => { if (n) terms[t] = entry(n); });
+    put('fee_structures/fee_' + cls, { classId: cls, terms });
+    finance.clearFeeCache();
+  };
+  const rec = (id, s, t) => getDoc('payments/' + id + '_' + s.replace('/', '-') + '_' + t).data;
+
+  await test('term fees: each term charges its own fee and they repeat next session', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1'); await sync(['p1'], 'ensure');
+    for (const [s, t, due] of [['2025/2026','First Term',50000],['2025/2026','Second Term',35000],['2025/2026','Third Term',35000],
+                               ['2026/2027','First Term',50000],['2026/2027','Second Term',35000],['2026/2027','Third Term',35000],['2027/2028','First Term',50000]]) {
+      await rollTo(s, t, ['p1']);
+      const v = await both('p1'); assert.strictEqual(v.amountDue, due, s + ' ' + t); assert.strictEqual(v.arrears, 0);
+      await pay('p1', due); assert.strictEqual((await both('p1')).balance, 0);
+    }
+  });
+  await test('term fees: arrears are carried across different term prices', async () => {
+    seedTerms('c1', 50000, 35000, 30000); seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 40000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); let v = await both('p1'); assert.strictEqual(v.totalDue, 45000);
+    await pay('p1', 5000);
+    await rollTo('2025/2026', 'Third Term', ['p1']); v = await both('p1'); assert.strictEqual(v.arrears, 40000); assert.strictEqual(v.totalDue, 70000);
+    await rollTo('2026/2027', 'First Term', ['p1']); v = await both('p1'); assert.strictEqual(v.totalDue, 120000);
+  });
+  await test('old single-total record applies to all three terms', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure');
+    for (const t of ['Second Term', 'Third Term']) { await rollTo('2025/2026', t, ['p1']); assert.strictEqual((await both('p1')).amountDue, 30000); }
+  });
+  await test('term fees: editing one term leaves the others and closed history alone', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 50000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); await pay('p1', 35000);
+    await rollTo('2025/2026', 'Third Term', ['p1']); await pay('p1', 35000);
+    seedTerms('c1', 60000, 35000, 35000);        // next year's First Term fee, set during Third Term
+    assert.strictEqual((await both('p1')).balance, 0);
+    assert.strictEqual((await both('p1', '2025/2026', 'First Term')).amountDue, 50000);
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    const v = await both('p1'); assert.strictEqual(v.amountDue, 60000); assert.strictEqual(v.arrears, 0);
+  });
+  await test('sealed: fee edited after rollover, then "Migrate Arrears" run again, does not re-price the closed term', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 40000);
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    seedTerms('c1', 90000, 35000, 35000);
+    await sync(['p1'], 'rollover'); await sync(['p1'], 'rollover');
+    assert.strictEqual((await both('p1')).arrears, 10000);
+    assert.strictEqual(rec('p1', '2025/2026', 'First Term').balance, 10000);
+  });
+  await test('records closed by the previous version (no seal) are not re-priced by a later fee edit', async () => {
+    seedPupil('p1'); setTerm('2025/2026', 'Second Term');
+    const base = { pupilId: 'p1', session: '2025/2026', classId: 'c1', baseFee: 30000 };
+    put('payments/p1_2025-2026_First Term', { ...base, term: 'First Term', totalDue: 30000, totalPaid: 10000, balance: 20000, arrears: 0 });
+    put('payments/p1_2025-2026_Second Term', { ...base, term: 'Second Term', totalDue: 50000, totalPaid: 0, balance: 50000, arrears: 20000 });
+    seedTerms('c1', 90000, 30000, 30000);
+    await sync(['p1'], 'rollover');
+    assert.strictEqual((await both('p1')).arrears, 20000);
+    assert.ok(rec('p1', '2025/2026', 'First Term').sealedAt);
+  });
+  await test('payment made after a term change but before rollover still charges correct arrears', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    seedTerms('c1', 55000, 35000, 35000);                       // First Term fee raised while it was running
+    setTerm('2025/2026', 'Second Term');                        // rollover not run yet
+    const r = await pay('p1', 1000);
+    assert.strictEqual(getDoc('payment_transactions/' + r.receiptNo).data.arrears, 45000);
+    await sync(['p1'], 'rollover'); assert.strictEqual((await both('p1')).balance, 79000);
+  });
+  await test('term set back by mistake then forward again: edits made meanwhile count', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1'); await sync(['p1'], 'ensure');
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    await rollTo('2025/2026', 'First Term', ['p1']); await pay('p1', 20000);
+    seedTerms('c1', 45000, 35000, 35000);
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    assert.strictEqual((await both('p1')).arrears, 25000);
+  });
+  await test('term with no fee: old debt stays, payment refused, rollover reports it', async () => {
+    seedTerms('c1', 50000); seedPupil('p1'); seedPupil('p2'); await sync(['p1', 'p2'], 'ensure'); await pay('p1', 10000); await pay('p2', 50000);
+    const r = await rollTo('2025/2026', 'Second Term', ['p1', 'p2']);
+    assert.strictEqual(r.feeMissing, 2); assert.deepStrictEqual(r.feeMissingClasses, ['Primary 1']); assert.strictEqual(r.totalArrears, 40000);
+    const v = await both('p1'); assert.strictEqual(v.arrears, 40000); assert.strictEqual(v.balance, 40000); assert.strictEqual(v.feeMissing, true);
+    assert.ok((await view('p2')).reason);
+    await rejects(pay('p2', 100), /No Second Term fee/);
+    seedTerms('c1', 50000, 35000);
+    await pay('p1', 100); assert.strictEqual((await both('p1')).balance, 74900); assert.strictEqual((await both('p2')).balance, 35000);
+  });
+  await test('two terms never synced and one unpriced: debt is not lost down the chain', async () => {
+    seedTerms('c1', 50000, 0, 35000); seedPupil('p1');
+    setTerm('2025/2026', 'Third Term');
+    assert.strictEqual((await both('p1')).arrears, 50000);
+  });
+  await test('promotion: closed term priced from the old class, same term', async () => {
+    seedTerms('c1', 50000, 35000, 30000); seedTerms('c2', 80000, 60000, 60000); seedPupil('p1');
+    setTerm('2025/2026', 'Third Term'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    const before = (await both('p1')).balance;
+    put('pupils/p1', { ...getDoc('pupils/p1').data, class: { id: 'c2', name: 'Primary 2' } });
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    const v = await both('p1'); assert.strictEqual(v.arrears, before); assert.strictEqual(v.amountDue, 80000);
+  });
+  const promote = async (id, fromSession) => {   // what the admin screen does around a promotion
+    await worker.financeSync({}, {}, { pupilIds: [id], mode: 'promotion', fromSession });
+    put('pupils/' + id, { ...getDoc('pupils/' + id).data, class: { id: 'c2', name: 'Primary 2' } });
+    finance.clearFeeCache();
+    if (fromSession !== SETTINGS.session) await sync([id], 'rollover');
+  };
+  await test('promotion before the year ends: running term stays billed at the old class', async () => {
+    seedTerms('c1', 50000, 35000, 30000); seedTerms('c2', 80000, 60000, 60000); seedPupil('p1');
+    setTerm('2025/2026', 'Third Term'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    await promote('p1', '2025/2026');
+    let v = await both('p1'); assert.strictEqual(v.amountDue, 30000); assert.strictEqual(v.className, 'Primary 1');
+    await pay('p1', 5000); await sync(['p1'], 'rollover'); assert.strictEqual((await both('p1')).totalDue, v.totalDue);
+    const owed = (await both('p1')).balance;
+    await rollTo('2026/2027', 'First Term', ['p1']); v = await both('p1');
+    assert.strictEqual(v.arrears, owed); assert.strictEqual(v.amountDue, 80000);
+  });
+  await test('promotion after the new session started: new term follows the new class', async () => {
+    seedTerms('c1', 50000, 35000, 30000); seedTerms('c2', 80000, 60000, 60000); seedPupil('p1', { admissionTerm: 'Third Term' });
+    setTerm('2025/2026', 'Third Term'); await sync(['p1'], 'ensure'); await pay('p1', 20000);
+    await rollTo('2026/2027', 'First Term', ['p1']); await promote('p1', '2025/2026');
+    assert.strictEqual((await both('p1')).amountDue, 80000); assert.strictEqual(rec('p1', '2026/2027', 'First Term').classId, 'c2');
+    await rollTo('2026/2027', 'Second Term', ['p1']);
+    assert.strictEqual((await both('p1')).arrears, 90000);        // 10000 (Third) + 80000 (First at Primary 2)
+    assert.strictEqual((await both('p1', '2025/2026', 'Third Term')).amountDue, 30000);
+  });
+  await test('term fee not set: old debt can still be paid, but no more than the debt', async () => {
+    seedTerms('c1', 50000); seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    await rejects(pay('p1', 40001), /Overpayment/);
+    await pay('p1', 15000); assert.strictEqual((await both('p1')).balance, 25000);
+    seedTerms('c1', 50000, 35000); assert.strictEqual((await both('p1')).balance, 60000);
+  });
+  await test('long chain of unpriced terms stays within the server read limit', async () => {
+    seedTerms('c1', 50000); for (const id of ['a','b','c','d']) seedPupil(id);
+    await sync(['a','b','c','d'], 'ensure');
+    let calls = 0; const g = deps.fsGet, q = deps.fsQuery, c = deps.fsCommit;
+    const counted = W({ ...deps, fsGet: (e, p) => { calls++; return g(e, p); }, fsQuery: (...x) => { calls++; return q(...x); }, fsCommit: (...x) => { calls++; return c(...x); } });
+    for (const t of ['Second Term', 'Third Term']) { setTerm('2025/2026', t); calls = 0; await counted.financeSync({}, {}, { pupilIds: ['a','b','c','d'], mode: 'rollover' }); console.log('     database calls:', t, calls); assert.ok(calls <= 46, t + ': ' + calls); }
+  });
+  await test('discount applies to each term fee', async () => {
+    seedTerms('c1', 50000, 35000, 35000); seedPupil('p1', { feeAdjustmentPercent: -10 });
+    assert.strictEqual((await both('p1')).amountDue, 45000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); assert.strictEqual((await both('p1')).amountDue, 31500);
+  });
+
   const failed = results.filter(r => !r[1]);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);
