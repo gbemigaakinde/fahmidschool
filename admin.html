@@ -10,7 +10,7 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20261215">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20261228">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
@@ -54,13 +54,13 @@
     <script src="js/api.js?v=20261205"></script>
     <script src="js/archive-client.js?v=20261221"></script>
     <script src="js/report-freeze.js?v=20261221"></script>
-    <script src="js/finance.js?v=20261208"></script>
+    <script src="js/finance.js?v=20261228"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/pupils-export.js?v=20261214"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
-    <script src="js/admin.js?v=20261227"></script>
+    <script src="js/admin.js?v=20261228"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20261227"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
@@ -777,7 +777,7 @@
                                 <li><strong>50% scholarship:</strong> Percent = -50 → ₦20,000 × 0.5 = ₦10,000</li>
                                 <li><strong>₦5,000 discount:</strong> Amount = -5000 → ₦20,000 − ₦5,000 = ₦15,000</li>
                                 <li><strong>Free:</strong> Percent = -100 → ₦0</li>
-                                <li>Applies <strong>per term</strong> — leave blank for standard class fee</li>
+                                <li>Applies to <strong>every term's</strong> fee — leave blank for standard class fee</li>
                             </ul>
                         </div>
                     </details>
@@ -1269,7 +1269,7 @@
             <div class="section-top-bar">
                 <div class="section-title-block">
                     <h1>Fee Management</h1>
-                    <p class="section-description">Configure fee structures per class</p>
+                    <p class="section-description">Set each class's fee for First, Second and Third Term</p>
                 </div>
             </div>
 
@@ -1285,49 +1285,62 @@
   </span>
 </div>
 
+            <div id="fee-missing-notice" class="alert alert-warning" role="status" hidden></div>
+
             <!-- Configure Fee Structure -->
-            <div class="form-section form-section--accent">
-                <h3><i data-lucide="settings-2"></i> Configure Fee Structure</h3>
+            <div class="form-section form-section--accent" id="fee-form-section">
+                <h3><i data-lucide="settings-2"></i> <span id="fee-form-title-text">Configure Fee Structure</span></h3>
                 <div class="form-group">
                     <label for="fee-config-class">Select Class <span class="required">*</span></label>
                     <select id="fee-config-class" required>
                         <option value="">-- Select Class --</option>
                     </select>
                 </div>
+                <fieldset class="fee-term-pick" aria-describedby="fee-term-help">
+                    <legend>These amounts are for <span class="required">*</span></legend>
+                    <div class="fee-term-options">
+                        <label><input type="checkbox" name="fee-term" value="First Term"> First Term</label>
+                        <label><input type="checkbox" name="fee-term" value="Second Term"> Second Term</label>
+                        <label><input type="checkbox" name="fee-term" value="Third Term"> Third Term</label>
+                    </div>
+                    <p id="fee-term-help" class="form-note">Tick more than one if they cost the same. Each term's fee is reused every year until you change it.</p>
+                </fieldset>
                 <div class="form-row form-row-2">
                     <div class="form-group">
                         <label for="fee-tuition">Tuition Fee (₦)</label>
-                        <input type="number" id="fee-tuition" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-tuition" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                     <div class="form-group">
                         <label for="fee-exam">Exam Fee (₦)</label>
-                        <input type="number" id="fee-exam" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-exam" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                 </div>
                 <div class="form-row form-row-2">
                     <div class="form-group">
                         <label for="fee-uniform">Uniform Fee (₦)</label>
-                        <input type="number" id="fee-uniform" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-uniform" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                     <div class="form-group">
                         <label for="fee-books">Books Fee (₦)</label>
-                        <input type="number" id="fee-books" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-books" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                 </div>
                 <div class="form-row form-row-2">
                     <div class="form-group">
                         <label for="fee-pta">PTA Fee (₦)</label>
-                        <input type="number" id="fee-pta" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-pta" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                     <div class="form-group">
                         <label for="fee-other">Other Fees (₦)</label>
-                        <input type="number" id="fee-other" min="0" step="0.01" placeholder="0.00">
+                        <input type="number" id="fee-other" min="0" step="1" placeholder="0" inputmode="numeric">
                     </div>
                 </div>
+                <p class="fee-form-total">Total for the term: <strong id="fee-form-total">₦0</strong></p>
                 <div class="form-actions">
                     <button class="btn" id="save-fee-structure-btn" onclick="saveFeeStructure()">
                         <i data-lucide="save"></i> Save Fee Structure
                     </button>
+                    <button type="button" class="btn btn-secondary" id="cancel-fee-edit-btn" onclick="resetFeeForm()" hidden>Cancel</button>
                 </div>
             </div>
 
@@ -1957,7 +1970,7 @@
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="js/financial-report-generator.js?v=20261214"></script>
+    <script src="js/financial-report-generator.js?v=20261228"></script>
 
     <!-- Design-only behaviour: navigation chrome, topbar, dashboard header. No business logic here. -->
 <script>

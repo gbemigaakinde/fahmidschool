@@ -1289,12 +1289,17 @@
 
     <div class="subsection">
       <h3>Setting fees for a class</h3>
-      <p>Fee structures are <strong>permanent per class</strong> — they apply every term until you change them. You do not need to set fees again at the start of each new term.</p>
+      <p>Each class has a separate fee for <strong>First, Second and Third Term</strong>. A term's fee is kept and used again every year until you change it, so you do not need to set fees at the start of each term.</p>
       <ol class="steps">
         <li><span class="step-num">1</span><span>In the "Configure Fee Structure" card, select a class from the <strong>Select Class</strong> dropdown.</span></li>
-        <li><span class="step-num">2</span><span>Fill in the fee amounts (in Naira) for each category: Tuition, Exam, Uniform, Books, PTA, and Other fees. Leave any unused categories as 0.</span></li>
-        <li><span class="step-num">3</span><span>Click <strong>Save Fee Structure</strong>. If a fee structure already exists for that class, you will be asked to confirm you want to update it.</span></li>
+        <li><span class="step-num">2</span><span>Tick the term or terms the amounts are for. For example, enter the First Term fee and tick <strong>First Term</strong>, then enter the lower fee and tick <strong>Second Term</strong> and <strong>Third Term</strong> together.</span></li>
+        <li><span class="step-num">3</span><span>Fill in the amounts (in whole Naira): Tuition, Exam, Uniform, Books, PTA and Other. Leave unused ones blank.</span></li>
+        <li><span class="step-num">4</span><span>Click <strong>Save Fee Structure</strong> and check the old and new amounts in the confirmation.</span></li>
       </ol>
+      <div class="callout callout-success">
+        <span class="callout-icon">✅</span>
+        <div class="callout-text">Closed terms never change when you edit a fee. Editing the term that is running now changes what pupils owe today, so set next year's First Term fee after this year's First Term has ended. If a term has no fee, old debts are still counted but the new term's fee cannot be paid until you set it.</div>
+      </div>
 
       <div class="screen-mock">
         <div class="screen-mock-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
@@ -1307,7 +1312,7 @@
             <div><label style="font-size:.65rem; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:.05em; display:block; margin-bottom:.25rem;">PTA Fee (₦)</label><div class="fake-input">2,000</div></div>
           </div>
           <div style="padding:.625rem .875rem; background:#ecfdf5; border-top:2px solid #0f9764; border-radius:6px; display:flex; justify-content:space-between; font-size:.8rem; font-weight:700;">
-            <span>Total per term:</span><span style="color:#0f9764; font-size:1rem;">₦25,000</span>
+            <span>First Term total:</span><span style="color:#0f9764; font-size:1rem;">₦25,000</span>
           </div>
         </div>
       </div>
@@ -1315,7 +1320,8 @@
 
     <div class="subsection">
       <h3>Editing an existing fee structure</h3>
-      <p>Scroll down to the <strong>Configured Fee Structures</strong> section. Each class is shown as a card with its breakdown. Click <span class="btn-preview btn-blue">✏️ Edit</span> on any card. The form at the top fills in with that class's current fees. Make your changes and click <strong>Update Fee Structure</strong>.</p>
+      <p>Scroll down to <strong>Configured Fee Structures</strong>. Each class card shows all three terms. Click <span class="btn-preview btn-blue">✏️ Edit</span> (or <strong>Set fee</strong>) on the term you want. The form fills in with that term's amounts. Make your changes and click <strong>Update Fee Structure</strong>. Only the ticked terms change.</p>
+      <p>A class whose fee was saved before term fees were introduced shows the same amount in all three terms until you change one.</p>
     </div>
 
     <div class="subsection">
@@ -1882,7 +1888,7 @@
           <tr><td>Add a public holiday</td><td>System &amp; Security → School Calendar → Add Non-School Day</td></tr>
           <tr><td>See who did what in the system</td><td>System &amp; Security → Audit Log</td></tr>
           <tr><td>Post a notice for all staff and pupils</td><td>Announcements → New Announcement</td></tr>
-          <tr><td>Change school fees</td><td>Finance → Fee Management → find the class card → Edit</td></tr>
+          <tr><td>Change school fees</td><td>Finance → Fee Management → find the class card → Edit on the term</td></tr>
           <tr><td>Export all pupils to Excel</td><td>User Management → Pupils → Excel button</td></tr>
           <tr><td>See financial collection summary</td><td>Finance → Financial Reports</td></tr>
         </tbody>
