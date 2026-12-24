@@ -969,6 +969,22 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
 .fee-total { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line-strong); }
 .fee-total span { font-weight: 600; color: var(--text-2); }
 .fee-total strong { font-family: var(--font-display); font-size: 1.5rem; letter-spacing: -.02em; color: var(--brand); }
+.fee-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+.fee-term { display: flex; flex-direction: column; min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--r-panel); }
+.fee-term--current { border-color: var(--brand); }
+.fee-term--empty { border-style: dashed; }
+.fee-term-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .5rem; }
+.fee-term-head h4 { margin: 0; font-size: 1rem; }
+.fee-term-tag { margin-left: .25rem; font-size: .75rem; font-weight: 600; color: var(--brand); }
+.fee-term-lines { flex: 1; }
+.fee-term-none { margin: 0; color: var(--text-3); }
+.fee-term-pick { margin: 0 0 1rem; padding: 0; border: 0; min-width: 0; }
+.fee-term-pick legend { margin-bottom: .5rem; padding: 0; font-weight: 600; }
+.fee-term-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.fee-term-options label { display: flex; align-items: center; gap: .5rem; min-height: 44px; margin: 0; padding: .5rem .875rem; border: 1px solid var(--line-strong); border-radius: var(--r-panel); cursor: pointer; }
+.fee-term-options input { width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--brand); }
+.fee-form-total { margin: 0 0 1rem; }
+#fee-missing-notice[hidden], #cancel-fee-edit-btn[hidden] { display: none; }
 
 /* School calendar and shared small helpers */
 .check-row { display: flex; align-items: center; gap: .625rem; margin: 0 0 1rem; font-size: .9375rem; font-weight: 500; color: var(--text-2); cursor: pointer; }
