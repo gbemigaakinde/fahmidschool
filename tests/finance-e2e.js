@@ -59,7 +59,7 @@ const apply = writes => {
 const deps = {
   fsGet: async p => { const r = getDoc(p); return r ? { id: p.split('/').pop(), data: JSON.parse(JSON.stringify(r.data)), updateTime: r.updateTime } : null; },
   fsQuery: async (env, c, filters) => [...store.entries()].filter(([k]) => k.startsWith(c + '/'))
-    .filter(([, r]) => filters.every(([f, v]) => r.data[f] === v)).map(([k, r]) => ({ id: k.split('/')[1], data: r.data })),
+    .filter(([, r]) => filters.every(([f, v]) => r.data[f] === v)).map(([k, r]) => ({ id: k.split('/')[1], data: JSON.parse(JSON.stringify(r.data)), updateTime: r.updateTime })),
   fsCommit: async (env, writes) => apply(writes),
   runTransaction: async (env, fn) => { const r = await fn('txn'); apply(r.writes); return r.value; },
   wSet, wUpdate, HttpError, requireUser: async () => ({ uid: 'admin1', email: 'a@x.com' }),
@@ -94,7 +94,7 @@ async function test(name, fn) {
   catch (e) { results.push([name, false, e.message]); console.log('FAIL', name, '\n     ', e.message.split('\n')[0]); }
 }
 const rejects = async (p, re) => { try { await p; } catch (e) { assert.match(e.message, re); return; } assert.fail('expected rejection ' + re); };
-const rollTo = async (s, t, ids) => { setTerm(s, t); return sync(ids, 'rollover'); };
+const rollTo = async (s, t, ids) => { setTerm(s, t); finance.clearFeeCache(); return sync(ids, 'rollover'); };
 
 (async () => {
   await test('basic fee, part payment, full payment', async () => {
@@ -176,9 +176,10 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); return sync(ids, 'rollover'
     seedPupil('p1', { exitTerm: 'Second Term' });
     assert.strictEqual((await both('p1', '2025/2026', 'Third Term')).amountDue, 0);
   });
-  await test('alumni: no position, no payment', async () => {
-    seedPupil('p1', { status: 'alumni' });
-    assert.ok((await view('p1')).reason); await rejects(pay('p1', 100), /no longer an active pupil/);
+  await test('alumni with no records: nothing owed, no payment, nothing invented', async () => {
+    seedPupil('p1', { status: 'alumni', isActive: false, class: { id: null }, graduationSession: '2025/2026' });
+    assert.ok((await view('p1')).reason); await rejects(pay('p1', 100), /Nothing is owed/);
+    assert.strictEqual([...store.keys()].filter(k => k.startsWith('payments/')).length, 0);
   });
   await test('class promotion between terms does not rewrite closed term', async () => {
     seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);
@@ -439,6 +440,107 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); return sync(ids, 'rollover'
     seedTerms('c1', 50000, 35000, 35000); seedPupil('p1', { feeAdjustmentPercent: -10 });
     assert.strictEqual((await both('p1')).amountDue, 45000);
     await rollTo('2025/2026', 'Second Term', ['p1']); assert.strictEqual((await both('p1')).amountDue, 31500);
+  });
+
+  // ───── former pupils ─────
+  const graduate = (id, session = SETTINGS.session, extra = {}) => put('pupils/' + id, { ...getDoc('pupils/' + id).data,
+    status: 'alumni', isActive: false, class: { id: null, name: null }, finalClass: 'Primary 1', graduationSession: session, ...extra });
+  const recordOf = (id, s, t) => (getDoc(`payments/${id}_${s.replace('/', '-')}_${t}`) || {}).data;
+  async function yearWithDebt(id) {          // ends Third Term 2025/2026 owing 90000 - 50000 = 40000
+    seedPupil(id); await sync([id], 'ensure'); await pay(id, 20000);
+    await rollTo('2025/2026', 'Second Term', [id]); await pay(id, 30000);
+    await rollTo('2025/2026', 'Third Term', [id]);
+    assert.strictEqual((await both(id)).balance, 40000);
+  }
+  await test('graduate debt: listed, payable in later terms, never re-billed', async () => {
+    await yearWithDebt('p1'); graduate('p1');
+    let v = await both('p1'); assert.strictEqual(v.balance, 40000); assert.strictEqual(v.amountDue, 30000);
+    assert.ok((await finance.getOutstandingFeesReport(null, '2025/2026', 'Third Term')).some(r => r.pupilId === 'p1' && r.balance === 40000));
+    seedFee('c1', 99999);                                        // fee changes never touch a graduate
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    v = await both('p1'); assert.strictEqual(v.balance, 40000); assert.strictEqual(v.amountDue, 0); assert.strictEqual(v.arrears, 40000);
+    await rejects(pay('p1', 40001), /Overpayment/);
+    const r = await pay('p1', 15000); assert.strictEqual(r.newBalance, 25000); assert.strictEqual(r.arrearsPayment, 15000); assert.strictEqual(r.currentTermPayment, 0);
+    v = await both('p1'); assert.strictEqual(v.balance, 25000); assert.strictEqual(v.totalPaid, 15000);
+    assert.strictEqual(recordOf('p1', '2026/2027', 'First Term').debtOnly, true);
+    await rollTo('2026/2027', 'Second Term', ['p1']);
+    v = await both('p1'); assert.strictEqual(v.balance, 25000); assert.strictEqual(v.totalPaid, 0);
+    await pay('p1', 5000); await rollTo('2027/2028', 'First Term', ['p1']);
+    assert.strictEqual((await both('p1')).balance, 20000);
+    assert.strictEqual((await both('p1', '2025/2026', 'Third Term')).balance, 40000, 'history unchanged');
+    assert.strictEqual((await both('p1', '2026/2027', 'First Term')).balance, 25000, 'history of paid term');
+    await pay('p1', 20000); assert.strictEqual((await both('p1')).balance, 0);
+    await rejects(pay('p1', 1), /Nothing is owed/);
+    await rollTo('2027/2028', 'Second Term', ['p1']); assert.ok((await view('p1')).reason);
+    assert.ok(!(await finance.getOutstandingFeesReport(null, '2027/2028', 'Second Term')).length);
+  });
+  await test('graduate paying in their final term keeps the fee on that record', async () => {
+    await yearWithDebt('p1'); graduate('p1'); await pay('p1', 40000);
+    const d = recordOf('p1', '2025/2026', 'Third Term'); assert.strictEqual(d.amountDue, 30000); assert.strictEqual(d.balance, 0); assert.strictEqual(d.totalDue, 40000);
+    assert.strictEqual((await both('p1')).balance, 0);
+  });
+  await test('approved after the new session started: the new First Term is not owed', async () => {
+    await yearWithDebt('p1'); seedFee('c1', 30000);
+    await rollTo('2026/2027', 'First Term', ['p1']);            // phantom First Term record
+    graduate('p1', '2025/2026');
+    let v = await both('p1'); assert.strictEqual(v.balance, 40000); assert.strictEqual(v.amountDue, 0);
+    await pay('p1', 10000); v = await both('p1'); assert.strictEqual(v.balance, 30000);
+    assert.strictEqual(recordOf('p1', '2026/2027', 'First Term').amountDue, 0);
+  });
+  await test('promotion job does not bill a pupil who is graduating late', async () => {
+    await yearWithDebt('p1'); setTerm('2026/2027', 'First Term');
+    await worker.financeSync({}, {}, { pupilIds: ['p1'], mode: 'promotion', fromSession: '2025/2026', leavingIds: ['p1'] });
+    assert.ok(!recordOf('p1', '2026/2027', 'First Term')); assert.ok(recordOf('p1', '2025/2026', 'Third Term').sealedAt);
+    graduate('p1', '2025/2026'); assert.strictEqual((await both('p1')).balance, 40000);
+  });
+  await test('former pupil with exit term, and restore to active', async () => {
+    await yearWithDebt('p1'); graduate('p1', undefined, { graduationSession: null, exitSession: '2025/2026', exitTerm: 'Third Term' });
+    await rollTo('2026/2027', 'First Term', ['p1']); await pay('p1', 10000);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, status: 'active', isActive: true, class: { id: 'c1', name: 'Primary 1' }, exitSession: null, exitTerm: null });
+    await sync(['p1'], 'rollover');
+    assert.strictEqual(recordOf('p1', '2026/2027', 'First Term').debtOnly, false);
+    const v = await both('p1'); assert.strictEqual(v.totalPaid, 10000); assert.strictEqual(v.balance, 40000 + 30000 - 10000);
+  });
+
+  // ───── skipped terms ─────
+  const fees3 = (a, b, c) => seedTerms('c1', a, b, c);
+  async function openFirst(id) {             // owes First Term; fee then raised with no further sync
+    fees3(50000, 30000, 30000); seedPupil(id); await sync([id], 'ensure'); await pay(id, 10000); fees3(55000, 30000, 30000);
+  }
+  await test('First -> Third: First Term is recalculated, Second billed once', async () => {
+    await openFirst('p1'); await rollTo('2025/2026', 'Third Term', ['p1']);
+    const v = await both('p1'); assert.strictEqual(v.arrears, 45000 + 30000); assert.strictEqual(v.balance, 105000);
+    assert.ok(recordOf('p1', '2025/2026', 'First Term').sealedAt); assert.strictEqual(recordOf('p1', '2025/2026', 'First Term').balance, 45000);
+    assert.strictEqual(recordOf('p1', '2025/2026', 'Second Term').balance, 75000);
+    fees3(99000, 99000, 30000); await sync(['p1'], 'rollover'); assert.strictEqual((await both('p1')).arrears, 75000, 'closed terms frozen');
+  });
+  await test('First -> Third: payment before anyone runs the rollover', async () => {
+    await openFirst('p1'); setTerm('2025/2026', 'Third Term'); finance.clearFeeCache();
+    const r = await pay('p1', 75000); assert.strictEqual(r.arrearsPayment, 75000); assert.strictEqual(r.newBalance, 30000);
+    assert.strictEqual((await both('p1')).balance, 30000);
+  });
+  await test('Third -> Second of next session', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await rollTo('2025/2026', 'Third Term', ['p1']); seedFee('c1', 40000);
+    await rollTo('2026/2027', 'Second Term', ['p1']);
+    const v = await both('p1'); assert.strictEqual(v.arrears, 30000 + 30000 + 40000 + 40000);
+  });
+  await test('jump after the pupil left: their last term is still recalculated', async () => {
+    await openFirst('p1'); put('pupils/p1', { ...getDoc('pupils/p1').data, exitSession: '2025/2026', exitTerm: 'First Term' });
+    await rollTo('2025/2026', 'Third Term', ['p1']);
+    assert.strictEqual((await both('p1')).balance, 45000);
+  });
+  await test('admitted during a skipped run: every term since joining is recorded', async () => {
+    seedPupil('p1', { admissionTerm: 'Second Term' }); setTerm('2025/2026', 'Second Term');
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    assert.ok(recordOf('p1', '2025/2026', 'Second Term').sealedAt); assert.ok(!recordOf('p1', '2025/2026', 'First Term'));
+    assert.strictEqual((await both('p1')).arrears, 60000);
+  });
+  await test('old records already carried forward by an earlier jump are left alone', async () => {
+    fees3(70000, 30000, 30000); seedPupil('p1');
+    put('payments/p1_2025-2026_First Term', { pupilId: 'p1', classId: 'c1', session: '2025/2026', term: 'First Term', baseFee: 50000, amountDue: 50000, arrears: 0, totalDue: 50000, totalPaid: 0, balance: 50000 });
+    put('payments/p1_2025-2026_Third Term', { pupilId: 'p1', classId: 'c1', session: '2025/2026', term: 'Third Term', baseFee: 30000, amountDue: 30000, arrears: 50000, totalDue: 80000, totalPaid: 0, balance: 80000 });
+    setTerm('2025/2026', 'Third Term'); await sync(['p1'], 'rollover');
+    assert.strictEqual(recordOf('p1', '2025/2026', 'First Term').balance, 50000);
   });
 
   const failed = results.filter(r => !r[1]);

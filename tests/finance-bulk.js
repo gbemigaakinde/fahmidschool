@@ -62,7 +62,7 @@ const apply = writes => {
 const deps = {
   fsGet: async p => { const r = getDoc(p); return r ? { id: p.split('/').pop(), data: JSON.parse(JSON.stringify(r.data)), updateTime: r.updateTime } : null; },
   fsQuery: async (env, c, filters) => [...store.entries()].filter(([k]) => k.startsWith(c + '/'))
-    .filter(([, r]) => filters.every(([f, v]) => r.data[f] === v)).map(([k, r]) => ({ id: k.split('/')[1], data: r.data })),
+    .filter(([, r]) => filters.every(([f, v]) => r.data[f] === v)).map(([k, r]) => ({ id: k.split('/')[1], data: JSON.parse(JSON.stringify(r.data)), updateTime: r.updateTime })),
   fsCommit: async (env, writes) => apply(writes),
   runTransaction: async (env, fn) => { const r = await fn('txn'); apply(r.writes); return r.value; },
   wSet, wUpdate, HttpError, requireUser: async () => ({ uid: 'admin1', email: 'a@x.com' }),
@@ -124,19 +124,58 @@ const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct|
   const save = m => put('pupils/' + m.id, doc(m));
   pupils.forEach(save);
   const bad = []; const chk = (c, msg) => { if (!c && bad.length < 25) bad.push(msg); };
-  let payments = 0, rejected = 0;
+  let payments = 0, rejected = 0, grads = 0, skips = 0, debtPays = 0;
+  // Terms the school never switches to (never more than two in a row, never the first or last).
+  const skipped = new Set();
+  for (let i = 1; i < 8; i++) if (rnd() < .2 && !(skipped.has(i - 1) && skipped.has(i - 2))) skipped.add(i);
+  const enr = (m, h) => h >= m.adm && (m.ex === null || h <= m.ex);
+  async function graduate(list, session) {
+    if (!list.length) return;
+    for (let i = 0; i < list.length; i += 4) {
+      const ids = list.slice(i, i + 4).map(m => m.id);
+      await worker.financeSync({}, {}, { pupilIds: ids, mode: 'promotion', fromSession: session, leavingIds: ids });
+    }
+    for (const m of list) {
+      m.grad = true; grads++;
+      put('pupils/' + m.id, { ...doc(m), status: 'alumni', isActive: false, class: { id: null, name: null }, finalClass: m.cls, graduationSession: session });
+    }
+  }
   for (let pi = 0; pi < PER.length; pi++) {
-    const [s, t] = PER[pi]; setTerm(s, t); finance.clearFeeCache();
+    const [s, t] = PER[pi];
+    if (skipped.has(pi)) {                        // billed when the next run closes it, at today's fees
+      skips++;
+      for (const m of pupils) {
+        if (m.grad) { m.close[pi] = m.close[pi - 1]; continue; }
+        m.close[pi] = (m.close[pi - 1] || 0) + (enr(m, pi) ? adj(m, fees[m.cls][pi % 3]) : 0);
+      }
+      continue;
+    }
+    setTerm(s, t); finance.clearFeeCache();
     if (pi > 0) { for (let i = 0; i < N; i += 4) await sync(pupils.slice(i, i + 4).map(m => m.id), 'rollover'); }
     else { for (let i = 0; i < N; i += 6) await sync(pupils.slice(i, i + 6).map(m => m.id), 'ensure'); }
+    // some are approved for graduation only after the new session has started
+    if (t === 'First Term' && pi > 0) await graduate(pupils.filter(m => !m.grad && m.cls === 'c2' && m.ex === null && m.adm < pi && rnd() < .1), PER[pi - 1][0]);
     // mid-term edits
-    for (const m of pupils) { if (rnd() < .08) { m.pct = pick([0,-10,-25,-100]); save(m); } if (rnd() < .03) { m.fix = pick([0,-1000,2000]); save(m); } }
+    for (const m of pupils) { if (m.grad) continue; if (rnd() < .08) { m.pct = pick([0,-10,-25,-100]); save(m); } if (rnd() < .03) { m.fix = pick([0,-1000,2000]); save(m); } }
     // edit ANY term's fee, not only the running one; closed terms must not move
     if (rnd() < .7) { const i = ri(0, 2); fees.c1[i] += 2000; fees.c2[i] += 3000; setFees(); }
     // "Migrate Arrears" pressed again after those edits
     if (pi > 0 && rnd() < .6) { for (let i = 0; i < N; i += 4) await sync(pupils.slice(i, i + 4).map(m => m.id), 'rollover'); }
     // payments
     for (const m of pupils) {
+      if (m.grad) {
+        const owe = m.close[pi - 1] || 0, v = await both(m.id, s, t);
+        chk(v.balance === owe && (v.amountDue || 0) === 0, `GRAD ${m.id} ${s} ${t}: ${v.balance}/${owe} due ${v.amountDue}`);
+        let paid = 0;
+        if (rnd() < .6) {
+          const rem = owe, amt = rnd() < .15 ? rem + 1 : ri(1, Math.max(1, rem));
+          try { await pay(m.id, amt, s, t); paid = amt; payments++; debtPays++; chk(amt <= rem, 'grad overpay accepted ' + m.id); }
+          catch (e) { rejected++; chk(amt > rem || rem <= 0, `grad unexpected reject ${m.id} ${amt}/${rem}: ${e.message.split('\n')[0]}`); }
+        }
+        const v2 = await both(m.id, s, t);
+        chk((v2.balance || 0) === owe - paid && (v2.totalPaid || 0) === paid, `GRAD after ${m.id} ${s} ${t}: ${v2.balance}/${owe - paid}`);
+        m.close[pi] = owe - paid; m.paid[pi] = paid; continue;
+      }
       const enrolled = pi >= m.adm && (m.ex === null || pi <= m.ex);
       const prev = pi > 0 ? (m.close[pi - 1] || 0) : 0;
       const v = await both(m.id, s, t); const expDue = enrolled ? adj(m, fees[m.cls][pi % 3]) : 0;
@@ -153,12 +192,13 @@ const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct|
       m.close[pi] = (enrolled || prev > 0) ? exp : 0; m.paid[pi] = paid;
     }
     // end of session: promote some (class changes before next rollover)
-    if (t === 'Third Term' && pi < 8) for (const m of pupils) if (m.cls === 'c1' && rnd() < .6) { m.cls = 'c2'; save(m); }
-    else if (t === 'Third Term') {}
+    if (t === 'Third Term' && pi < 8) for (const m of pupils) if (!m.grad && m.cls === 'c1' && rnd() < .6) { m.cls = 'c2'; m.movedAt = pi; save(m); }
+    if (t === 'Third Term' && pi < 8) await graduate(pupils.filter(m => !m.grad && m.cls === 'c2' && m.ex === null && m.movedAt !== pi && m.adm <= pi && rnd() < .15), s);
     // historical frozen views: every closed term of every pupil must still equal what was closed with
     if (pi < 8) {} 
     for (let h = 0; h <= pi; h++) for (const m of pupils.filter((_, j) => j % 7 === 0)) {
       if (h === pi) continue; // current term is live
+      if (skipped.has(h) && !m.grad && !getDoc(`payments/${m.id}_${PER[h][0].replace('/', '-')}_${PER[h][1]}`)) continue;
       const enr = h >= m.adm && (m.ex === null || h <= m.ex); const prev = h > 0 ? (m.close[h - 1] || 0) : 0;
       if (!enr && prev === 0) continue;
       const v = await view(m.id, PER[h][0], PER[h][1]);
@@ -168,6 +208,6 @@ const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct|
   // summary == sum of per-pupil, final term
   const [s, t] = PER[8]; const sum = await finance.getFinancialSummary(s, t); let tot = 0; for (const m of pupils) tot += (await view(m.id, s, t)).balance;
   chk(sum.totalOutstanding === tot, `summary ${sum.totalOutstanding} vs sum ${tot}`);
-  console.log(`seed ${process.argv[2]||1}: ${payments} payments, ${rejected} rejected, ${bad.length} mismatches`); bad.forEach(b => console.log('  ', b));
+  console.log(`seed ${process.argv[2]||1}: ${payments} payments, ${rejected} rejected, ${grads} graduates (${debtPays} debt payments), ${skips} skipped terms, ${bad.length} mismatches`); bad.forEach(b => console.log('  ', b));
   process.exit(bad.length ? 1 : 0);
 })();
