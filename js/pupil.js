@@ -869,11 +869,16 @@ async function loadFeeBalance() {
         const balance = result.balance;
         const status = result.status;
 
+        const feeMissing = result.feeMissing === true;
         let statusColor = '#f44336';
         let statusText = 'Outstanding Balance';
         let statusIcon = 'alert-circle';
 
-        if (balance <= 0) {
+        if (feeMissing && balance <= 0) {
+            statusColor = '#64748b';
+            statusText = 'Term fee not yet published';
+            statusIcon = 'info';
+        } else if (balance <= 0) {
             statusColor = '#4CAF50';
             statusText = 'Fully Paid';
             statusIcon = 'check-circle';
@@ -884,7 +889,13 @@ async function loadFeeBalance() {
         }
 
         let specialCaseBadge = '';
-        if (amountDue === 0 && baseFee > 0) {
+        if (feeMissing) {
+            specialCaseBadge = `
+                <div class="alert alert-info" role="status">
+                    <span>The ${currentTerm} fee has not been published yet. Amounts from earlier terms are shown below.</span>
+                </div>
+            `;
+        } else if (amountDue === 0 && baseFee > 0) {
             specialCaseBadge = `
                 <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
                     <strong><i data-lucide="graduation-cap" class="pp-inline-icon" aria-hidden="true"></i> FREE EDUCATION APPLIED</strong>
@@ -900,7 +911,7 @@ async function loadFeeBalance() {
                 <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
                     <strong><i data-lucide="badge-percent" class="pp-inline-icon" aria-hidden="true"></i> SCHOLARSHIP/DISCOUNT APPLIED</strong>
                     <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-                        ${discountPercent}% reduction • Saving ₦${discount.toLocaleString()} per term
+                        ${discountPercent}% reduction • Saving ₦${discount.toLocaleString()} this term
                     </p>
                 </div>
             `;
@@ -952,7 +963,7 @@ async function loadFeeBalance() {
 
                 <div style="text-align: center; padding: var(--space-xl); background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; border-radius: var(--radius-lg);">
                     <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; margin-bottom: var(--space-xs);">Current Term Fee</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700;">₦${amountDue.toLocaleString()}</div>
+                    <div style="font-size: var(--text-3xl); font-weight: 700;">${feeMissing ? 'Not set' : `₦${amountDue.toLocaleString()}`}</div>
                     ${amountDue !== baseFee ? `<div style="font-size: var(--text-xs); opacity: 0.8; margin-top: var(--space-xs);">Base: ₦${baseFee.toLocaleString()}</div>` : ''}
                 </div>
 
@@ -981,12 +992,14 @@ async function loadFeeBalance() {
             <div style="margin-top: var(--space-xl); padding: var(--space-lg); background: ${balance > 0 ? '#fef2f2' : '#f0fdf4'}; border: 2px solid ${balance > 0 ? '#dc3545' : '#4CAF50'}; border-radius: var(--radius-md);">
                 <h4 style="margin: 0 0 var(--space-sm); color: ${balance > 0 ? '#991b1b' : '#065f46'}; display: flex; align-items: center; gap: var(--space-sm);">
                     <i data-lucide="${balance > 0 ? 'alert-triangle' : 'check-circle'}" style="width: 18px; height: 18px;"></i>
-                    ${balance > 0 ? 'Payment Required' : 'Term Fees Paid'}
+                    ${balance > 0 ? 'Payment Required' : feeMissing ? 'Term Fee Not Set' : 'Term Fees Paid'}
                 </h4>
                 <p style="margin: 0; font-size: var(--text-sm); color: ${balance > 0 ? '#7f1d1d' : '#14532d'};">
                     ${balance > 0
                         ? `Outstanding balance of ₦${balance.toLocaleString()} for ${currentTerm}. Please visit the school office.`
-                        : `All fees for ${currentTerm} have been paid in full. Thank you!`}
+                        : feeMissing
+                            ? `Nothing is owed from earlier terms. The ${currentTerm} fee has not been published yet.`
+                            : `All fees for ${currentTerm} have been paid in full. Thank you!`}
                 </p>
             </div>
         `;

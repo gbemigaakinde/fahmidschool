@@ -200,8 +200,8 @@ async function gatherFinancialData() {
       feeStructures.push({
         classId: data.classId,
         className: data.className,
-        total: data.total || 0,
-        fees: data.fees || {}
+        total: window.finance.feeForTerm(data, term) || 0,
+        fees: (data.terms ? data.terms[term]?.fees : data.fees) || {}
       });
     });
     

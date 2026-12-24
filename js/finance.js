@@ -1,12 +1,17 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Finance Management Module
- * @version 5.0.0
- * @date 2026-11-30
+ * @version 6.0.0
+ * @date 2026-12-24
  *
  * This file is the ONE place where fees, arrears, balances and payments are
  * calculated. The admin portal, the pupil portal and the receipt page all
  * call into it, so they can never disagree with each other.
+ *
+ * FEES ARE PER CLASS AND PER TERM (6.0.0). fee_structures/fee_<classId> holds
+ *   terms: { 'First Term': {fees, total}, 'Second Term': {...}, 'Third Term': {...} }
+ * with no session in it, so a term's fee is reused every year until changed.
+ * A record saved before 6.0.0 has one top-level `total`; it counts for all terms.
  */
 
 'use strict';
@@ -126,14 +131,23 @@ const finance = {
 
   // ───────────────────────── balances and arrears ─────────────────────────
 
+  /** The class fee for one term, or null when none has been set for it. */
+  feeForTerm(feeData, term) {
+    if (!feeData) return null;
+    // Once a record has per-term fees, only those count: a missing term is "not set".
+    const source = feeData.terms ? feeData.terms[term] : feeData;
+    const total = Math.round(Number(source && source.total) || 0);
+    return total > 0 ? total : null;
+  },
+
   // Fee structures change rarely, but reports ask for the same class's fee once per pupil.
   // Remember each one for 30 seconds so a report reads it once, not hundreds of times.
   _feeMemo: {},
-  async _feeTotal(classId) {
+  async _feeData(classId) {
     const hit = this._feeMemo[classId];
     if (hit && Date.now() - hit.at < 30000) return hit.value;
     const feeDoc = await db.collection('fee_structures').doc(`fee_${classId}`).get();
-    const value = feeDoc.exists ? Math.max(0, Math.round(Number(feeDoc.data().total) || 0)) : null;
+    const value = feeDoc.exists ? feeDoc.data() : null;
     this._feeMemo[classId] = { value, at: Date.now() };
     return value;
   },
@@ -202,34 +216,39 @@ const finance = {
       } catch (e) { /* no usable record: fall through to the live calculation */ }
     }
 
-    const classId = this.getClassIdSafely(pupilData);
+    let record = null;
+    try {
+      const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
+      if (d.exists) record = d.data();
+    } catch (e) { /* no payment record yet */ }
+
+    // A pupil promoted before the year ended stays billed at the old class for that term (heldClassId).
+    const held = record && record.heldClassId;
+    const classId = held || this.getClassIdSafely(pupilData);
     if (!classId) return empty('Invalid class data - contact admin');
 
-    const className = pupilData.class?.name || 'Unknown';
+    const className = (held ? record.className : pupilData.class?.name) || 'Unknown';
 
-    const feeTotal = await this._feeTotal(classId);
-    if (feeTotal === null) {
-      return empty('No fee structure configured for this class', { classId, className });
-    }
-
-    const baseFee   = feeTotal;
+    const feeData   = await this._feeData(classId);
+    const termFee   = this.feeForTerm(feeData, term);
+    const baseFee   = termFee || 0;
     const enrolled  = this.isEnrolled(pupilData, session, term);
-    const amountDue = enrolled ? this.calculateAdjustedFee(pupilData, baseFee, term, session) : 0;
+    const feeMissing = enrolled && termFee === null;
+    const amountDue = enrolled && !feeMissing ? this.calculateAdjustedFee(pupilData, baseFee, term, session) : 0;
 
+    // Worked out even when this term has no fee yet: an old debt must never disappear.
     const arrears = await this.calculateCompleteArrears(pupilId, session, term, _depth);
+
+    const totalPaid = record ? Math.max(0, Math.round(Number(record.totalPaid) || 0)) : 0;
 
     // A pupil who is not enrolled and owes nothing from before has no position at all
     if (!enrolled && arrears === 0) {
       return empty('Not enrolled for this term', { classId, className });
     }
-
-    let totalPaid = 0;
-    try {
-      const paymentDoc = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
-      if (paymentDoc.exists) {
-        totalPaid = Math.max(0, Math.round(Number(paymentDoc.data().totalPaid) || 0));
-      }
-    } catch (e) { /* no payment doc yet */ }
+    if (feeMissing && arrears === 0 && totalPaid === 0) {
+      return empty(feeData ? `No ${term} fee has been set for this class` : 'No fee structure configured for this class',
+        { classId, className, feeMissing: true });
+    }
 
     const totalDue   = amountDue + arrears;
     const rawBalance = totalDue - totalPaid;
@@ -239,7 +258,7 @@ const finance = {
     return {
       pupilId, pupilName: pupilData.name, classId, className, session, term,
       baseFee, amountDue, arrears, totalDue, totalPaid, balance, credit,
-      enrolled,
+      enrolled, feeMissing,
       status: this.computeStatus(totalDue, totalPaid, arrears)
     };
   },

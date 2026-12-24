@@ -516,6 +516,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const oldTerm      = oldSettings.term;
       const oldSession   = oldSettings.session;
       const session      = `${startYear}/${endYear}`;
+      // A new session is a new term for fees, even if the term name is the same.
+      const periodChanged = !!oldTerm && (oldTerm !== newTerm || oldSession !== session);
+
+      if (periodChanged) {
+        const missing = await classesMissingFee(newTerm);
+        if (missing.length && !confirm(
+          `${missingFeeText(missing, newTerm)}\n\n` +
+          'Those pupils cannot pay the new term fee until you set it in Fee Management.\n\nChange the term anyway?'
+        )) return;
+      }
 
       // Lock the outgoing term's report cards BEFORE the term/session changes,
       // while their data and "next term begins" date are still in place.
@@ -541,9 +551,12 @@ document.addEventListener('DOMContentLoaded', () => {
         resumptionDate: firebase.firestore.Timestamp.fromDate(new Date(resumptionDate)),
         updatedAt:     firebase.firestore.FieldValue.serverTimestamp()
       }, { merge: true });
+      window.SessionCache?.clearCache('settings');
 
-      // Auto-migrate arrears if term changed within the same session
-      if (oldTerm && oldTerm !== newTerm && oldSession === session) {
+      window.finance?.clearFeeCache?.();
+
+      // Carry arrears forward whenever the term or session changes
+      if (periodChanged) {
         console.log(`⚠️ Term changed: ${oldTerm} → ${newTerm}`);
         console.log('🔄 Automatically migrating arrears...');
 
@@ -1174,6 +1187,7 @@ async function togglePromotionPeriod() {
       promotionPeriodActive: newStatus,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
+    window.SessionCache?.clearCache('settings');
     
     window.showToast?.(
       `✓ Promotion period ${newStatus ? 'opened' : 'closed'} successfully`,
@@ -1603,6 +1617,23 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       }
     }
 
+    // Fees: write down each moving pupil's bill BEFORE their class changes. Promoting before the
+    // school year is over keeps the running term billed at the class they are leaving.
+    const feeIds = promotedList.concat(Array.from(overrideMap.keys()));
+    const feeSettings = await window.getCurrentSettings(true);   // fresh, not the 5-minute cache
+    const stillSameSession = data.fromSession === feeSettings.session;
+    const billedTerm = stillSameSession ? feeSettings.term : 'Third Term';
+    const fromFee = await db.collection('fee_structures').doc(`fee_${data.fromClass.id}`).get();
+    if (fromFee.exists && window.finance.feeForTerm(fromFee.data(), billedTerm) === null) {
+      throw new Error(`Set the ${billedTerm} fee for ${data.fromClass.name} in Fee Management before promoting, or that term would not be billed.`);
+    }
+    if (feeIds.length) {
+      const prepared = await syncPupils(feeIds, 'promotion', { fromSession: data.fromSession });
+      if (prepared.errors > 0) {
+        throw new Error('Fee records could not be saved before promotion. Nothing was moved; please try again.');
+      }
+    }
+
     // Step 3: write in safe batches. Each pupil is stamped with lastPromotionId, so if a run
     // dies half way, a retry skips pupils that were already handled instead of duplicating them.
     const BATCH_SIZE = 400;
@@ -1766,6 +1797,17 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     totalOperations++;
     await commitCurrentBatch();
     completed = true;
+
+    // Promoted after the new session began: this term's bill now follows the new class.
+    if (!stillSameSession && feeIds.length) {
+      try {
+        window.finance.clearFeeCache();
+        await syncPupils(feeIds, 'rollover');
+      } catch (e) {
+        console.warn('Could not refresh fee records after promotion:', e.message);
+        window.showToast?.('Promotion done, but fee records need refreshing: use "Migrate Arrears" in Fee Management.', 'warning', 9000);
+      }
+    }
 
     console.log(`Promotion completed: ${promotedList.length} promoted, ${heldList.length} held, ${overrideMap.size} overrides, ${skipped} already done, ${totalOperations} operations`);
     return { promoted: promotedList.length, held: heldList.length, overrides: overrideMap.size, skipped };
@@ -4032,21 +4074,101 @@ async function populateFeeClassSelector() {
   }
 }
 
+/* Fees are kept per class AND per term, with no session: a term's fee is reused every
+   year until it is changed. A record saved before this has one total for all terms. */
+const FEE_TERMS = ['First Term', 'Second Term', 'Third Term'];
+const FEE_FIELDS = [
+  ['tuition', 'fee-tuition'], ['exam_fee', 'fee-exam'], ['uniform', 'fee-uniform'],
+  ['books', 'fee-books'], ['pta', 'fee-pta'], ['other', 'fee-other']
+];
+const feeNaira = n => `₦${Number(n || 0).toLocaleString()}`;
+
+/** { 'First Term': {fees, total}, ... } holding only the terms that have a fee. */
+function feeTermsOf(data) {
+  const out = {};
+  FEE_TERMS.forEach(term => {
+    const total = window.finance.feeForTerm(data, term);
+    if (total === null) return;
+    const source = data.terms ? data.terms[term] : data;
+    out[term] = { fees: source.fees || {}, total };
+  });
+  return out;
+}
+
+const sameFee = (a, b) => !!a && !!b && a.total === b.total &&
+  FEE_FIELDS.every(([key]) => Number(a.fees[key] || 0) === Number(b.fees[key] || 0));
+
+/** Names of classes that have no fee for this term. */
+async function classesMissingFee(term) {
+  const [classes, fees] = await Promise.all([
+    db.collection('classes').get(), db.collection('fee_structures').get()
+  ]);
+  const byClass = {};
+  fees.forEach(d => { byClass[d.id] = d.data(); });
+  return classes.docs
+    .filter(c => window.finance.feeForTerm(byClass[`fee_${c.id}`], term) === null)
+    .map(c => c.data().name || c.id)
+    .sort();
+}
+window.classesMissingFee = classesMissingFee;
+
+function missingFeeText(names, term) {
+  const list = names.length > 6 ? `${names.slice(0, 6).join(', ')} and ${names.length - 6} more` : names.join(', ');
+  return `No ${term} fee is set for: ${list}.`;
+}
+
+async function renderFeeMissingNotice() {
+  const box = document.getElementById('fee-missing-notice');
+  if (!box) return;
+  box.hidden = true;
+  try {
+    const settings = await window.getCurrentSettings();
+    const names = await classesMissingFee(settings.term);
+    if (!names.length) return;
+    box.textContent = `${missingFeeText(names, settings.term)} Pupils in these classes cannot pay this term's fee until it is set. Old debts are still counted.`;
+    box.hidden = false;
+  } catch (e) {
+    console.warn('Could not check for missing fees:', e.message);
+  }
+}
+
+function feeTermBlock(data, term, entry, currentTerm) {
+  const lines = entry ? Object.entries(entry.fees)
+    .filter(([, value]) => Number(value) > 0)
+    .map(([key, value]) => `
+      <div class="fee-line">
+        <span>${key === 'pta' ? 'PTA' : AdminUI.esc(key.replace(/_/g, ' '))}</span>
+        <strong>${feeNaira(value)}</strong>
+      </div>`).join('') : '';
+  return `
+    <section class="fee-term${entry ? '' : ' fee-term--empty'}${term === currentTerm ? ' fee-term--current' : ''}">
+      <header class="fee-term-head">
+        <h4>${term}${term === currentTerm ? ' <span class="fee-term-tag">Now</span>' : ''}</h4>
+        <button class="btn btn-small btn-secondary" onclick="editFeeStructure('${data.id}', '${term}')"
+                aria-label="${entry ? 'Edit' : 'Set'} ${term} fee for ${AdminUI.esc(data.className)}">${entry ? 'Edit' : 'Set fee'}</button>
+      </header>
+      ${entry
+        ? `<div class="fee-term-lines">${lines}</div>
+           <div class="fee-total"><span>Total</span><strong>${feeNaira(entry.total)}</strong></div>`
+        : '<p class="fee-term-none">Not set</p>'}
+    </section>`;
+}
+
 /**
- *  Load Fee Structures (Class-Based Display)
+ *  Load Fee Structures (one card per class, three terms each)
  */
 async function loadFeeStructures() {
   const container = document.getElementById('fee-structures-list');
   if (!container) return;
-  
+
   container.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading fee structures…</p></div>';
-  
+  renderFeeMissingNotice();
+
   try {
-    // Query ALL fee structures (no session filter)
-    const snapshot = await db.collection('fee_structures').get();
-    
-    console.log(`Found ${snapshot.size} fee structures`);
-    
+    const [snapshot, settings] = await Promise.all([
+      db.collection('fee_structures').get(), window.getCurrentSettings()
+    ]);
+
     if (snapshot.empty) {
       AdminUI.showEmpty(container, {
         art: 'coins',
@@ -4055,94 +4177,53 @@ async function loadFeeStructures() {
       });
       return;
     }
-    
+
     // Check for duplicates by classId
     const feesByClass = new Map();
-    
     snapshot.forEach(doc => {
       const data = doc.data();
-      const classId = data.classId;
-      
-      if (!feesByClass.has(classId)) {
-        feesByClass.set(classId, []);
-      }
-      
-      feesByClass.get(classId).push({
-        id: doc.id,
-        ...data
-      });
+      if (!feesByClass.has(data.classId)) feesByClass.set(data.classId, []);
+      feesByClass.get(data.classId).push({ id: doc.id, ...data });
     });
-    
-    // Log duplicates
-    feesByClass.forEach((fees, classId) => {
-      if (fees.length > 1) {
-        console.warn(`⚠️ DUPLICATE DETECTED: ${fees.length} fee structures for class ${classId}`);
-        console.warn('   IDs:', fees.map(f => f.id));
-      }
-    });
-    
-    // Render each unique class (show most recent if duplicates exist)
+
     AdminUI.paginate({
       target: container,
       items: Array.from(feesByClass.entries()),
       pageSize: 6,
       label: 'classes',
       render: ([classId, fees]) => {
-      // If duplicates exist, use the most recently updated
-      const feeToShow = fees.length > 1
-        ? fees.reduce((latest, current) => {
-            const latestTime = latest.updatedAt?.toMillis() || 0;
-            const currentTime = current.updatedAt?.toMillis() || 0;
-            return currentTime > latestTime ? current : latest;
-          })
-        : fees[0];
-      
-      const data = feeToShow;
-      
-      const feeItems = Object.entries(data.fees || {})
-        .map(([key, value]) => `
-          <div class="fee-line">
-            <span>${key.toLowerCase() === 'pta' ? 'PTA' : key.replace(/_/g, ' ')}</span>
-            <strong>₦${parseFloat(value).toLocaleString()}</strong>
+        // The record the money is calculated from is always fee_<classId>.
+        const data = fees.find(f => f.id === `fee_${classId}`) || fees[0];
+        const terms = feeTermsOf(data);
+
+        const card = document.createElement('div');
+        card.className = 'fee-structure-card';
+        card.innerHTML = `
+          ${fees.length > 1 ? `
+            <div class="alert alert-warning fee-dup-note">
+              <span><strong>Note:</strong> ${fees.length} duplicate fee records exist for this class. Showing the one in use.</span>
+              <button class="btn btn-small btn-secondary" onclick="fixDuplicateFees('${classId}')">Fix duplicates</button>
+            </div>
+          ` : ''}
+
+          <div class="fee-card-head">
+            <div>
+              <h3>${AdminUI.esc(data.className)}</h3>
+              <p>Each term's fee repeats every session until you change it</p>
+            </div>
+            <div class="fee-card-actions">
+              <button class="btn btn-small btn-danger" onclick="deleteFeeStructure('${data.id}', '${AdminUI.esc(data.className)}')">Delete</button>
+            </div>
           </div>
-        `).join('');
 
-      const card = document.createElement('div');
-      card.className = 'fee-structure-card';
-
-      card.innerHTML = `
-        ${fees.length > 1 ? `
-          <div class="alert alert-warning fee-dup-note">
-            <span><strong>Note:</strong> ${fees.length} duplicate fee records exist for this class. Showing the most recent.</span>
-            <button class="btn btn-small btn-secondary" onclick="fixDuplicateFees('${classId}')">Fix duplicates</button>
+          <div class="fee-terms">
+            ${FEE_TERMS.map(term => feeTermBlock(data, term, terms[term], settings.term)).join('')}
           </div>
-        ` : ''}
-
-        <div class="fee-card-head">
-          <div>
-            <h3>${data.className}</h3>
-            <p>Applies to all terms and sessions</p>
-          </div>
-          <div class="fee-card-actions">
-            <button class="btn btn-small btn-secondary" onclick="editFeeStructure('${data.id}')">Edit</button>
-            <button class="btn btn-small btn-danger" onclick="deleteFeeStructure('${data.id}', '${data.className}')">Delete</button>
-          </div>
-        </div>
-
-        <div class="fee-lines">${feeItems}</div>
-
-        <div class="fee-total">
-          <span>Total per term</span>
-          <strong>₦${parseFloat(data.total).toLocaleString()}</strong>
-        </div>
-      `;
-
-      return card;
+        `;
+        return card;
       }
     });
-    
-    console.log(`✓ Displayed ${feesByClass.size} unique fee structures`);
-    
+
   } catch (error) {
     console.error('❌ Error loading fee structures:', error);
     AdminUI.showError(container, {
@@ -4182,8 +4263,8 @@ async function fixDuplicateFees(classId) {
       fees.push({ id: doc.id, ...doc.data() });
     });
     
-    // Find most recent
-    const mostRecent = fees.reduce((latest, current) => {
+    // Keep the record the money is calculated from; otherwise the most recent one
+    const mostRecent = fees.find(f => f.id === `fee_${classId}`) || fees.reduce((latest, current) => {
       const latestTime = latest.updatedAt?.toMillis() || latest.createdAt?.toMillis() || 0;
       const currentTime = current.updatedAt?.toMillis() || current.createdAt?.toMillis() || 0;
       return currentTime > latestTime ? current : latest;
@@ -4446,8 +4527,18 @@ async function loadPupilPaymentStatus() {
     // Render status (existing code continues...)
     const totalDue = amountDue + arrears;
     
+    const feeMissing = result.feeMissing === true;
+    const canPay = !feeMissing || balance > 0;
+    const feeMissingHTML = feeMissing ? `
+      <div class="alert alert-warning" role="status">
+        <span><strong>No ${term} fee is set for ${AdminUI.esc(className)}.</strong>
+        ${canPay ? 'Only amounts owed from earlier terms can be paid until you set it in Fee Management.' : 'Set it in Fee Management before recording a payment.'}</span>
+      </div>` : '';
+
     let statusBadge = '';
-    if (balance <= 0) {
+    if (feeMissing && balance <= 0) {
+      statusBadge = '<span class="status-badge" style="background:#64748b;">Fee not set</span>';
+    } else if (balance <= 0) {
       statusBadge = '<span class="status-badge" style="background:#4CAF50;">Paid in Full</span>';
     } else if (totalPaid > 0) {
       statusBadge = '<span class="status-badge" style="background:#ff9800;">Partial Payment</span>';
@@ -4477,7 +4568,7 @@ async function loadPupilPaymentStatus() {
           <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
             <strong>SCHOLARSHIP/DISCOUNT APPLIED</strong>
             <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-              ${percentDiff}% reduction • Saving ₦${difference.toLocaleString()} per term
+              ${percentDiff}% reduction • Saving ₦${difference.toLocaleString()} this term
             </p>
           </div>
         `;
@@ -4486,7 +4577,7 @@ async function loadPupilPaymentStatus() {
           <div style="background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
             <strong>FEE SURCHARGE APPLIED</strong>
             <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-              Additional charge: ₦${Math.abs(difference).toLocaleString()} per term
+              Additional charge: ₦${Math.abs(difference).toLocaleString()} this term
             </p>
           </div>
         `;
@@ -4526,6 +4617,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
           ${statusBadge}
         </div>
 
+        ${feeMissingHTML}
         ${adjustmentBadge}
         ${arrearsHTML}
 
@@ -4544,7 +4636,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
 
           <div style="text-align:center; padding:var(--space-md); background:var(--color-gray-50); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">Current Term Fee</div>
-            <div style="font-size:var(--text-xl); font-weight:700; color:var(--color-gray-900);">₦${amountDue.toLocaleString()}</div>
+            <div style="font-size:var(--text-xl); font-weight:700; color:var(--color-gray-900);">${feeMissing ? 'Not set' : `₦${amountDue.toLocaleString()}`}</div>
           </div>
 
           <div style="text-align:center; padding:var(--space-md); background:var(--color-success-light); border:1px solid var(--color-success); border-radius:var(--radius-sm);">
@@ -4564,12 +4656,14 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
         <div style="margin-top: var(--space-lg); padding: var(--space-md); background: ${balance > 0 ? '#fef2f2' : '#f0fdf4'}; border: 2px solid ${balance > 0 ? '#dc3545' : '#4CAF50'}; border-radius: var(--radius-md);">
           <h4 style="margin: 0 0 var(--space-sm); color: ${balance > 0 ? '#991b1b' : '#065f46'}; display: flex; align-items: center; gap: var(--space-sm);">
             <i data-lucide="${balance > 0 ? 'alert-triangle' : 'check-circle'}" style="width: 18px; height: 18px;"></i>
-            ${balance > 0 ? 'Payment Required' : 'Term Fees Paid'}
+            ${balance > 0 ? 'Payment Required' : feeMissing ? 'Term Fee Not Set' : 'Term Fees Paid'}
           </h4>
           <p style="margin: 0; font-size: var(--text-sm); color: ${balance > 0 ? '#7f1d1d' : '#14532d'};">
             ${balance > 0 
               ? `Outstanding balance of ₦${balance.toLocaleString()} for ${term}. ${arrears > 0 ? `Includes ₦${arrears.toLocaleString()} arrears.` : ''}`
-              : `All fees for ${term} have been paid in full. Thank you!`}
+              : feeMissing
+                ? `Nothing is owed from earlier terms. The ${term} fee has not been set yet.`
+                : `All fees for ${term} have been paid in full. Thank you!`}
           </p>
         </div>
       </div>
@@ -4578,7 +4672,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
     // Update payment input
-    document.getElementById('payment-input-section').style.display = 'block';
+    document.getElementById('payment-input-section').style.display = canPay ? 'block' : 'none';
     
     const amountInput = document.getElementById('payment-amount');
     if (amountInput) {
@@ -4798,8 +4892,17 @@ async function loadOutstandingFeesReport() {
       });
     }
 
+    const unpriced = await classesMissingFee(currentTerm);
+    if (unpriced.length) {
+      window.showToast?.(`${missingFeeText(unpriced, currentTerm)} This report does not include that fee.`, 'warning', 9000);
+    }
+
     if (outstandingPupils.length === 0 && alumniWithBalance.length === 0) {
-      AdminUI.showEmpty(tbody, {
+      AdminUI.showEmpty(tbody, unpriced.length ? {
+        art: 'coins',
+        title: `Some ${currentTerm} fees are not set`,
+        desc: AdminUI.esc(missingFeeText(unpriced, currentTerm))
+      } : {
         art: 'check',
         tone: 'success',
         title: `All fees collected for ${currentTerm}`,
@@ -4997,6 +5100,10 @@ async function loadFinancialReports() {
 
     console.log(`📊 Generating financial report for ${session} - ${currentTerm}`);
 
+    classesMissingFee(currentTerm).then(names => {
+      if (names.length) window.showToast?.(`${missingFeeText(names, currentTerm)} Totals do not include that fee.`, 'warning', 9000);
+    }).catch(() => {});
+
     const pupilsSnap = await db.collection('pupils').get();
 
     if (pupilsSnap.empty) {
@@ -5190,136 +5297,142 @@ console.log('   - PDF export: Pupil-based with class fee matching');
 // Make functions globally available
 window.updateFinancialDisplays = updateFinancialDisplays;
 
+/* ---- the fee form ---- */
+
+function readFeeForm() {
+  const fees = {};
+  for (const [key, id] of FEE_FIELDS) {
+    const raw = String(document.getElementById(id)?.value || '').trim();
+    const value = raw === '' ? 0 : Math.round(Number(raw));
+    if (!Number.isFinite(value) || value < 0) return null;
+    fees[key] = value;
+  }
+  return { fees, total: Object.values(fees).reduce((a, b) => a + b, 0) };
+}
+
+const feeTermBoxes = () => Array.from(document.querySelectorAll('input[name="fee-term"]'));
+
+function updateFeeFormTotal() {
+  const out = document.getElementById('fee-form-total');
+  const form = readFeeForm();
+  if (out) out.textContent = form ? feeNaira(form.total) : 'Check the amounts';
+}
+
+function fillFeeForm(entry) {
+  FEE_FIELDS.forEach(([key, id]) => {
+    const input = document.getElementById(id);
+    if (input) input.value = entry ? (entry.fees[key] || 0) : '';
+  });
+  updateFeeFormTotal();
+}
+
+function resetFeeForm() {
+  const select = document.getElementById('fee-config-class');
+  if (select) { select.value = ''; select.disabled = false; }
+  feeTermBoxes().forEach(box => { box.checked = false; });
+  fillFeeForm(null);
+  const saveBtn = document.getElementById('save-fee-structure-btn');
+  if (saveBtn) { delete saveBtn.dataset.editingId; saveBtn.textContent = 'Save Fee Structure'; saveBtn.disabled = false; }
+  const title = document.getElementById('fee-form-title-text');
+  if (title) title.textContent = 'Configure Fee Structure';
+  const cancel = document.getElementById('cancel-fee-edit-btn');
+  if (cancel) cancel.hidden = true;
+}
+window.resetFeeForm = resetFeeForm;
+
+document.addEventListener('input', e => {
+  if (FEE_FIELDS.some(([, id]) => e.target.id === id)) updateFeeFormTotal();
+});
+
 /**
- * FIXED: Fee Structure ID - Class-Based (No Session)
- * Replace saveFeeStructure() function
+ * Saves the amounts on the form for the ticked terms only. Other terms are left as they are.
  */
 async function saveFeeStructure() {
   const classSelect = document.getElementById('fee-config-class');
   const classId = classSelect?.value;
-  const className = classSelect?.selectedOptions[0]?.dataset.className;
+  const className = classSelect?.selectedOptions[0]?.dataset.className || classSelect?.selectedOptions[0]?.textContent;
+  const chosen = feeTermBoxes().filter(b => b.checked).map(b => b.value);
 
-  if (!classId) {
-    window.showToast?.('Please select a class', 'warning');
-    return;
-  }
+  if (!classId) return window.showToast?.('Please select a class', 'warning');
+  if (!chosen.length) return window.showToast?.('Tick the term or terms these amounts are for', 'warning');
 
-  // Round all fee components to whole naira on input
-  const tuition  = Math.round(parseFloat(document.getElementById('fee-tuition')?.value)  || 0);
-  const examFee  = Math.round(parseFloat(document.getElementById('fee-exam')?.value)      || 0);
-  const uniform  = Math.round(parseFloat(document.getElementById('fee-uniform')?.value)   || 0);
-  const books    = Math.round(parseFloat(document.getElementById('fee-books')?.value)     || 0);
-  const pta      = Math.round(parseFloat(document.getElementById('fee-pta')?.value)       || 0);
-  const other    = Math.round(parseFloat(document.getElementById('fee-other')?.value)     || 0);
-
-  const feeBreakdown = {
-    tuition,
-    exam_fee: examFee,
-    uniform,
-    books,
-    pta,
-    other
-  };
-
-  // Sum of already-rounded integers — total will always be a whole number
-  const total = tuition + examFee + uniform + books + pta + other;
-
-  if (total <= 0) {
-    window.showToast?.('Please enter at least one fee amount', 'warning');
-    return;
-  }
+  const entry = readFeeForm();
+  if (!entry) return window.showToast?.('Fee amounts must be numbers and cannot be negative', 'warning');
+  if (entry.total <= 0) return window.showToast?.('Please enter at least one fee amount', 'warning');
 
   const saveBtn = document.getElementById('save-fee-structure-btn');
-  const isEditing = saveBtn?.dataset.editingId;
-
-  if (saveBtn) {
-    saveBtn.disabled = true;
-    saveBtn.innerHTML = '<span class="btn-loading">Saving...</span>';
-  }
+  const label = saveBtn?.textContent;
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = '<span class="btn-loading">Saving...</span>'; }
 
   try {
-    const feeDocId = `fee_${classId}`;
+    const ref = db.collection('fee_structures').doc(`fee_${classId}`);
+    const [before, settings] = await Promise.all([ref.get(), window.getCurrentSettings(true)]);
+    const beforeTerms = before.exists ? feeTermsOf(before.data()) : {};
 
-    const existingFeeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-
-    if (existingFeeDoc.exists && !isEditing) {
-      const existingData = existingFeeDoc.data();
-      const existingTotal = Math.round(Number(existingData.total) || 0);
-
-      const confirmation = confirm(
-        `FEE STRUCTURE ALREADY EXISTS\n\n` +
-        `Class: ${className}\n\n` +
-        `Current fee: ₦${existingTotal.toLocaleString()} per term\n` +
-        `New fee: ₦${total.toLocaleString()} per term\n\n` +
-        `This will UPDATE the existing fee structure.\n\n` +
-        `Continue?`
-      );
-
-      if (!confirmation) {
-        window.showToast?.('Operation cancelled', 'info');
-        return;
-      }
+    const changes = chosen.map(term =>
+      `• ${term}: ${beforeTerms[term] ? feeNaira(beforeTerms[term].total) : 'not set'} → ${feeNaira(entry.total)}`);
+    let message = `Save fees for ${className}?\n\n${changes.join('\n')}\n\nTerms you did not tick stay as they are.`;
+    if (chosen.includes(settings.term)) {
+      message += `\n\n${settings.term} is the term running NOW, so this changes what pupils in ${className} owe today. Terms already closed are not changed.`;
     }
+    if (!confirm(message)) return;
 
-    if (isEditing || existingFeeDoc.exists) {
-      const oldDoc = await db.collection('fee_structures').doc(feeDocId).get();
-      if (oldDoc.exists) {
-        await db.collection('fee_structure_history').add({
-          ...oldDoc.data(),
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const old = snap.exists ? snap.data() : null;
+      // Starting from what is in force now also carries an old single fee into all three terms.
+      const terms = old ? feeTermsOf(old) : {};
+      chosen.forEach(term => { terms[term] = { fees: { ...entry.fees }, total: entry.total }; });
+
+      if (old) {
+        tx.set(db.collection('fee_structure_history').doc(), {
+          ...old,
+          changedTerms: chosen,
           archivedAt: firebase.firestore.FieldValue.serverTimestamp(),
           archivedBy: auth.currentUser.uid,
-          reason: isEditing ? 'Fee structure edited' : 'Fee structure updated'
+          reason: 'Fee structure updated'
         });
       }
-    }
-
-    const createdAt = existingFeeDoc.exists
-      ? (existingFeeDoc.data()?.createdAt || firebase.firestore.FieldValue.serverTimestamp())
-      : firebase.firestore.FieldValue.serverTimestamp();
-
-    await db.collection('fee_structures').doc(feeDocId).set({
-      classId,
-      className,
-      fees: feeBreakdown,
-      total,
-      createdAt,
-      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
-      lastModifiedBy: auth.currentUser.uid
+      tx.set(ref, {
+        ...(old || {}),
+        classId,
+        className,
+        terms,
+        createdAt: old?.createdAt || firebase.firestore.FieldValue.serverTimestamp(),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
     });
+
     window.finance?.clearFeeCache?.();
-
-    const action = existingFeeDoc.exists ? 'updated' : 'created';
-
-    window.showToast?.(
-      `✓ Fee structure ${action} for ${className}!\n\n` +
-      `Per-term fee: ₦${total.toLocaleString()}\n\n` +
-      `This fee applies to all terms until changed.`,
-      'success',
-      8000
-    );
-
-    document.getElementById('fee-config-class').value = '';
-    ['fee-tuition', 'fee-exam', 'fee-uniform', 'fee-books', 'fee-pta', 'fee-other'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-
-    if (saveBtn) {
-      saveBtn.textContent = 'Save Fee Structure';
-      delete saveBtn.dataset.editingId;
-    }
-
-    if (classSelect) classSelect.disabled = false;
-
+    window.showToast?.(`✓ ${className}: ${chosen.join(' and ')} fee saved (${feeNaira(entry.total)}).`, 'success', 6000);
+    resetFeeForm();
     await loadFeeStructures();
+
+    // The running term now has a fee: write the bills that could not be written without one.
+    if (chosen.includes(settings.term)) {
+      try {
+        // 'rollover' also updates records that already exist, keeping what has been paid.
+        const snap = await db.collection('pupils').where('class.id', '==', classId).get();
+        const ids = snap.docs
+          .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
+          .map(d => d.id);
+        const res = await syncPupils(ids, 'rollover');
+        if (res.errors > 0) throw new Error(`${res.errors} pupil(s) not updated`);
+      } catch (e) {
+        console.warn('Fee saved, but payment records could not be refreshed:', e.message);
+        window.showToast?.('Fee saved. Payment records could not be updated just now; use "Generate All Missing Payment Records".', 'warning', 8000);
+      }
+    }
 
   } catch (error) {
     console.error('❌ Error saving fee structure:', error);
     window.showToast?.('Failed to save fee structure: ' + error.message, 'danger');
   } finally {
-    if (saveBtn) {
+    if (saveBtn && saveBtn.querySelector('.btn-loading')) {
       saveBtn.disabled = false;
-      saveBtn.innerHTML = isEditing ? 'Update Fee Structure' : 'Save Fee Structure';
+      saveBtn.textContent = label;
+    } else if (saveBtn) {
+      saveBtn.disabled = false;
     }
   }
 }
@@ -5327,63 +5440,46 @@ async function saveFeeStructure() {
 window.saveFeeStructure = saveFeeStructure;
 
 /**
- * Edit fee structure - Works with permanent (class-based) fee structures
+ * Open one term of a class fee in the form
  */
-async function editFeeStructure(feeDocId) {
+async function editFeeStructure(feeDocId, term) {
   try {
     const feeDoc = await db.collection('fee_structures').doc(feeDocId).get();
-    
     if (!feeDoc.exists) {
       window.showToast?.('Fee structure not found', 'danger');
       return;
     }
-    
+
     const data = feeDoc.data();
-    
-    // Populate form with existing data
+    const terms = feeTermsOf(data);
+    const editTerm = FEE_TERMS.includes(term) ? term : 'First Term';
+
+    resetFeeForm();
     const classSelect = document.getElementById('fee-config-class');
     if (classSelect) {
       classSelect.value = data.classId;
       classSelect.disabled = true; // Prevent changing class during edit
     }
-    
-    document.getElementById('fee-tuition').value = data.fees?.tuition || 0;
-    document.getElementById('fee-exam').value = data.fees?.exam_fee || 0;
-    document.getElementById('fee-uniform').value = data.fees?.uniform || 0;
-    document.getElementById('fee-books').value = data.fees?.books || 0;
-    document.getElementById('fee-pta').value = data.fees?.pta || 0;
-    document.getElementById('fee-other').value = data.fees?.other || 0;
-    
-    // Change button text and add data attribute
+
+    // Second and Third Term are usually the same: keep them together when they match.
+    const together = editTerm !== 'First Term' && sameFee(terms['Second Term'], terms['Third Term']);
+    feeTermBoxes().forEach(box => {
+      box.checked = box.value === editTerm || (together && box.value !== 'First Term');
+    });
+    fillFeeForm(terms[editTerm]);
+
     const saveBtn = document.getElementById('save-fee-structure-btn');
     if (saveBtn) {
       saveBtn.textContent = 'Update Fee Structure';
       saveBtn.dataset.editingId = feeDocId;
     }
-    
-    // Update form title
-    const formTitle = document.querySelector('#fee-management h3');
-    if (formTitle) {
-      formTitle.textContent = `Edit Fee Structure: ${data.className}`;
-    }
-    
-    // Scroll to form
-    const feeConfigCard = document.querySelector('#fee-management .admin-card');
-    if (feeConfigCard) {
-      feeConfigCard.scrollIntoView({ 
-        behavior: 'smooth', 
-        block: 'start' 
-      });
-    }
-    
-    window.showToast?.(
-      `Editing fee structure for ${data.className}\n\n` +
-      `Note: You cannot change which class this fee applies to.\n` +
-      `Current fee: ₦${data.total.toLocaleString()} per term`,
-      'info',
-      6000
-    );
-    
+    const title = document.getElementById('fee-form-title-text');
+    if (title) title.textContent = `Edit Fee Structure: ${data.className}`;
+    const cancel = document.getElementById('cancel-fee-edit-btn');
+    if (cancel) cancel.hidden = false;
+
+    document.getElementById('fee-form-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
   } catch (error) {
     console.error('❌ Error loading fee for edit:', error);
     window.showToast?.('Failed to load fee structure', 'danger');
@@ -5404,7 +5500,7 @@ async function deleteFeeStructure(docId, className) {
 
     const feeData = feeDoc.data();
     const classId = feeData.classId;
-    const total = Math.round(Number(feeData.total) || 0);
+    const terms = feeTermsOf(feeData);
 
     // Check payments AND transactions — both constitute financial history
     const [paymentsSnap, transactionsSnap] = await Promise.all([
@@ -5425,7 +5521,7 @@ async function deleteFeeStructure(docId, className) {
 
     const confirmation = confirm(
       `DELETE FEE STRUCTURE FOR ${className}?\n\n` +
-      `Fee per term: ₦${total.toLocaleString()}\n\n` +
+      FEE_TERMS.map(t => `${t}: ${terms[t] ? feeNaira(terms[t].total) : 'not set'}`).join('\n') + '\n\n' +
       `No payment records exist for this class.\n` +
       `A backup will be archived before deletion.\n\n` +
       `This cannot be undone. Continue?`
@@ -5440,7 +5536,8 @@ async function deleteFeeStructure(docId, className) {
       classId,
       className,
       fees: feeData.fees || {},
-      total,
+      terms: feeData.terms || null,
+      total: feeData.total ?? null,
       deletedBy: auth.currentUser.uid,
       deletedByEmail: auth.currentUser.email,
       deletedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -5474,8 +5571,8 @@ async function runFinanceSync(mode, onProgress) {
   const ids = pupilsSnap.docs
     .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
     .map(d => d.id);
-  const size = mode === 'rollover' ? 4 : 6;
-  const total = { created: 0, updated: 0, skipped: 0, errors: 0, repaired: 0, withArrears: 0, totalArrears: 0, pupils: ids.length, failedIds: [] };
+  const size = 4;   // keeps each request inside the server's limits
+  const total = { created: 0, updated: 0, skipped: 0, errors: 0, repaired: 0, withArrears: 0, totalArrears: 0, pupils: ids.length, failedIds: [], feeMissing: 0, feeMissingClasses: [] };
 
   for (let i = 0; i < ids.length; i += size) {
     const chunk = ids.slice(i, i + size);
@@ -5489,14 +5586,35 @@ async function runFinanceSync(mode, onProgress) {
     }
     if (!res) { total.errors += chunk.length; total.failedIds.push(...chunk); }
     else {
-      ['created', 'updated', 'skipped', 'errors', 'repaired', 'withArrears', 'totalArrears'].forEach(k => { total[k] += res[k] || 0; });
+      ['created', 'updated', 'skipped', 'errors', 'repaired', 'withArrears', 'totalArrears', 'feeMissing'].forEach(k => { total[k] += res[k] || 0; });
+      (res.feeMissingClasses || []).forEach(c => { if (!total.feeMissingClasses.includes(c)) total.feeMissingClasses.push(c); });
       res.results.filter(r => r.outcome === 'error').forEach(r => total.failedIds.push(r.pupilId));
     }
     if (onProgress) onProgress(Math.min(i + size, ids.length), ids.length);
   }
+  if (total.feeMissing > 0) {
+    const settings = await window.getCurrentSettings();
+    window.showToast?.(
+      `${missingFeeText(total.feeMissingClasses, settings.term)} ${total.feeMissing} pupil(s) have no record for this term yet. Set the fee in Fee Management.`,
+      'warning', 12000
+    );
+  }
   return total;
 }
 window.runFinanceSync = runFinanceSync;
+
+/** Sends a named list of pupils to the server's payment-record job, a few at a time. */
+async function syncPupils(ids, mode, extra) {
+  const out = { errors: 0, feeMissing: 0, feeMissingClasses: [], session: null };
+  for (let i = 0; i < ids.length; i += 4) {
+    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 4), mode, ...extra });
+    out.session = res.session;
+    out.errors += res.errors;
+    out.feeMissing += res.feeMissing || 0;
+    (res.feeMissingClasses || []).forEach(c => { if (!out.feeMissingClasses.includes(c)) out.feeMissingClasses.push(c); });
+  }
+  return out;
+}
 
 /**
  * Generate Payment Records (Class-Based Fee Lookup)
@@ -5507,8 +5625,8 @@ async function generatePaymentRecordsForClass(classId, className, session, term,
     .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
     .map(d => d.id);
   let created = 0, skipped = 0;
-  for (let i = 0; i < ids.length; i += 6) {
-    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 6), mode: 'ensure' });
+  for (let i = 0; i < ids.length; i += 4) {
+    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 4), mode: 'ensure' });
     created += res.created; skipped += res.skipped;
   }
   return { success: true, count: created, skipped, total: pupilsSnap.size };
@@ -5721,10 +5839,10 @@ async function migrateArrearsToNewSession() {
   if (!confirm(
     'ARREARS MIGRATION\n\n' +
     'This will:\n' +
-    '• Calculate unpaid balances from previous session Third Term\n' +
-    '• Log arrears for current session First Term\n' +
+    '• Close the term before the current one\n' +
+    '• Carry unpaid balances into the current term\n' +
     '• Update all affected pupil records\n\n' +
-    'This should only be run ONCE at the start of a new session.\n\n' +
+    'It is safe to run again if an earlier run did not finish.\n\n' +
     'Continue?'
   )) {
     return;
@@ -10581,6 +10699,7 @@ async function updateSessionSettings() {
     }
 
     await db.collection('settings').doc('current').set(updateData, { merge: true });
+    window.SessionCache?.clearCache('settings');
 
     // ── Audit log ────────────────────────────────────────────────────────────
     await db.collection('audit_log').add({
@@ -10781,6 +10900,11 @@ async function confirmStartNewSession() {
     }
   }
   
+  const missing = await classesMissingFee('First Term');
+  if (missing.length && !confirm(
+    `${missingFeeText(missing, 'First Term')}\n\nThose pupils cannot pay First Term fees until you set them.\n\nStart the new session anyway?`
+  )) return;
+
   // Proceed with session start
   await startNewSession();
 }
@@ -10836,6 +10960,7 @@ async function startNewSession() {
     const newEndDate = new Date(newEndYear, 6, 31);
     const newResumptionDate = new Date(newStartYear, 8, 1);
     
+    window.finance?.clearFeeCache?.();
     await db.collection('settings').doc('current').update({
       currentSession: {
         name: newSessionName,
@@ -10850,6 +10975,7 @@ async function startNewSession() {
       promotionPeriodActive: true,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
+    window.SessionCache?.clearCache('settings');
 
 // ════════════════════════════════════════════════════════════════
 // New-session arrears migration
