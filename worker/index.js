@@ -328,6 +328,7 @@ async function fsQuery(env, collection, filters, limit, select, txn) {
   const r = await fsFetch(env, docBase(env) + ':runQuery', { method: 'POST', body: JSON.stringify(reqBody) });
   return (Array.isArray(r) ? r : []).filter(x => x.document).map(x => ({
     id: x.document.name.split('/').pop(),
+    updateTime: x.document.updateTime,
     data: fromFields(x.document.fields || {})
   }));
 }
@@ -1033,11 +1034,73 @@ function cachedGet(env, path) {
   if (!env.reads.has(path)) env.reads.set(path, fsGet(env, path));
   return env.reads.get(path);
 }
-const withReadCache = env => Object.assign({}, env, { reads: new Map() });
+const withReadCache = env => Object.assign({}, env, { reads: new Map(), pays: new Map(), loaded: new Set(), dirty: new Set() });
+
+const isDeparted = p => !!p && (p.status === 'alumni' || p.isActive === false);
+
+// Same rule as finance.departedPosition in js/finance.js: a former pupil's debt comes only from
+// saved payment records, so nothing after they left is ever billed to them.
+function departedPosition(records, pupil, session, term, current) {
+  const usable = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
+  const num = v => Math.max(0, Math.round(Number(v) || 0));
+  const at = (s, t) => periodIndex(s, t);
+  const reqIdx = at(session, term);
+  // The last term they can be billed for: the year they graduated, or their exit term.
+  const exitIdx = sessionStartYear(pupil.graduationSession) ? at(pupil.graduationSession, 'Third Term')
+    : sessionStartYear(pupil.exitSession) ? at(pupil.exitSession, pupil.exitTerm || 'Third Term') : Infinity;
+  const limit = current && reqIdx < at(current.session, current.term) ? reqIdx : Infinity;
+  const rows = records
+    .filter(r => sessionStartYear(r.session) && TERM_NAMES.includes(r.term))
+    .map(r => ({ r, i: at(r.session, r.term) }))
+    .filter(x => x.i <= limit);
+  const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx).sort((a, b) => b.i - a.i)[0];
+  if (!last) return null;          // nothing was ever billed, so nothing can be shown as owed
+
+  const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
+  const now = rows.find(x => x.i === reqIdx);
+  const totalPaid = now ? num(now.r.totalPaid) : 0;
+  let amountDue = 0, arrears, totalDue, balance;
+  const isLast = now === last;
+  if (isLast) {
+    arrears = num(last.r.arrears);
+    totalDue = owed + totalPaid;
+    amountDue = num(totalDue - arrears);
+    balance = owed;
+  } else {
+    // Money paid in any later term (other than this one) has already reduced the debt.
+    const paidElsewhere = rows.filter(x => x.i > last.i && x !== now).reduce((a, x) => a + num(x.r.totalPaid), 0);
+    arrears = totalDue = num(owed - paidElsewhere);
+    balance = num(totalDue - totalPaid);
+  }
+  if (totalDue === 0 && totalPaid === 0) return null;
+  return {
+    amountDue, arrears, totalDue, totalPaid, balance, isLast,
+    baseFee: isLast ? num(last.r.baseFee) : 0,
+    classId: last.r.classId || null, className: last.r.className || pupil.finalClass || '',
+    lastBilled: { session: last.r.session, term: last.r.term }
+  };
+}
+
+// One query gets all of a pupil's term records, instead of one read per term. It keeps jumps
+// across several terms inside Cloudflare's limit of 50 database calls per request.
+async function payGet(env, pupilId, path) {
+  if (!env.pays) return fsGet(env, path);
+  if (env.dirty.has(path)) {
+    env.dirty.delete(path);
+    env.pays.set(path, await fsGet(env, path));
+  } else if (!env.loaded.has(pupilId)) {
+    const rows = await fsQuery(env, 'payments', [['pupilId', pupilId]]);
+    rows.forEach(r => env.pays.set('payments/' + r.id, r));
+    env.loaded.add(pupilId);
+  }
+  return env.pays.get(path) || null;
+}
+// Call after writing a payment record, so the next read fetches the new version.
+const payChanged = (env, path) => { if (env.dirty) env.dirty.add(path); };
 
 async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   if (depth > MAX_CHAIN) return 0;
-  const pay = await fsGet(env, 'payments/' + paymentDocId(pupilId, session, term));
+  const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
   const stored = pay ? pay.data.balance : undefined;
   const n = Number(stored);
   const usable = stored !== undefined && stored !== null && stored !== '' && !isNaN(n);
@@ -1065,12 +1128,16 @@ async function arrearsFor(env, pupilId, pupil, session, term, depth) {
 
 async function outstanding(env, pupilId, pupil, session, term, depth) {
   const none = { amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0, balance: 0 };
-  if (pupil.status === 'alumni' || pupil.isActive === false) return none;
+  if (isDeparted(pupil)) {
+    const rows = await fsQuery(env, 'payments', [['pupilId', pupilId]]);
+    const now = await cachedGet(env, 'settings/current');
+    return departedPosition(rows.map(r => r.data), pupil, session, term, now && sessionStartYear(now.data.session) ? now.data : null) || none;
+  }
   // A CLOSED term is frozen at what was recorded for it (same rule as js/finance.js).
   const cur = await cachedGet(env, 'settings/current');
   if (cur && sessionStartYear(cur.data.session) && TERM_NAMES.includes(cur.data.term) &&
       periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term)) {
-    const d = await fsGet(env, 'payments/' + paymentDocId(pupilId, session, term));
+    const d = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
     const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
     if (d && ok(d.data.balance) && ok(d.data.totalDue) && ok(d.data.totalPaid)) {
       const totalDue = Math.max(0, Math.round(Number(d.data.totalDue)));
@@ -1079,7 +1146,7 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
       return { amountDue: Math.max(0, totalDue - arrears), arrears, totalDue, totalPaid, balance: Math.max(0, totalDue - totalPaid) };
     }
   }
-  const pay = await fsGet(env, 'payments/' + paymentDocId(pupilId, session, term));
+  const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
   const classId = (pay && pay.data.heldClassId) || (pupil.class && pupil.class.id);
   if (!classId) return none;
   const fee = await cachedGet(env, 'fee_structures/fee_' + classId);
@@ -1137,7 +1204,8 @@ async function financePayment(env, request, body) {
   if (!pupilDoc) throw new HttpError(404, 'Pupil profile not found');
   // Make sure last term's closing figure is final before it is charged here as arrears.
   await closePreviousTerm(env, pupilId, pupilDoc.data, session, term, {});
-  const arrears = await arrearsFor(env, pupilId, pupilDoc.data, session, term, 0);
+  // A former pupil's debt comes from their own records, not from the term-by-term chain.
+  const chainArrears = isDeparted(pupilDoc.data) ? 0 : await arrearsFor(env, pupilId, pupilDoc.data, session, term, 0);
 
   const payId = paymentDocId(pupilId, session, term);
   const parts = lagosDateParts();
@@ -1148,23 +1216,33 @@ async function financePayment(env, request, body) {
     const pupil = await fsGet(env, 'pupils/' + pupilId, txn);
     if (!pupil) throw new HttpError(404, 'Pupil profile not found');
     const p = pupil.data;
-    if (p.status === 'alumni' || p.isActive === false) {
-      throw new HttpError(400, 'This pupil is no longer an active pupil, so no payment can be recorded here.');
-    }
     const existing = await fsGet(env, 'payments/' + payId, txn);
-    const held = existing && existing.data.heldClassId;
-    const classId = held || (p.class && p.class.id);
-    const className = (held ? existing.data.className : p.class && p.class.name) || '';
-    if (!classId) throw new HttpError(400, 'This pupil has no class. Please fix the pupil record first.');
+    let classId, className, baseFee, amountDue, arrears, debtOnly = false;
 
-    const fee = await fsGet(env, 'fee_structures/fee_' + classId, txn);
-    const termFee = feeForTerm(fee && fee.data, term);
-    // With no fee set for this term, only money owed from earlier terms can be paid.
-    if (termFee === null && isEnrolled(p, session, term) && arrears <= 0) {
-      throw new HttpError(400, `No ${term} fee has been set for ${className || 'this class'}. Set it in Fee Management first.`);
+    if (isDeparted(p)) {
+      // Former pupils pay only what they already owe.
+      const rows = (await fsQuery(env, 'payments', [['pupilId', pupilId]])).filter(r => r.id !== payId).map(r => r.data);
+      if (existing) rows.push(existing.data);
+      const pos = departedPosition(rows, p, session, term, { session, term });
+      if (!pos || pos.balance <= 0) throw new HttpError(400, 'Nothing is owed by this former pupil, so no payment can be recorded.');
+      ({ classId, className, baseFee, amountDue, arrears } = pos);
+      debtOnly = !pos.isLast;
+    } else {
+      const held = existing && existing.data.heldClassId;
+      classId = held || (p.class && p.class.id);
+      className = (held ? existing.data.className : p.class && p.class.name) || '';
+      if (!classId) throw new HttpError(400, 'This pupil has no class. Please fix the pupil record first.');
+      arrears = chainArrears;
+
+      const fee = await fsGet(env, 'fee_structures/fee_' + classId, txn);
+      const termFee = feeForTerm(fee && fee.data, term);
+      // With no fee set for this term, only money owed from earlier terms can be paid.
+      if (termFee === null && isEnrolled(p, session, term) && arrears <= 0) {
+        throw new HttpError(400, `No ${term} fee has been set for ${className || 'this class'}. Set it in Fee Management first.`);
+      }
+      baseFee = termFee || 0;
+      amountDue = termFee === null ? 0 : adjustedFee(p, baseFee, term, session);
     }
-    const baseFee = termFee || 0;
-    const amountDue = termFee === null ? 0 : adjustedFee(p, baseFee, term, session);
 
     const currentPaid = existing ? Math.max(0, Math.round(Number(existing.data.totalPaid) || 0)) : 0;
     const counterDoc = await fsGet(env, 'counters/' + counterId, txn);
@@ -1210,7 +1288,7 @@ async function financePayment(env, request, body) {
         adjustedFee: amountDue, amountDue, arrears, totalDue,
         totalPaid: newPaid, balance: balanceAfter, status,
         lastPaymentDate: now, lastPaymentAmount: amountPaid, lastReceiptNo: receiptNo, updatedAt: now,
-        sealedAt: null
+        sealedAt: null, debtOnly
       }, { merge: true }),
       wSet(env, 'counters/' + counterId, { count: counter, lastUpdated: now }, { merge: true })
     ];
@@ -1256,7 +1334,7 @@ const usableNumber = v => v !== undefined && v !== null && v !== '' && !isNaN(Nu
 async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
   if (!isEnrolled(p, ps, pt)) return 0;
   const id = 'payments/' + paymentDocId(pupilId, ps, pt);
-  const old = await fsGet(env, id);
+  const old = await payGet(env, pupilId, id);
   if (old && old.data.sealedAt) return 0;
   const now = new Date();
 
@@ -1265,6 +1343,7 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
   if (old && old.data.sealedAt === undefined && current && usableNumber(old.data.balance) && usableNumber(current.data.arrears) &&
       Number(current.data.arrears) === Math.max(0, Math.round(Number(old.data.balance)))) {
     await fsCommit(env, [wUpdate(env, id, { sealedAt: now }, old.updateTime)]);
+    payChanged(env, id);
     return 0;
   }
 
@@ -1291,8 +1370,9 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
         status: computeStatus(totalDue, paid, arrears), lastPaymentDate: null,
         createdAt: now, updatedAt: now, sealedAt: now, autoCreatedByMigration: true
       }, { mustNotExist: true })]);
+      payChanged(env, id);
       return 1;
-    } catch (e) { if (e.alreadyExists) return 0; throw e; }
+    } catch (e) { payChanged(env, id); if (e.alreadyExists) return 0; throw e; }
   }
 
   const paid = Math.max(0, Math.round(Number(old.data.totalPaid) || 0));
@@ -1302,30 +1382,74 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
     baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
     status: computeStatus(totalDue, paid, arrears), updatedAt: now, repairedAt: now, sealedAt: now
   }, old.updateTime)]);
+  payChanged(env, id);
   return unchanged ? 0 : 1;
 }
 
-// Closes the term before (session, term). Safe to call any number of times.
+const MAX_OPEN_TERMS = 3;   // how far back a jump or a missed run is repaired (one school year)
+
+// Which earlier terms still need closing, newest first. Normally just the last one. If the school
+// jumped ahead (First Term straight to Third), the terms before it are still open too.
+async function openTerms(env, pupilId, p, session, term, current) {
+  const list = [];
+  let cursor = { session, term }, newer = current, leftGap = false;
+  for (let back = 0; back < MAX_OPEN_TERMS; back++) {
+    const prev = previousPeriod(cursor.session, cursor.term);
+    if (!prev) break;
+    cursor = prev;
+    if (!isEnrolled(p, prev.session, prev.term)) {
+      // Terms after a pupil left are passed over, so the term they left in still gets closed.
+      // Terms before they joined end the search.
+      const left = sessionStartYear(p.exitSession) &&
+        periodIndex(prev.session, prev.term) > periodIndex(p.exitSession, p.exitTerm || 'Third Term');
+      if (!left) break;
+      leftGap = true;
+      continue;
+    }
+    const rec = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, prev.session, prev.term));
+    if (rec && rec.data.sealedAt) break;                       // closed, so everything before it is too
+    // A record from before seals existed, further back than one term, is final if any later
+    // term was recorded or they have since left: it has already been carried forward.
+    if (back > 0 && rec && rec.data.sealedAt === undefined && (newer || leftGap)) break;
+    list.push({ ...prev, rec });
+    newer = rec || newer;
+  }
+  // With no admission term on file, do not create records older than the oldest one needing repair.
+  while (!p.admissionSession && list.length > 1 && !list[list.length - 1].rec) list.pop();
+  return list;
+}
+
+// Closes every open term before (session, term), oldest first. Safe to call any number of times.
 async function closePreviousTerm(env, pupilId, p, session, term, feeCache, current) {
-  if (p.status === 'alumni' || p.isActive === false || !(p.class && p.class.id)) return 0;
-  const prev = previousPeriod(session, term);
-  if (!prev) return 0;
-  if (current === undefined) current = await fsGet(env, 'payments/' + paymentDocId(pupilId, session, term));
+  if (isDeparted(p) || !(p.class && p.class.id)) return 0;
+  if (!previousPeriod(session, term)) return 0;
+  if (current === undefined) current = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
   for (let attempt = 0; ; attempt++) {
-    try { return await closeTerm(env, pupilId, p, prev.session, prev.term, current, feeCache); }
-    catch (e) { if (attempt > 0 || !(e && e.aborted)) throw e; }   // changed a moment ago: read it again
+    try {
+      const list = await openTerms(env, pupilId, p, session, term, current);
+      let repaired = 0;
+      for (let i = list.length - 1; i >= 0; i--) {
+        // With several open terms each must be recalculated from the one before it.
+        const next = i === 0 ? current : null;
+        repaired += await closeTerm(env, pupilId, p, list[i].session, list[i].term, next, feeCache);
+      }
+      return repaired;
+    } catch (e) {
+      if (attempt > 0 || !(e && e.aborted)) throw e;           // changed a moment ago: read it again
+      if (env.pays) { env.pays.clear(); env.loaded.clear(); env.dirty.clear(); }
+    }
   }
 }
 
 //   mode 'promotion' = the pupil is about to change class: write down this term's bill first.
 //   hold = true keeps this term billed at the class the pupil is leaving.
-async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold) {
+async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold, leaving) {
   const pupil = await fsGet(env, 'pupils/' + pupilId);
   if (!pupil) return { pupilId, outcome: 'skipped', reason: 'pupil not found' };
   const p = pupil.data;
   if (p.status === 'alumni' || p.isActive === false) return { pupilId, outcome: 'skipped', reason: 'not active' };
   const id = 'payments/' + paymentDocId(pupilId, session, term);
-  const existing = await fsGet(env, id);
+  const existing = await payGet(env, pupilId, id);
   const held = existing && existing.data.heldClassId;
   const classId = held || (p.class && p.class.id);
   if (!classId) return { pupilId, outcome: 'skipped', reason: 'no class' };
@@ -1333,6 +1457,9 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
 
   // Close last term first, even when this term has no fee yet, so the arrears carried are right.
   const repaired = await closePreviousTerm(env, pupilId, p, session, term, feeCache, existing);
+
+  // Graduating after the new session began: close what they owe, but do not bill them for it.
+  if (leaving) return { pupilId, outcome: 'skipped', reason: 'leaving the school', repaired };
 
   const baseFee = await feeFor(env, feeCache, classId, term);
   const enrolled = isEnrolled(p, session, term);
@@ -1376,7 +1503,7 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
   const totalDue = amountDue + arrears;
   const writes = [wUpdate(env, id, {
     classId, className, baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue,
-    balance: Math.max(0, totalDue - paid), status: computeStatus(totalDue, paid, arrears), updatedAt: now, sealedAt: null, ...pin
+    balance: Math.max(0, totalDue - paid), status: computeStatus(totalDue, paid, arrears), updatedAt: now, sealedAt: null, debtOnly: false, ...pin
   }, existing.updateTime)];
   if (arrears > 0) writes.push(logWrite());
   await fsCommit(env, writes);
@@ -1399,15 +1526,16 @@ async function financeSync(env, request, body) {
 
   // A class change made before the school year is over must not re-price the term that is running.
   const hold = mode === 'promotion' && str(body.fromSession, 20) === session;
+  const leavingIds = new Set(mode === 'promotion' && !hold && Array.isArray(body.leavingIds) ? body.leavingIds.map(String) : []);
   const feeCache = {};
   const results = [];
   for (const pupilId of ids) {
     let r;
     for (let attempt = 0; attempt < 2; attempt++) {
-      try { r = await syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold); break; }
+      try { r = await syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold, leavingIds.has(pupilId)); break; }
       catch (e) {
         // Someone else changed the same record a moment ago: read it again once.
-        if (attempt === 0 && e && e.aborted && !e.alreadyExists) continue;
+        if (attempt === 0 && e && e.aborted && !e.alreadyExists) { env.pays.clear(); env.loaded.clear(); env.dirty.clear(); continue; }
         console.error('sync error', pupilId, e && e.message);
         r = { pupilId, outcome: 'error', reason: 'could not be saved' };
         break;
