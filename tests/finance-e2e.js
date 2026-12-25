@@ -571,6 +571,24 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); finance.clearFeeCache(); re
     await pay('p1', 30000); assert.strictEqual((await both('p1')).balance, 0);
   });
 
+  await test('term set back, money taken, term moved forward again: the payment still counts', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure');
+    await rollTo('2025/2026', 'Second Term', ['p1']); await rollTo('2025/2026', 'Third Term', ['p1']);
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    await rollTo('2025/2026', 'Second Term', ['p1']); await pay('p1', 60000);
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    assert.strictEqual((await both('p1')).balance, 60000);                       // four terms billed, two paid
+  });
+  await test('left mid-year, exit term corrected after later records were written', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await rollTo('2025/2026', 'Second Term', ['p1']);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, exitSession: '2025/2026', exitTerm: 'Second Term' });
+    await rollTo('2025/2026', 'Third Term', ['p1']); await pay('p1', 50000);        // 60000 owed
+    seedFee('c1', 20000); finance.clearFeeCache();
+    await rollTo('2025/2026', 'Second Term', ['p1']);                              // wrong-term fix reprices the exit term
+    await rollTo('2026/2027', 'First Term', ['p1']); await rollTo('2026/2027', 'Second Term', ['p1']);
+    const v = await both('p1'); assert.strictEqual(v.balance, 0); assert.strictEqual(v.credit, 0);   // 30000 + 20000 billed, 50000 paid
+  });
+
   const failed = results.filter(r => !r[1]);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);
