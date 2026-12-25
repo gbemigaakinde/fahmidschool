@@ -152,7 +152,7 @@ const adj = (p, base) => Math.max(0, Math.round(Math.round(base + base * (p.pct|
     }
     setTerm(s, t); finance.clearFeeCache();
     if (pi > 0) { for (let i = 0; i < N; i += 4) await sync(pupils.slice(i, i + 4).map(m => m.id), 'rollover'); }
-    else { for (let i = 0; i < N; i += 6) await sync(pupils.slice(i, i + 6).map(m => m.id), 'ensure'); }
+    else { for (let i = 0; i < N; i += 4) await sync(pupils.slice(i, i + 4).map(m => m.id), 'ensure'); }
     // some are approved for graduation only after the new session has started
     if (t === 'First Term' && pi > 0) await graduate(pupils.filter(m => !m.grad && m.cls === 'c2' && m.ex === null && m.adm < pi && rnd() < .1), PER[pi - 1][0]);
     // mid-term edits

@@ -543,6 +543,34 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); finance.clearFeeCache(); re
     assert.strictEqual(recordOf('p1', '2025/2026', 'First Term').balance, 50000);
   });
 
+  // ───── credit, long absences, call limits ─────
+  await test('fee lowered or discount after payment: the extra comes off the next term', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 30000); seedFee('c1', 25000); finance.clearFeeCache();
+    await rollTo('2025/2026', 'Second Term', ['p1']);
+    let v = await both('p1'); assert.strictEqual(v.creditIn, 5000); assert.strictEqual(v.balance, 20000);
+    const r = await pay('p1', 20000); assert.strictEqual(r.newBalance, 0);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, feeAdjustmentPercent: -100 });
+    await rollTo('2025/2026', 'Third Term', ['p1']);
+    v = await both('p1'); assert.strictEqual(v.balance, 0); assert.strictEqual(v.credit, 25000);   // 20000 paid + 5000 brought in
+    put('pupils/p1', { ...getDoc('pupils/p1').data, feeAdjustmentPercent: 0 });
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    // Third Term closes at 25000 (discount removed) and uses up the credit; First Term is billed in full.
+    v = await both('p1'); assert.strictEqual(v.balance, 25000); await rejects(pay('p1', 25001), /Overpayment/);
+  });
+  await test('paid for the new term, then graduated: the extra is still shown', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 30000);
+    setTerm('2026/2027', 'First Term'); finance.clearFeeCache(); await pay('p1', 30000);
+    const owed = (await both('p1')).totalDue - 30000;          // skipped terms were still unpaid
+    put('pupils/p1', { ...getDoc('pupils/p1').data, status: 'alumni', isActive: false, class: { id: null }, graduationSession: '2025/2026' });
+    const v = await both('p1'); assert.strictEqual(v.balance, Math.max(0, owed - 30000)); assert.strictEqual(v.credit || 0, Math.max(0, 30000 - owed));
+  });
+  await test('a pupil who left years ago still owes the money', async () => {
+    seedPupil('p1', { exitSession: '2025/2026', exitTerm: 'First Term' }); await sync(['p1'], 'ensure');
+    setTerm('2032/2033', 'Third Term'); finance.clearFeeCache();
+    assert.strictEqual((await both('p1')).balance, 30000);
+    await pay('p1', 30000); assert.strictEqual((await both('p1')).balance, 0);
+  });
+
   const failed = results.filter(r => !r[1]);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);
