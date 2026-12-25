@@ -1118,8 +1118,32 @@ const paySaved = (env, path, data) => {
   if (env.pays) env.pays.set(path, { data: Object.assign({}, (env.pays.get(path) || {}).data, data) });
 };
 
+// True for a term after the one a pupil (still on the register) was marked as leaving in.
+function afterExit(p, session, term) {
+  if (!p || !sessionStartYear(p.exitSession)) return false;
+  const exit = periodIndex(p.exitSession, p.exitTerm || 'Third Term');
+  const joined = sessionStartYear(p.admissionSession) ? periodIndex(p.admissionSession, p.admissionTerm || 'First Term') : -Infinity;
+  return periodIndex(session, term) > exit && exit >= joined;
+}
+
+// After they left nothing more is billed, so what is carried is the exit term's figure less whatever
+// was paid since. Stored balances of later records are not trusted: the exit term can still be
+// corrected (term set back, fee repaired) after those records were written.
+async function carryAfterExit(env, pupilId, p, session, term, depth) {
+  const atExit = await balanceAtEndOfTerm(env, pupilId, p, p.exitSession, p.exitTerm || 'Third Term', depth + 1);
+  const from = periodIndex(p.exitSession, p.exitTerm || 'Third Term'), to = periodIndex(session, term);
+  let paid = 0;
+  for (let q = { session, term }; q && periodIndex(q.session, q.term) > from && periodIndex(q.session, q.term) <= to;
+       q = previousPeriod(q.session, q.term)) {
+    const r = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, q.session, q.term));
+    if (r) paid += naira(r.data.totalPaid);
+  }
+  return atExit - paid;
+}
+
 async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   if (depth > MAX_CHAIN) return 0;
+  if (afterExit(pupil, session, term)) return carryAfterExit(env, pupilId, pupil, session, term, depth);
   const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
   const stored = pay ? pay.data.balance : undefined;
   const n = Number(stored);
@@ -1127,24 +1151,6 @@ async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   const carried = () => (n > 0 ? Math.round(n) : 0 - naira(pay.data.credit));
   if (!isEnrolled(pupil, session, term)) {
     if (usable) return carried();
-    // A pupil who left owing money has no record for terms after they left, so the debt
-    // must pass through those terms unchanged instead of vanishing. Step straight back over
-    // them: however long ago they left, it must not use up the chain limit.
-    if (sessionStartYear(pupil.exitSession)) {
-      const exit = periodIndex(pupil.exitSession, pupil.exitTerm || 'Third Term');
-      let p = { session, term };
-      while (periodIndex(p.session, p.term) > exit) {
-        const prev = previousPeriod(p.session, p.term);
-        if (!prev || periodIndex(prev.session, prev.term) <= exit) break;
-        p = prev;
-        const r = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, p.session, p.term));
-        const v = r ? r.data.balance : undefined;
-        if (v !== undefined && v !== null && v !== '' && !isNaN(Number(v))) {
-          return Number(v) > 0 ? Math.round(Number(v)) : 0 - naira(r.data.credit);
-        }
-      }
-      return arrearsFor(env, pupilId, pupil, p.session, p.term, depth + 1);
-    }
     return arrearsFor(env, pupilId, pupil, session, term, depth + 1);
   }
   if (usable) return carried();
@@ -1173,7 +1179,7 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
   // A CLOSED term is frozen at what was recorded for it (same rule as js/finance.js).
   const cur = await cachedGet(env, 'settings/current');
   if (cur && sessionStartYear(cur.data.session) && TERM_NAMES.includes(cur.data.term) &&
-      periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term)) {
+      periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term) && !afterExit(pupil, session, term)) {
     const d = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
     const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
     if (d && ok(d.data.balance) && ok(d.data.totalDue) && ok(d.data.totalPaid)) {
@@ -1251,7 +1257,7 @@ async function financePayment(env, request, body) {
   const parts = lagosDateParts();
   const counterId = `receipt_counter_${parts.y}${parts.m}${parts.d}`;
 
-  return runTransaction(env, async (txn) => {
+  const result = await runTransaction(env, async (txn) => {
     // Everything that decides "how much is owed" is read inside the transaction.
     const pupil = await fsGet(env, 'pupils/' + pupilId, txn);
     if (!pupil) throw new HttpError(404, 'Pupil profile not found');
@@ -1343,6 +1349,15 @@ async function financePayment(env, request, body) {
       }
     };
   });
+
+  // The money is recorded. If a later term is already on file, carry this payment into it.
+  try {
+    payChanged(env, 'payments/' + paymentDocId(pupilId, session, term));
+    await refreshLaterTerms(env, pupilId, pupilDoc.data, session, term);
+  } catch (e) {
+    console.error('could not refresh later terms', pupilId, e && e.message);
+  }
+  return result;
 }
 
 /* ───────────────────────── Term payment records (bulk, a few pupils at a time) ───────────────────────── */
@@ -1493,10 +1508,38 @@ async function closePreviousTerm(env, pupilId, p, session, term, feeCache, curre
   }
 }
 
+// Records can exist for terms AFTER the current one when the school was moved ahead by mistake and
+// then set back. Each keeps its own fee and payments, but what it carried in must follow the
+// earlier terms, or a payment taken now would be forgotten when the school moves forward again.
+async function refreshLaterTerms(env, pupilId, p, session, term) {
+  if (isDeparted(p)) return 0;                    // a former pupil's debt is read from the records directly
+  await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));   // loads all records
+  const from = periodIndex(session, term);
+  const later = [...env.pays.values()]
+    .filter(r => r && r.data.pupilId === pupilId && sessionStartYear(r.data.session) &&
+      TERM_NAMES.includes(r.data.term) && periodIndex(r.data.session, r.data.term) > from)
+    .sort((a, b) => periodIndex(a.data.session, a.data.term) - periodIndex(b.data.session, b.data.term));
+  const writes = [];
+  for (const rec of later) {
+    const x = rec.data, path = 'payments/' + paymentDocId(pupilId, x.session, x.term);
+    const carry = await arrearsFor(env, pupilId, p, x.session, x.term, 0);
+    const amountDue = afterExit(p, x.session, x.term) ? 0
+      : usableNumber(x.amountDue) ? naira(x.amountDue) : naira(x.totalDue - x.arrears);
+    const { totalPaid, ...pos } = position(amountDue, carry, naira(x.totalPaid));
+    if (naira(x.arrears) === pos.arrears && naira(x.creditIn) === pos.creditIn &&
+        naira(x.balance) === pos.balance && naira(x.credit) === pos.credit) continue;
+    const data = { ...pos, status: computeStatus(pos.totalDue, totalPaid, pos.arrears), updatedAt: new Date() };
+    writes.push(wUpdate(env, path, data));
+    paySaved(env, path, data);                    // the next term is worked out from this new figure
+  }
+  if (writes.length) await fsCommit(env, writes);
+  return writes.length;
+}
+
 //   mode 'promotion' = the pupil is about to change class: write down this term's bill first.
 //   hold = true keeps this term billed at the class the pupil is leaving.
-async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold, leaving) {
-  const pupil = await fsGet(env, 'pupils/' + pupilId);
+async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user, hold, leaving) {
+  const pupil = await cachedGet(env, 'pupils/' + pupilId);
   if (!pupil) return { pupilId, outcome: 'skipped', reason: 'pupil not found' };
   const p = pupil.data;
   if (p.status === 'alumni' || p.isActive === false) return { pupilId, outcome: 'skipped', reason: 'not active' };
@@ -1517,7 +1560,10 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
   const enrolled = isEnrolled(p, session, term);
   if (!enrolled || baseFee === null) {
     // A term that is running again (the school term was set back) is no longer history.
-    if (existing && existing.data.sealedAt) await fsCommit(env, [wUpdate(env, id, { sealedAt: null }, existing.updateTime)]);
+    if (existing && existing.data.sealedAt) {
+      await fsCommit(env, [wUpdate(env, id, { sealedAt: null }, existing.updateTime)]);
+      paySaved(env, id, { sealedAt: null });
+    }
     if (!enrolled) return { pupilId, outcome: 'skipped', reason: 'not enrolled this term', repaired };
     return {
       pupilId, outcome: 'skipped', reason: 'no fee set for class', repaired,
@@ -1539,28 +1585,41 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
 
   if (!existing) {
     const pos = position(amountDue, carry, 0);
-    const writes = [wSet(env, id, {
+    const data = {
       pupilId, pupilName: p.name || 'Unknown', classId, className, session, term, baseFee,
       adjustedFee: amountDue, ...pos,
       status: computeStatus(pos.totalDue, 0, arrears), lastPaymentDate: null,
       createdAt: now, updatedAt: now, sealedAt: null, autoCreated: true, ...pin
-    }, { mustNotExist: true })];
+    };
+    const writes = [wSet(env, id, data, { mustNotExist: true })];
     if (mode === 'rollover' && arrears > 0) writes.push(logWrite());
     try { await fsCommit(env, writes); }
-    catch (e) { if (e.alreadyExists) return { pupilId, outcome: 'skipped', reason: 'already exists', repaired }; throw e; }
+    catch (e) { if (e.alreadyExists) { payChanged(env, id); return { pupilId, outcome: 'skipped', reason: 'already exists', repaired }; } throw e; }
+    paySaved(env, id, data);
     return { pupilId, outcome: 'created', arrears, repaired };
   }
 
   // Refresh the record, keeping whatever has already been paid.
   const paid = naira(existing.data.totalPaid);
   const { totalPaid, ...pos } = position(amountDue, carry, paid);   // the amount paid is never rewritten
-  const writes = [wUpdate(env, id, {
+  const data = {
     classId, className, baseFee, adjustedFee: amountDue, ...pos,
     status: computeStatus(pos.totalDue, paid, arrears), updatedAt: now, sealedAt: null, debtOnly: false, ...pin
-  }, existing.updateTime)];
+  };
+  const writes = [wUpdate(env, id, data, existing.updateTime)];
   if (arrears > 0) writes.push(logWrite());
   await fsCommit(env, writes);
+  paySaved(env, id, data);
   return { pupilId, outcome: 'updated', arrears, repaired };
+}
+
+async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, hold, leaving) {
+  const result = await syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user, hold, leaving);
+  if (env.pays && result.reason !== 'pupil not found' && result.reason !== 'not active') {
+    const pupil = await cachedGet(env, 'pupils/' + pupilId);
+    if (pupil) result.repaired = (result.repaired || 0) + await refreshLaterTerms(env, pupilId, pupil.data, session, term);
+  }
+  return result;
 }
 
 async function financeSync(env, request, body) {
