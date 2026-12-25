@@ -737,7 +737,7 @@
         <li><span class="step-num">3</span><span>Fill in <strong>Date of Birth</strong>, <strong>Gender</strong>, and select the pupil's <strong>Class</strong> from the dropdown.</span></li>
         <li><span class="step-num">4</span><span>Fill in <strong>Parent/Guardian Name</strong>, <strong>Parent Email</strong>, <strong>Contact Number</strong>, and <strong>Address</strong> — these are optional but useful for communication and reports.</span></li>
         <li><span class="step-num">5</span><span><strong>Login Credentials:</strong> Enter the pupil's email (used to log in and view results) and a temporary password. The system will send a password-reset email to that address.</span></li>
-        <li><span class="step-num">6</span><span><strong>Enrollment Period:</strong> Set which term the pupil joined (default: First Term) and which term they are enrolled until (default: Third Term). This controls which terms they are billed for.</span></li>
+        <li><span class="step-num">6</span><span><strong>Enrollment Period:</strong> Set which term the pupil joined (a new pupil starts at the school's current term) and which term they are enrolled until (default: Third Term). This controls which terms they are billed for. If you are entering a pupil who has been in school since the session began, change the joining term to First Term.</span></li>
         <li><span class="step-num">7</span><span><strong>Fee Adjustment</strong> (optional): If this pupil has a scholarship or surcharge, enter it here. See the fee section below for a full explanation.</span></li>
         <li><span class="step-num">8</span><span>Click <strong>Save Pupil</strong>. The system automatically creates a payment record for this pupil for the current term.</span></li>
       </ol>
@@ -1460,6 +1460,12 @@
     <div class="subsection">
       <h3>Credit from an overpayment</h3>
       <p>If a fee is lowered, or a discount is given, after a pupil has already paid more than the new amount, the extra is kept as a <strong>credit</strong>. It is taken off the next term's bill automatically when that term starts. A pupil who has left keeps the credit on their record; refunding it is done by the school outside the portal.</p>
+    </div>
+
+    <div class="subsection">
+      <h3>If the school term was set wrongly</h3>
+      <p>Set the correct term again in School Settings. Money received while the term was wrong is not lost: it is counted against what the pupil owes once the right term is back, and any excess is kept as credit.</p>
+      <p>Avoid recording payments while the term is wrong, and do not move the term back to a term that has already ended: an old term that is made current again is billed at today's fees and discounts.</p>
     </div>
 
     <div class="subsection">
