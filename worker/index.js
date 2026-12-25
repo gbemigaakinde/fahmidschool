@@ -996,6 +996,18 @@ function computeStatus(totalDue, totalPaid, arrears) {
   return arrears > 0 ? 'owing_with_arrears' : 'owing';
 }
 
+// Money carried from one term to the next is ONE signed number: above zero is a debt (arrears),
+// below zero is a credit (the pupil paid more than the term finally cost). Same as js/finance.js.
+const naira = v => Math.max(0, Math.round(Number(v) || 0));
+function position(amountDue, carry, totalPaid) {
+  const arrears = Math.max(0, carry), creditIn = Math.max(0, -carry);
+  const totalDue = Math.max(0, amountDue + carry);
+  return {
+    amountDue, arrears, creditIn, totalDue, totalPaid,
+    balance: Math.max(0, totalDue - totalPaid), credit: Math.max(0, totalPaid - amountDue - carry)
+  };
+}
+
 function isEnrolled(p, session, term) {
   if (!p) return false;
   const n = termNumber(term), idx = periodIndex(session, term);
@@ -1034,7 +1046,7 @@ function cachedGet(env, path) {
   if (!env.reads.has(path)) env.reads.set(path, fsGet(env, path));
   return env.reads.get(path);
 }
-const withReadCache = env => Object.assign({}, env, { reads: new Map(), pays: new Map(), loaded: new Set(), dirty: new Set() });
+const withReadCache = env => Object.assign({}, env, { reads: new Map(), pays: new Map(), loaded: new Set(), dirty: new Set(), receipts: new Map() });
 
 const isDeparted = p => !!p && (p.status === 'alumni' || p.isActive === false);
 
@@ -1059,22 +1071,26 @@ function departedPosition(records, pupil, session, term, current) {
   const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
   const now = rows.find(x => x.i === reqIdx);
   const totalPaid = now ? num(now.r.totalPaid) : 0;
-  let amountDue = 0, arrears, totalDue, balance;
+  let amountDue = 0, arrears, totalDue, balance, credit;
   const isLast = now === last;
+  const lastCredit = owed > 0 ? 0 : num(last.r.credit);
   if (isLast) {
     arrears = num(last.r.arrears);
-    totalDue = owed + totalPaid;
-    amountDue = num(totalDue - arrears);
+    totalDue = num(owed + totalPaid - lastCredit);
+    amountDue = lastCredit || last.r.creditIn ? num(last.r.amountDue) : num(totalDue - arrears);
     balance = owed;
+    credit = lastCredit;
   } else {
     // Money paid in any later term (other than this one) has already reduced the debt.
     const paidElsewhere = rows.filter(x => x.i > last.i && x !== now).reduce((a, x) => a + num(x.r.totalPaid), 0);
     arrears = totalDue = num(owed - paidElsewhere);
     balance = num(totalDue - totalPaid);
+    // e.g. they paid for a new term before their graduation was approved: that money is theirs.
+    credit = lastCredit + num(paidElsewhere + totalPaid - owed);
   }
-  if (totalDue === 0 && totalPaid === 0) return null;
+  if (totalDue === 0 && totalPaid === 0 && credit === 0) return null;
   return {
-    amountDue, arrears, totalDue, totalPaid, balance, isLast,
+    amountDue, arrears, totalDue, totalPaid, balance, isLast, credit, creditIn: isLast ? num(last.r.creditIn) : 0,
     baseFee: isLast ? num(last.r.baseFee) : 0,
     classId: last.r.classId || null, className: last.r.className || pupil.finalClass || '',
     lastBilled: { session: last.r.session, term: last.r.term }
@@ -1095,8 +1111,12 @@ async function payGet(env, pupilId, path) {
   }
   return env.pays.get(path) || null;
 }
-// Call after writing a payment record, so the next read fetches the new version.
+// Call after writing a payment record whose new content is not known, so it is read again.
 const payChanged = (env, path) => { if (env.dirty) env.dirty.add(path); };
+// Call after a successful write: remember the new content instead of spending a database call on it.
+const paySaved = (env, path, data) => {
+  if (env.pays) env.pays.set(path, { data: Object.assign({}, (env.pays.get(path) || {}).data, data) });
+};
 
 async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   if (depth > MAX_CHAIN) return 0;
@@ -1104,15 +1124,32 @@ async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   const stored = pay ? pay.data.balance : undefined;
   const n = Number(stored);
   const usable = stored !== undefined && stored !== null && stored !== '' && !isNaN(n);
+  const carried = () => (n > 0 ? Math.round(n) : 0 - naira(pay.data.credit));
   if (!isEnrolled(pupil, session, term)) {
-    if (usable) return n > 0 ? Math.round(n) : 0;
+    if (usable) return carried();
     // A pupil who left owing money has no record for terms after they left, so the debt
-    // must pass through those terms unchanged instead of vanishing.
+    // must pass through those terms unchanged instead of vanishing. Step straight back over
+    // them: however long ago they left, it must not use up the chain limit.
+    if (sessionStartYear(pupil.exitSession)) {
+      const exit = periodIndex(pupil.exitSession, pupil.exitTerm || 'Third Term');
+      let p = { session, term };
+      while (periodIndex(p.session, p.term) > exit) {
+        const prev = previousPeriod(p.session, p.term);
+        if (!prev || periodIndex(prev.session, prev.term) <= exit) break;
+        p = prev;
+        const r = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, p.session, p.term));
+        const v = r ? r.data.balance : undefined;
+        if (v !== undefined && v !== null && v !== '' && !isNaN(Number(v))) {
+          return Number(v) > 0 ? Math.round(Number(v)) : 0 - naira(r.data.credit);
+        }
+      }
+      return arrearsFor(env, pupilId, pupil, p.session, p.term, depth + 1);
+    }
     return arrearsFor(env, pupilId, pupil, session, term, depth + 1);
   }
-  if (usable) return Math.max(0, Math.round(n));
+  if (usable) return carried();
   const r = await outstanding(env, pupilId, pupil, session, term, depth + 1);
-  return Math.max(0, r.balance || 0);
+  return r.balance > 0 ? r.balance : 0 - naira(r.credit);
 }
 
 async function arrearsFor(env, pupilId, pupil, session, term, depth) {
@@ -1127,7 +1164,7 @@ async function arrearsFor(env, pupilId, pupil, session, term, depth) {
 }
 
 async function outstanding(env, pupilId, pupil, session, term, depth) {
-  const none = { amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0, balance: 0 };
+  const none = { amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0, balance: 0, credit: 0, creditIn: 0 };
   if (isDeparted(pupil)) {
     const rows = await fsQuery(env, 'payments', [['pupilId', pupilId]]);
     const now = await cachedGet(env, 'settings/current');
@@ -1143,7 +1180,11 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
       const totalDue = Math.max(0, Math.round(Number(d.data.totalDue)));
       const totalPaid = Math.max(0, Math.round(Number(d.data.totalPaid)));
       const arrears = ok(d.data.arrears) ? Math.max(0, Math.round(Number(d.data.arrears))) : 0;
-      return { amountDue: Math.max(0, totalDue - arrears), arrears, totalDue, totalPaid, balance: Math.max(0, totalDue - totalPaid) };
+      const creditIn = naira(d.data.creditIn);
+      return {
+        amountDue: creditIn ? naira(d.data.amountDue) : Math.max(0, totalDue - arrears), arrears, creditIn, totalDue, totalPaid,
+        balance: Math.max(0, totalDue - totalPaid), credit: naira(d.data.credit)
+      };
     }
   }
   const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
@@ -1153,12 +1194,11 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
   const termFee = feeForTerm(fee && fee.data, term);
   const enrolled = isEnrolled(pupil, session, term);
   const amountDue = enrolled && termFee !== null ? adjustedFee(pupil, termFee, term, session) : 0;
-  // Arrears carry on even when this term has no fee yet (same rule as js/finance.js).
-  const arrears = await arrearsFor(env, pupilId, pupil, session, term, depth);
-  if (!enrolled && arrears === 0) return none;
-  const totalPaid = pay ? Math.max(0, Math.round(Number(pay.data.totalPaid) || 0)) : 0;
-  const totalDue = amountDue + arrears;
-  return { amountDue, arrears, totalDue, totalPaid, balance: Math.max(0, totalDue - totalPaid) };
+  // Arrears and credit carry on even when this term has no fee yet (same rule as js/finance.js).
+  const carry = await arrearsFor(env, pupilId, pupil, session, term, depth);
+  if (!enrolled && carry === 0) return none;
+  const totalPaid = pay ? naira(pay.data.totalPaid) : 0;
+  return position(amountDue, carry, totalPaid);
 }
 
 function parseAmount(v) {
@@ -1205,7 +1245,7 @@ async function financePayment(env, request, body) {
   // Make sure last term's closing figure is final before it is charged here as arrears.
   await closePreviousTerm(env, pupilId, pupilDoc.data, session, term, {});
   // A former pupil's debt comes from their own records, not from the term-by-term chain.
-  const chainArrears = isDeparted(pupilDoc.data) ? 0 : await arrearsFor(env, pupilId, pupilDoc.data, session, term, 0);
+  const carry = isDeparted(pupilDoc.data) ? 0 : await arrearsFor(env, pupilId, pupilDoc.data, session, term, 0);
 
   const payId = paymentDocId(pupilId, session, term);
   const parts = lagosDateParts();
@@ -1217,7 +1257,7 @@ async function financePayment(env, request, body) {
     if (!pupil) throw new HttpError(404, 'Pupil profile not found');
     const p = pupil.data;
     const existing = await fsGet(env, 'payments/' + payId, txn);
-    let classId, className, baseFee, amountDue, arrears, debtOnly = false;
+    let classId, className, baseFee, amountDue, arrears, creditIn = 0, debtOnly = false;
 
     if (isDeparted(p)) {
       // Former pupils pay only what they already owe.
@@ -1225,14 +1265,15 @@ async function financePayment(env, request, body) {
       if (existing) rows.push(existing.data);
       const pos = departedPosition(rows, p, session, term, { session, term });
       if (!pos || pos.balance <= 0) throw new HttpError(400, 'Nothing is owed by this former pupil, so no payment can be recorded.');
-      ({ classId, className, baseFee, amountDue, arrears } = pos);
+      ({ classId, className, baseFee, amountDue, arrears, creditIn } = pos);
       debtOnly = !pos.isLast;
     } else {
       const held = existing && existing.data.heldClassId;
       classId = held || (p.class && p.class.id);
       className = (held ? existing.data.className : p.class && p.class.name) || '';
       if (!classId) throw new HttpError(400, 'This pupil has no class. Please fix the pupil record first.');
-      arrears = chainArrears;
+      arrears = Math.max(0, carry);
+      creditIn = Math.max(0, -carry);
 
       const fee = await fsGet(env, 'fee_structures/fee_' + classId, txn);
       const termFee = feeForTerm(fee && fee.data, term);
@@ -1247,14 +1288,15 @@ async function financePayment(env, request, body) {
     const currentPaid = existing ? Math.max(0, Math.round(Number(existing.data.totalPaid) || 0)) : 0;
     const counterDoc = await fsGet(env, 'counters/' + counterId, txn);
 
-    const totalDue = amountDue + arrears;
+    const totalDue = Math.max(0, amountDue + arrears - creditIn);
     if (totalDue <= 0) throw new HttpError(400, 'Nothing is owed for this pupil in this term, so no payment can be recorded.');
     const remaining = totalDue - currentPaid;
     if (remaining <= 0) throw new HttpError(400, 'This pupil has already paid in full for this term.');
     if (amountPaid > remaining) {
       throw new HttpError(400,
         `PAYMENT REJECTED: Overpayment\n\nCurrent term fee: ₦${amountDue.toLocaleString('en-NG')}\n` +
-        `Arrears: ₦${arrears.toLocaleString('en-NG')}\nTotal due: ₦${totalDue.toLocaleString('en-NG')}\n` +
+        `Arrears: ₦${arrears.toLocaleString('en-NG')}\n` +
+        (creditIn ? `Credit from earlier term: -₦${creditIn.toLocaleString('en-NG')}\n` : '') + `Total due: ₦${totalDue.toLocaleString('en-NG')}\n` +
         `Already paid: ₦${currentPaid.toLocaleString('en-NG')}\nRemaining balance: ₦${remaining.toLocaleString('en-NG')}\n\n` +
         `Your payment of ₦${amountPaid.toLocaleString('en-NG')} is ₦${(amountPaid - remaining).toLocaleString('en-NG')} too much.\n` +
         `Maximum you can pay: ₦${remaining.toLocaleString('en-NG')}`);
@@ -1276,7 +1318,7 @@ async function financePayment(env, request, body) {
     const writes = [
       wSet(env, 'payment_transactions/' + receiptNo, {
         pupilId, pupilName: name, classId, className, session, term, baseFee,
-        adjustedFee: amountDue, feeAdjustment: baseFee - amountDue, amountDue, arrears, totalDue,
+        adjustedFee: amountDue, feeAdjustment: baseFee - amountDue, amountDue, arrears, creditIn, totalDue,
         amountPaid, arrearsPayment, currentTermPayment,
         totalPaidBefore: currentPaid, totalPaidAfter: newPaid,
         balanceBefore: remaining, balanceAfter, status,
@@ -1285,8 +1327,8 @@ async function financePayment(env, request, body) {
       }, { mustNotExist: true }),
       wSet(env, 'payments/' + payId, {
         pupilId, pupilName: name, classId, className, session, term, baseFee,
-        adjustedFee: amountDue, amountDue, arrears, totalDue,
-        totalPaid: newPaid, balance: balanceAfter, status,
+        adjustedFee: amountDue, amountDue, arrears, creditIn, totalDue,
+        totalPaid: newPaid, balance: balanceAfter, credit: 0, status,
         lastPaymentDate: now, lastPaymentAmount: amountPaid, lastReceiptNo: receiptNo, updatedAt: now,
         sealedAt: null, debtOnly
       }, { merge: true }),
@@ -1305,7 +1347,7 @@ async function financePayment(env, request, body) {
 
 /* ───────────────────────── Term payment records (bulk, a few pupils at a time) ───────────────────────── */
 
-const SYNC_MAX = { ensure: 6, rollover: 4, promotion: 4 };   // keeps each request inside the free Cloudflare limits
+const SYNC_MAX = { ensure: 4, rollover: 4, promotion: 4 };   // keeps each request inside the free Cloudflare limits
 
 function previousPeriod(session, term) {
   const n = termNumber(term);
@@ -1320,10 +1362,18 @@ function randomId(len) {
 
 async function feeFor(env, cache, classId, term) {
   if (!(classId in cache)) {
-    const fee = await fsGet(env, 'fee_structures/fee_' + classId);
+    const fee = await cachedGet(env, 'fee_structures/fee_' + classId);
     cache[classId] = fee ? fee.data : null;
   }
   return feeForTerm(cache[classId], term);
+}
+
+// All of a pupil's receipts in one query, however many terms need rebuilding.
+function receiptsFor(env, pupilId) {
+  const query = () => fsQuery(env, 'payment_transactions', [['pupilId', pupilId]]);
+  if (!env.receipts) return query();
+  if (!env.receipts.has(pupilId)) env.receipts.set(pupilId, query());
+  return env.receipts.get(pupilId);
 }
 
 const usableNumber = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
@@ -1343,7 +1393,7 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
   if (old && old.data.sealedAt === undefined && current && usableNumber(old.data.balance) && usableNumber(current.data.arrears) &&
       Number(current.data.arrears) === Math.max(0, Math.round(Number(old.data.balance)))) {
     await fsCommit(env, [wUpdate(env, id, { sealedAt: now }, old.updateTime)]);
-    payChanged(env, id);
+    paySaved(env, id, { sealedAt: now });
     return 0;
   }
 
@@ -1355,34 +1405,36 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
   if (baseFee === null && old && usableNumber(old.data.baseFee)) baseFee = Math.max(0, Math.round(Number(old.data.baseFee)));
   if (baseFee === null) return 0;          // never priced and no fee set: nothing to record
 
-  const arrears = await arrearsFor(env, pupilId, p, ps, pt, 0);
+  const carry = await arrearsFor(env, pupilId, p, ps, pt, 0);
   const amountDue = baseFee > 0 ? adjustedFee(p, baseFee, pt, ps) : 0;   // 0 = no fee was ever set
-  const totalDue = amountDue + arrears;
 
   if (!old) {
-    const tx = await fsQuery(env, 'payment_transactions', [['pupilId', pupilId], ['session', ps], ['term', pt]]);
-    const paid = tx.reduce((a, t) => a + Math.max(0, Math.round(Number(t.data.amountPaid) || 0)), 0);
+    const tx = await receiptsFor(env, pupilId);
+    const paid = tx.filter(t => t.data.session === ps && t.data.term === pt)
+      .reduce((a, t) => a + naira(t.data.amountPaid), 0);
+    const pos = position(amountDue, carry, paid);
+    const data = {
+      pupilId, pupilName: p.name || 'Unknown', classId, className: (p.class && p.class.name) || 'Unknown',
+      session: ps, term: pt, baseFee, adjustedFee: amountDue, ...pos,
+      status: computeStatus(pos.totalDue, paid, pos.arrears), lastPaymentDate: null,
+      createdAt: now, updatedAt: now, sealedAt: now, autoCreatedByMigration: true
+    };
     try {
-      await fsCommit(env, [wSet(env, id, {
-        pupilId, pupilName: p.name || 'Unknown', classId, className: (p.class && p.class.name) || 'Unknown',
-        session: ps, term: pt, baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue,
-        totalPaid: paid, balance: Math.max(0, totalDue - paid),
-        status: computeStatus(totalDue, paid, arrears), lastPaymentDate: null,
-        createdAt: now, updatedAt: now, sealedAt: now, autoCreatedByMigration: true
-      }, { mustNotExist: true })]);
-      payChanged(env, id);
+      await fsCommit(env, [wSet(env, id, data, { mustNotExist: true })]);
+      paySaved(env, id, data);
       return 1;
     } catch (e) { payChanged(env, id); if (e.alreadyExists) return 0; throw e; }
   }
 
-  const paid = Math.max(0, Math.round(Number(old.data.totalPaid) || 0));
-  const balance = Math.max(0, totalDue - paid);
-  const unchanged = usableNumber(old.data.balance) && Math.round(Number(old.data.balance)) === balance;
-  await fsCommit(env, [wUpdate(env, id, unchanged ? { sealedAt: now } : {
-    baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: paid, balance,
-    status: computeStatus(totalDue, paid, arrears), updatedAt: now, repairedAt: now, sealedAt: now
-  }, old.updateTime)]);
-  payChanged(env, id);
+  const pos = position(amountDue, carry, naira(old.data.totalPaid));
+  const unchanged = usableNumber(old.data.balance) && Math.round(Number(old.data.balance)) === pos.balance &&
+    naira(old.data.credit) === pos.credit;
+  const data = unchanged ? { sealedAt: now } : {
+    baseFee, adjustedFee: amountDue, ...pos,
+    status: computeStatus(pos.totalDue, pos.totalPaid, pos.arrears), updatedAt: now, repairedAt: now, sealedAt: now
+  };
+  await fsCommit(env, [wUpdate(env, id, data, old.updateTime)]);
+  paySaved(env, id, data);
   return unchanged ? 0 : 1;
 }
 
@@ -1470,12 +1522,13 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
     return {
       pupilId, outcome: 'skipped', reason: 'no fee set for class', repaired,
       feeMissing: (held ? existing.data.className : p.class && p.class.name) || classId,
-      arrears: await arrearsFor(env, pupilId, p, session, term, 0)
+      arrears: Math.max(0, await arrearsFor(env, pupilId, p, session, term, 0))
     };
   }
 
   const amountDue = adjustedFee(p, baseFee, term, session);
-  const arrears = await arrearsFor(env, pupilId, p, session, term, 0);
+  const carry = await arrearsFor(env, pupilId, p, session, term, 0);
+  const arrears = Math.max(0, carry);
   const now = new Date();
   const className = (held ? existing.data.className : p.class && p.class.name) || 'Unknown';
   const pin = mode === 'promotion' ? { heldClassId: hold ? classId : null } : {};
@@ -1485,11 +1538,11 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
   });
 
   if (!existing) {
-    const totalDue = amountDue + arrears;
+    const pos = position(amountDue, carry, 0);
     const writes = [wSet(env, id, {
       pupilId, pupilName: p.name || 'Unknown', classId, className, session, term, baseFee,
-      adjustedFee: amountDue, amountDue, arrears, totalDue, totalPaid: 0, balance: totalDue,
-      status: computeStatus(totalDue, 0, arrears), lastPaymentDate: null,
+      adjustedFee: amountDue, ...pos,
+      status: computeStatus(pos.totalDue, 0, arrears), lastPaymentDate: null,
       createdAt: now, updatedAt: now, sealedAt: null, autoCreated: true, ...pin
     }, { mustNotExist: true })];
     if (mode === 'rollover' && arrears > 0) writes.push(logWrite());
@@ -1499,11 +1552,11 @@ async function syncOnePupil(env, pupilId, session, term, mode, feeCache, user, h
   }
 
   // Refresh the record, keeping whatever has already been paid.
-  const paid = Math.max(0, Math.round(Number(existing.data.totalPaid) || 0));
-  const totalDue = amountDue + arrears;
+  const paid = naira(existing.data.totalPaid);
+  const { totalPaid, ...pos } = position(amountDue, carry, paid);   // the amount paid is never rewritten
   const writes = [wUpdate(env, id, {
-    classId, className, baseFee, adjustedFee: amountDue, amountDue, arrears, totalDue,
-    balance: Math.max(0, totalDue - paid), status: computeStatus(totalDue, paid, arrears), updatedAt: now, sealedAt: null, debtOnly: false, ...pin
+    classId, className, baseFee, adjustedFee: amountDue, ...pos,
+    status: computeStatus(pos.totalDue, paid, arrears), updatedAt: now, sealedAt: null, debtOnly: false, ...pin
   }, existing.updateTime)];
   if (arrears > 0) writes.push(logWrite());
   await fsCommit(env, writes);
