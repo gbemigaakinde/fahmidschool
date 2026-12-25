@@ -60,6 +60,17 @@ const finance = {
     return arrears > 0 ? 'owing_with_arrears' : 'owing';
   },
 
+  // Money carried between terms is ONE signed number: above zero is a debt (arrears), below zero
+  // is a credit (more was paid than the term finally cost). Same as position() in worker/index.js.
+  _position(amountDue, carry, totalPaid) {
+    const arrears = Math.max(0, carry), creditIn = Math.max(0, -carry);
+    const totalDue = Math.max(0, amountDue + carry);
+    return {
+      amountDue, arrears, creditIn, totalDue, totalPaid,
+      balance: Math.max(0, totalDue - totalPaid), credit: Math.max(0, totalPaid - amountDue - carry)
+    };
+  },
+
   getClassIdSafely(pupilData) {
     if (!pupilData || !pupilData.class) return null;
     if (typeof pupilData.class === 'object' && pupilData.class.id) return pupilData.class.id;
@@ -160,22 +171,26 @@ const finance = {
     const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
     const now = rows.find(x => x.i === reqIdx);
     const totalPaid = now ? num(now.r.totalPaid) : 0;
-    let amountDue = 0, arrears, totalDue, balance;
+    let amountDue = 0, arrears, totalDue, balance, credit;
     const isLast = now === last;
+    const lastCredit = owed > 0 ? 0 : num(last.r.credit);
     if (isLast) {
       arrears = num(last.r.arrears);
-      totalDue = owed + totalPaid;
-      amountDue = num(totalDue - arrears);
+      totalDue = num(owed + totalPaid - lastCredit);
+      amountDue = lastCredit || last.r.creditIn ? num(last.r.amountDue) : num(totalDue - arrears);
       balance = owed;
+      credit = lastCredit;
     } else {
       // Money paid in any later term (other than this one) has already reduced the debt.
       const paidElsewhere = rows.filter(x => x.i > last.i && x !== now).reduce((a, x) => a + num(x.r.totalPaid), 0);
       arrears = totalDue = num(owed - paidElsewhere);
       balance = num(totalDue - totalPaid);
+      // e.g. they paid for a new term before their graduation was approved: that money is theirs.
+      credit = lastCredit + num(paidElsewhere + totalPaid - owed);
     }
-    if (totalDue === 0 && totalPaid === 0) return null;
+    if (totalDue === 0 && totalPaid === 0 && credit === 0) return null;
     return {
-      amountDue, arrears, totalDue, totalPaid, balance, isLast,
+      amountDue, arrears, totalDue, totalPaid, balance, isLast, credit, creditIn: isLast ? num(last.r.creditIn) : 0,
       baseFee: isLast ? num(last.r.baseFee) : 0,
       classId: last.r.classId || null, className: last.r.className || pupil.finalClass || '',
       lastBilled: { session: last.r.session, term: last.r.term }
@@ -244,7 +259,7 @@ const finance = {
       if (!pos) return empty('Alumni, nothing owed', { departed: true });
       return {
         pupilId, pupilName: pupilData.name, session, term, ...pos,
-        className: pos.className || 'Unknown', credit: 0, departed: true, enrolled: false,
+        className: pos.className || 'Unknown', departed: true, enrolled: false,
         status: this.computeStatus(pos.totalDue, pos.totalPaid, pos.arrears)
       };
     }
@@ -261,13 +276,14 @@ const finance = {
             const totalDue = Math.max(0, Math.round(Number(x.totalDue)));
             const totalPaid = Math.max(0, Math.round(Number(x.totalPaid)));
             const arrears = ok(x.arrears) ? Math.max(0, Math.round(Number(x.arrears))) : 0;
-            const rawBalance = totalDue - totalPaid;
+            const creditIn = Math.max(0, Math.round(Number(x.creditIn) || 0));
             return {
               pupilId, pupilName: pupilData.name, classId: x.classId || null,
               className: x.className || pupilData.class?.name || 'Unknown', session, term,
               baseFee: ok(x.baseFee) ? Math.round(Number(x.baseFee)) : 0,
-              amountDue: Math.max(0, totalDue - arrears), arrears, totalDue, totalPaid,
-              balance: Math.max(0, rawBalance), credit: rawBalance < 0 ? -rawBalance : 0,
+              amountDue: creditIn ? Math.max(0, Math.round(Number(x.amountDue) || 0)) : Math.max(0, totalDue - arrears),
+              arrears, creditIn, totalDue, totalPaid,
+              balance: Math.max(0, totalDue - totalPaid), credit: Math.max(0, Math.round(Number(x.credit) || 0)),
               enrolled: this.isEnrolled(pupilData, session, term), closedTerm: true,
               status: this.computeStatus(totalDue, totalPaid, arrears)
             };
@@ -296,35 +312,32 @@ const finance = {
     const feeMissing = enrolled && termFee === null;
     const amountDue = enrolled && !feeMissing ? this.calculateAdjustedFee(pupilData, baseFee, term, session) : 0;
 
-    // Worked out even when this term has no fee yet: an old debt must never disappear.
-    const arrears = await this.calculateCompleteArrears(pupilId, session, term, _depth);
+    // Worked out even when this term has no fee yet: an old debt or credit must never disappear.
+    const carry = await this.calculateCompleteArrears(pupilId, session, term, _depth);
 
     const totalPaid = record ? Math.max(0, Math.round(Number(record.totalPaid) || 0)) : 0;
 
     // A pupil who is not enrolled and owes nothing from before has no position at all
-    if (!enrolled && arrears === 0) {
+    if (!enrolled && carry === 0) {
       return empty('Not enrolled for this term', { classId, className });
     }
-    if (feeMissing && arrears === 0 && totalPaid === 0) {
+    if (feeMissing && carry === 0 && totalPaid === 0) {
       return empty(feeData ? `No ${term} fee has been set for this class` : 'No fee structure configured for this class',
         { classId, className, feeMissing: true });
     }
 
-    const totalDue   = amountDue + arrears;
-    const rawBalance = totalDue - totalPaid;
-    const balance    = Math.max(0, rawBalance);
-    const credit     = rawBalance < 0 ? -rawBalance : 0;
+    const pos = this._position(amountDue, carry, totalPaid);
 
     return {
       pupilId, pupilName: pupilData.name, classId, className, session, term,
-      baseFee, amountDue, arrears, totalDue, totalPaid, balance, credit,
+      baseFee, ...pos,
       enrolled, feeMissing,
-      status: this.computeStatus(totalDue, totalPaid, arrears)
+      status: this.computeStatus(pos.totalDue, totalPaid, pos.arrears)
     };
   },
 
   /**
-   * What the pupil still owed at the END of one earlier term.
+   * What was carried out of one earlier term: a debt (above zero) or a credit (below zero).
    * Uses the stored balance when it is a valid number, otherwise works it out.
    */
   async _balanceAtEndOfTerm(pupilId, session, term, pupilData, depth) {
@@ -335,11 +348,31 @@ const finance = {
         const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
         if (d.exists) {
           const stored = Number(d.data().balance);
-          if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0;
+          if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0 - Math.max(0, Math.round(Number(d.data().credit) || 0));
         }
       } catch (e) { /* ignore */ }
-      // No record for a term after they left: the debt passes through unchanged.
-      return await this.calculateCompleteArrears(pupilId, session, term, depth + 1);
+      // No record for a term after they left: the debt passes through unchanged. Step straight
+      // back over those terms, so a long absence never uses up the chain limit.
+      let p = { session, term };
+      if (this.sessionStartYear(pupilData.exitSession)) {
+        const exit = this.periodIndex(pupilData.exitSession, pupilData.exitTerm || 'Third Term');
+        while (this.periodIndex(p.session, p.term) > exit) {
+          const n = this.termNumber(p.term);
+          const prev = n === 1
+            ? { session: this.getPreviousSessionName(p.session), term: 'Third Term' }
+            : { session: p.session, term: FINANCE_TERM_NAMES[n - 2] };
+          if (!prev.session || this.periodIndex(prev.session, prev.term) <= exit) break;
+          p = prev;
+          try {
+            const r = await db.collection('payments').doc(this.paymentDocId(pupilId, p.session, p.term)).get();
+            const v = r.exists ? r.data().balance : undefined;
+            if (v !== undefined && v !== null && v !== '' && !isNaN(Number(v))) {
+              return Number(v) > 0 ? Math.round(Number(v)) : 0 - Math.max(0, Math.round(Number(r.data().credit) || 0));
+            }
+          } catch (e) { /* no record: keep walking back */ }
+        }
+      }
+      return await this.calculateCompleteArrears(pupilId, p.session, p.term, depth + 1);
     }
 
     try {
@@ -348,7 +381,7 @@ const finance = {
         const raw = d.data().balance;
         const n = Number(raw);
         if (raw !== undefined && raw !== null && raw !== '' && !isNaN(n)) {
-          return Math.max(0, Math.round(n));
+          return n > 0 ? Math.round(n) : 0 - Math.max(0, Math.round(Number(d.data().credit) || 0));
         }
       }
     } catch (e) { /* fall through to calculation */ }
@@ -356,7 +389,7 @@ const finance = {
     // No usable stored balance: work it out from fees, payments and the term before it
     try {
       const r = await this.calculateCurrentOutstanding(pupilId, session, term, depth + 1);
-      return Math.max(0, r.balance || 0);
+      return r.balance > 0 ? r.balance : 0 - Math.max(0, r.credit || 0);
     } catch (e) {
       return 0;
     }

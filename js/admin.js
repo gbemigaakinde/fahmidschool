@@ -4587,11 +4587,15 @@ async function loadPupilPaymentStatus() {
     const balance   = result.balance;
 
     // Render status (existing code continues...)
-    const totalDue = amountDue + arrears;
+    const totalDue = result.totalDue;
     
     const feeMissing = result.feeMissing === true;
     const departed = result.departed === true;
     const canPay = departed ? balance > 0 : (!feeMissing || balance > 0);
+    const creditHTML = [
+      result.creditIn > 0 ? `₦${result.creditIn.toLocaleString()} paid earlier over the fee has been taken off this term.` : '',
+      result.credit > 0 ? `₦${result.credit.toLocaleString()} is paid over what was owed${departed ? '. This former pupil has no next term, so refund it outside the portal.' : ' and will be taken off the next term.'}` : ''
+    ].filter(Boolean).map(t => `<div class="alert alert-info" role="status"><span><strong>Credit:</strong> ${t}</span></div>`).join('');
     const departedHTML = departed ? `
       <div class="alert alert-info" role="status">
         <span><strong>Former pupil.</strong> Last billed: ${AdminUI.esc(result.lastBilled.term)}, ${AdminUI.esc(result.lastBilled.session)}. No new fees are added; only this debt can be paid.</span>
@@ -4685,6 +4689,7 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
         </div>
 
         ${departedHTML}
+        ${creditHTML}
         ${feeMissingHTML}
         ${adjustmentBadge}
         ${arrearsHTML}

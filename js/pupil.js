@@ -732,7 +732,12 @@ async function showFormerPupilBalance(pupilId) {
     try {
         const settings = await window.getCurrentSettings();
         const result = await window.calculateCurrentOutstanding(pupilId, settings.session, settings.term);
-        if (result.reason || !(result.balance > 0)) return;
+        if (result.reason) return;
+        if (result.credit > 0 && !(result.balance > 0)) {
+            box.innerHTML = `<div class="alert alert-info" role="status" style="margin-bottom: var(--space-xl);"><span>You have paid <strong>₦${result.credit.toLocaleString()}</strong> more than you owed. Please contact the school office.</span></div>`;
+            return;
+        }
+        if (!(result.balance > 0)) return;
         box.innerHTML = `
             <div class="alert alert-warning" role="status" style="margin-bottom: var(--space-xl);">
                 <span><strong>You still owe ₦${result.balance.toLocaleString()}</strong> in school fees
@@ -959,7 +964,11 @@ async function loadFeeBalance() {
         ` : '';
 
         ppSkRemember({ feeBanner: !!(arrears > 0 && !arrearsCleared), feeArrearsCard: arrears > 0 });
-        const totalDue = amountDue + arrears;
+        const totalDue = result.totalDue;
+        const creditHTML = [
+            result.creditIn > 0 ? `₦${result.creditIn.toLocaleString()} paid earlier over the fee has been taken off this term.` : '',
+            result.credit > 0 ? `₦${result.credit.toLocaleString()} is paid over what was owed${result.departed ? '. Please contact the school office about it.' : ' and will be taken off your next term.'}` : ''
+        ].filter(Boolean).map(t => `<div class="alert alert-info" role="status" style="margin-bottom: var(--space-lg);"><span><strong>Credit:</strong> ${t}</span></div>`).join('');
         const percentPaid = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
 
         feeSection.innerHTML = `
@@ -974,6 +983,7 @@ async function loadFeeBalance() {
             </div>
 
             ${specialCaseBadge}
+            ${creditHTML}
             ${arrearsHTML}
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg); margin-bottom: var(--space-xl);">
