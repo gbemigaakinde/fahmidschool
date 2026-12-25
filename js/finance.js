@@ -266,7 +266,8 @@ const finance = {
 
     // A CLOSED term is frozen: show what was recorded for it, not today's class, fee or discount.
     // This is the same number that was carried forward as arrears, so history can never disagree with it.
-    if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term)) {
+    if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term) &&
+        !this.isAfterExit(pupilData, session, term)) {
       try {
         const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
         if (d.exists) {
@@ -336,12 +337,41 @@ const finance = {
     };
   },
 
+  /** True for a term after the one a pupil (still on the register) was marked as leaving in. */
+  isAfterExit(pupilData, session, term) {
+    if (!pupilData || !this.sessionStartYear(pupilData.exitSession)) return false;
+    const exit = this.periodIndex(pupilData.exitSession, pupilData.exitTerm || 'Third Term');
+    const joined = this.sessionStartYear(pupilData.admissionSession)
+      ? this.periodIndex(pupilData.admissionSession, pupilData.admissionTerm || 'First Term') : -Infinity;
+    return this.periodIndex(session, term) > exit && exit >= joined;
+  },
+
+  /**
+   * After a pupil left nothing more is billed, so what is carried is the exit term's figure less
+   * whatever was paid since. Stored balances of later records are not trusted: the exit term can
+   * still be corrected after they were written. Same rule as carryAfterExit() in worker/index.js.
+   */
+  async _carryAfterExit(pupilId, session, term, pupilData, depth) {
+    const exitTerm = pupilData.exitTerm || 'Third Term';
+    const atExit = await this._balanceAtEndOfTerm(pupilId, pupilData.exitSession, exitTerm, pupilData, depth + 1);
+    const from = this.periodIndex(pupilData.exitSession, exitTerm), to = this.periodIndex(session, term);
+    const snap = await db.collection('payments').where('pupilId', '==', pupilId).get();
+    const paid = snap.docs.map(d => d.data())
+      .filter(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term])
+      .filter(r => this.periodIndex(r.session, r.term) > from && this.periodIndex(r.session, r.term) <= to)
+      .reduce((a, r) => a + Math.max(0, Math.round(Number(r.totalPaid) || 0)), 0);
+    return atExit - paid;
+  },
+
   /**
    * What was carried out of one earlier term: a debt (above zero) or a credit (below zero).
    * Uses the stored balance when it is a valid number, otherwise works it out.
    */
   async _balanceAtEndOfTerm(pupilId, session, term, pupilData, depth) {
     if (depth > FINANCE_MAX_CHAIN) return 0;
+    if (this.isAfterExit(pupilData, session, term)) {
+      return await this._carryAfterExit(pupilId, session, term, pupilData, depth);
+    }
     if (pupilData && !this.isEnrolled(pupilData, session, term)) {
       // Not a pupil that term, but they may still be carrying older arrears.
       try {
@@ -351,28 +381,7 @@ const finance = {
           if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0 - Math.max(0, Math.round(Number(d.data().credit) || 0));
         }
       } catch (e) { /* ignore */ }
-      // No record for a term after they left: the debt passes through unchanged. Step straight
-      // back over those terms, so a long absence never uses up the chain limit.
-      let p = { session, term };
-      if (this.sessionStartYear(pupilData.exitSession)) {
-        const exit = this.periodIndex(pupilData.exitSession, pupilData.exitTerm || 'Third Term');
-        while (this.periodIndex(p.session, p.term) > exit) {
-          const n = this.termNumber(p.term);
-          const prev = n === 1
-            ? { session: this.getPreviousSessionName(p.session), term: 'Third Term' }
-            : { session: p.session, term: FINANCE_TERM_NAMES[n - 2] };
-          if (!prev.session || this.periodIndex(prev.session, prev.term) <= exit) break;
-          p = prev;
-          try {
-            const r = await db.collection('payments').doc(this.paymentDocId(pupilId, p.session, p.term)).get();
-            const v = r.exists ? r.data().balance : undefined;
-            if (v !== undefined && v !== null && v !== '' && !isNaN(Number(v))) {
-              return Number(v) > 0 ? Math.round(Number(v)) : 0 - Math.max(0, Math.round(Number(r.data().credit) || 0));
-            }
-          } catch (e) { /* no record: keep walking back */ }
-        }
-      }
-      return await this.calculateCompleteArrears(pupilId, p.session, p.term, depth + 1);
+      return await this.calculateCompleteArrears(pupilId, session, term, depth + 1);
     }
 
     try {

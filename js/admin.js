@@ -8467,6 +8467,18 @@ async function showPupilForm(isEditing = false) {
 
     const editNote = document.getElementById('pupil-credentials-edit-note');
     if (editNote) editNote.style.display = 'none';
+
+    // A new pupil joins in the term the school is in now. Leaving this on First Term would
+    // bill someone admitted later in the year for terms before they arrived.
+    const admissionTermSelect = document.getElementById('pupil-admission-term');
+    if (admissionTermSelect) {
+      try {
+        const settings = await window.getCurrentSettings(true);
+        if (settings?.term) admissionTermSelect.value = settings.term;
+      } catch (error) {
+        console.warn('Could not read the current term for the new pupil form:', error);
+      }
+    }
   }
   // If isEditing=true, credentials state is already set by editPupil() before this call
 
