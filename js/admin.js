@@ -7257,10 +7257,73 @@ async function loadSessionHistory() {
 }
 
 /**
+ * A list that stays up to date while the portal is open (used by Pupils, Teachers
+ * and Alumni). The first visit reads the list once. After that the database sends
+ * only the records that change, from this device or any other, so going back to a
+ * section costs no new reads and never shows figures from before an edit.
+ */
+function liveList(buildQuery, onChange) {
+  let docs = null, stop = null, waiting = null;
+
+  function reset() {
+    if (stop) stop();
+    docs = stop = waiting = null;
+  }
+
+  function load() {
+    if (docs) return Promise.resolve(docs);
+    if (waiting) return waiting;
+    waiting = new Promise((resolve, reject) => {
+      const fail = error => { reset(); reject(error); };
+      const timer = setTimeout(() => fail(new Error('Could not reach the database. Check your internet and try again.')), 20000);
+      stop = buildQuery().onSnapshot({ includeMetadataChanges: true }, snapshot => {
+        // The first answer must come from the server, or a part list could pass for the whole one
+        if (!docs && snapshot.metadata.fromCache) return;
+        const first = !docs;
+        if (!first && !snapshot.docChanges().length) return;
+        docs = snapshot.docs;
+        if (first) { clearTimeout(timer); resolve(docs); } else { onChange(); }
+      }, error => {
+        clearTimeout(timer);
+        console.error('Live list stopped:', error);
+        if (docs) reset(); else fail(error);
+      });
+    });
+    return waiting;
+  }
+
+  return { load, reset, docs: () => docs };
+}
+
+/**
  * Alumni loader
  */
 // Global variable to store all alumni data
 let allAlumniData = [];
+
+const alumniLive = liveList(
+  () => db.collection('pupils').where('status', '==', 'alumni'),
+  () => showAlumni(true));
+
+/** Draws the alumni list held in memory, keeping any search. */
+function showAlumni(keepPage) {
+  const tbody = document.getElementById('alumni-table');
+  if (!tbody || !alumniLive.docs()) return;
+
+  // Sort by graduation date (newest first).
+  allAlumniData = alumniLive.docs().map(doc => ({ id: doc.id, ...doc.data() }))
+    .sort((a, b) => (b.graduationDate?.toMillis() || 0) - (a.graduationDate?.toMillis() || 0));
+
+  if (!allAlumniData.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'cap',
+      title: 'No alumni yet',
+      desc: 'Pupils who graduate from the final class will appear here.'
+    });
+    return;
+  }
+  filterAlumni(keepPage);
+}
 
 /**
  * Load Alumni (Client-Side Filtering)
@@ -7271,46 +7334,15 @@ async function loadAlumni() {
     console.warn('Alumni table not found - section may not be visible');
     return;
   }
-  
-  tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading alumni...</td></tr>';
-  
+
+  if (!alumniLive.docs()) {
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading alumni...</td></tr>';
+  }
+
   try {
-    // Query alumni directly instead of pulling the entire pupils collection
-    // and throwing away everything that isn't alumni.
-    const snapshot = await db.collection('pupils')
-      .where('status', '==', 'alumni')
-      .get();
-    
-    tbody.innerHTML = '';
-    
-    const alumni = [];
-    snapshot.forEach(doc => {
-      alumni.push({ id: doc.id, ...doc.data() });
-    });
-    
-    if (alumni.length === 0) {
-      AdminUI.showEmpty(tbody, {
-        art: 'cap',
-        title: 'No alumni yet',
-        desc: 'Pupils who graduate from the final class will appear here.'
-      });
-      allAlumniData = [];
-      return;
-    }
-    
-    // Sort by graduation date (newest first).
-    alumni.sort((a, b) => {
-      const dateA = a.graduationDate?.toMillis() || 0;
-      const dateB = b.graduationDate?.toMillis() || 0;
-      return dateB - dateA;
-    });
-    
-    console.log(`✓ Loaded ${alumni.length} alumni directly (no longer scanning all pupils)`);
-    
-    allAlumniData = alumni;
-    
-    renderAlumniTable(allAlumniData);
-    
+    await alumniLive.load();
+    showAlumni(false);
   } catch (error) {
     console.error('Error loading alumni:', error);
     window.showToast?.('Failed to load alumni list', 'danger');
@@ -7324,7 +7356,7 @@ async function loadAlumni() {
 /**
  * Render alumni table with pagination
  */
-function renderAlumniTable(alumniData) {
+function renderAlumniTable(alumniData, keepPage) {
   const tbody = document.getElementById('alumni-table');
   if (!tbody) return;
   
@@ -7355,20 +7387,22 @@ function renderAlumniTable(alumniData) {
       </td>
     `;
     tbody.appendChild(tr);
-  });
+  }, { keepPage });
 }
 
 /**
  * Filter alumni by search term
  */
-function filterAlumni() {
+function filterAlumni(keepPage) {
   const searchInput = document.getElementById('alumni-search');
   if (!searchInput) return;
   
   const searchTerm = searchInput.value.toLowerCase().trim();
   
   if (!searchTerm) {
-    renderAlumniTable(allAlumniData);
+    renderAlumniTable(allAlumniData, keepPage === true);
+    const count = document.getElementById('alumni-search-count');
+    if (count) count.textContent = '';
     return;
   }
   
@@ -7382,7 +7416,7 @@ function filterAlumni() {
   
   console.log(`Alumni search: "${searchTerm}" → ${filtered.length} of ${allAlumniData.length} matches`);
   
-  renderAlumniTable(filtered);
+  renderAlumniTable(filtered, keepPage === true);
   
   const countDisplay = document.getElementById('alumni-search-count');
   if (countDisplay) {
@@ -7421,6 +7455,10 @@ async function deleteAlumni(alumniId) {
     const pupilDoc = await db.collection('pupils').doc(alumniId).get();
     if (!pupilDoc.exists) {
       window.showToast?.('Pupil record not found', 'danger');
+      return;
+    }
+    if (pupilDoc.data().status !== 'alumni') {
+      window.showToast?.('This pupil is no longer in the alumni list. Nothing was changed.', 'warning', 8000);
       return;
     }
 
@@ -8155,37 +8193,39 @@ document.addEventListener('DOMContentLoaded', () => {
 // Global variable to store all teachers data
 let allTeachersData = [];
 
+const teachersLive = liveList(() => db.collection('teachers'), () => showTeachers(true));
+
+/** Draws the teacher list held in memory, keeping any search. */
+function showTeachers(keepPage) {
+  const tbody = document.getElementById('teachers-table');
+  if (!tbody || !teachersLive.docs()) return;
+
+  allTeachersData = teachersLive.docs().map(doc => ({ id: doc.id, ...doc.data() }))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+  if (!allTeachersData.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'people',
+      title: 'No teachers yet',
+      desc: 'Teachers you register will appear here. Tap <strong>Add Teacher</strong> to add your first one.'
+    });
+    return;
+  }
+  filterTeachers(keepPage);
+}
+
 async function loadTeachers() {
   const tbody = document.getElementById('teachers-table');
   if (!tbody) return;
-  
-  tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading teachers...</td></tr>';
-  
+
+  if (!teachersLive.docs()) {
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading teachers...</td></tr>';
+  }
+
   try {
-    const snapshot = await db.collection('teachers').get();
-    tbody.innerHTML = '';
-    
-    if (snapshot.empty) {
-      AdminUI.showEmpty(tbody, {
-        art: 'people',
-        title: 'No teachers yet',
-        desc: 'Teachers you register will appear here. Tap <strong>Add Teacher</strong> to add your first one.'
-      });
-      allTeachersData = [];
-      return;
-    }
-    
-    const teachers = [];
-    snapshot.forEach(doc => {
-      teachers.push({ id: doc.id, ...doc.data() });
-    });
-    
-    teachers.sort((a, b) => a.name.localeCompare(b.name));
-    
-    allTeachersData = teachers;
-    
-    renderTeachersTable(allTeachersData);
-    
+    await teachersLive.load();
+    showTeachers(false);
   } catch (error) {
     console.error('Error loading teachers:', error);
     window.showToast?.('Failed to load teachers list. Check connection and try again.', 'danger');
@@ -8199,7 +8239,7 @@ async function loadTeachers() {
 /**
  * Render teachers table with pagination
  */
-function renderTeachersTable(teachersData) {
+function renderTeachersTable(teachersData, keepPage) {
   const tbody = document.getElementById('teachers-table');
   if (!tbody) return;
 
@@ -8254,7 +8294,7 @@ function renderTeachersTable(teachersData) {
       </td>
     `;
     tbody.appendChild(tr);
-  });
+  }, { keepPage });
 }
 
 /**
@@ -8500,14 +8540,16 @@ window.exportTeachersPDF = exportTeachersPDF;
 /**
  * Filter teachers by search term
  */
-function filterTeachers() {
+function filterTeachers(keepPage) {
   const searchInput = document.getElementById('teachers-search');
   if (!searchInput) return;
   
   const searchTerm = searchInput.value.toLowerCase().trim();
   
   if (!searchTerm) {
-    renderTeachersTable(allTeachersData);
+    renderTeachersTable(allTeachersData, keepPage === true);
+    const count = document.getElementById('teachers-search-count');
+    if (count) count.textContent = '';
     return;
   }
   
@@ -8519,7 +8561,7 @@ function filterTeachers() {
   
   console.log(`Teachers search: "${searchTerm}" → ${filtered.length} of ${allTeachersData.length} matches`);
   
-  renderTeachersTable(filtered);
+  renderTeachersTable(filtered, keepPage === true);
   
   const countDisplay = document.getElementById('teachers-search-count');
   if (countDisplay) {
@@ -8879,76 +8921,82 @@ function cancelPupilForm() {
 // Global variable to store all pupils data
 let allPupilsData = [];
 // Tracks pagination state for the Pupils "Load More" button
-let pupilsLastVisibleDoc = null;  
+  
 let pupilsHasMoreToLoad = true;  
-const PUPILS_PAGE_SIZE = 200;     
+const PUPILS_PAGE_SIZE = 100;
+const PUPILS_MORE_SIZE = 200;     
 let pupilsSearchDebounceTimer = null; 
 
 /**
  * Load Pupils (Client-Side Alumni Filtering)
  */
+// The list starts at PUPILS_PAGE_SIZE records and grows when more are asked for.
+let pupilsWindow = PUPILS_PAGE_SIZE;
+let pupilsLive = makePupilsList(pupilsWindow);
+// Pupils found by a search that are further down than the part of the list loaded
+const pupilsSearchMatches = new Map();
+
+function makePupilsList(size) {
+  const list = liveList(
+    () => db.collection('pupils').orderBy('name').limit(size),
+    () => { if (list === pupilsLive) showPupils(true); });
+  return list;
+}
+
+/** Draws the pupils held in memory. keepPlace keeps the page number and ticked rows. */
+function showPupils(keepPlace) {
+  const tbody = document.getElementById('pupils-table');
+  const docs = pupilsLive.docs();
+  if (!tbody || !docs) return;
+
+  const ticked = keepPlace
+    ? new Set([...tbody.querySelectorAll('.pupil-checkbox:checked')].map(box => box.dataset.pupilId))
+    : new Set();
+
+  const inList = new Set(docs.map(doc => doc.id));
+  allPupilsData = docs.map(doc => ({ id: doc.id, ...doc.data() }))
+    .concat([...pupilsSearchMatches.values()].filter(p => !inList.has(p.id)))
+    .filter(p => p.status !== 'alumni');
+  pupilsHasMoreToLoad = docs.length === pupilsWindow;
+
+  const bulkActionsBar = document.getElementById('bulk-actions-bar');
+  if (bulkActionsBar) bulkActionsBar.style.display = allPupilsData.length > 0 ? 'flex' : 'none';
+
+  if (!docs.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'people',
+      title: 'No pupils yet',
+      desc: 'Pupils you register will appear here. Tap <strong>Add Pupil</strong> to add your first one.'
+    });
+  } else {
+    const term = (document.getElementById('pupils-search')?.value || '').toLowerCase().trim();
+    renderFilteredPupils(term, keepPlace);
+    ticked.forEach(id => {
+      const box = tbody.querySelector(`.pupil-checkbox[data-pupil-id="${id}"]`);
+      if (box) box.checked = true;
+    });
+  }
+  updateLoadMorePupilsButton();
+  updateBulkActionButtons();
+}
+
 async function loadPupils() {
   const tbody = document.getElementById('pupils-table');
   if (!tbody) return;
 
-  await populateClassDropdown();
-
-  tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading pupils...</td></tr>';
-
-  // Reset pagination state — this is a fresh load, not a "load more" click
-  pupilsLastVisibleDoc = null;
-  pupilsHasMoreToLoad = true;
-  allPupilsData = [];
+  if (!pupilsLive.docs()) {
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading pupils...</td></tr>';
+  }
+  // Search matches are one-off reads, so they are looked up again rather than kept
+  pupilsSearchMatches.clear();
 
   try {
-    const snapshot = await db.collection('pupils')
-      .orderBy('name')
-      .limit(PUPILS_PAGE_SIZE)
-      .get();
-
-    tbody.innerHTML = '';
-
-    if (snapshot.empty) {
-      AdminUI.showEmpty(tbody, {
-        art: 'people',
-        title: 'No pupils yet',
-        desc: 'Pupils you register will appear here. Tap <strong>Add Pupil</strong> to add your first one.'
-      });
-
-      const bulkActionsBar = document.getElementById('bulk-actions-bar');
-      if (bulkActionsBar) bulkActionsBar.style.display = 'none';
-
-      pupilsHasMoreToLoad = false;
-      updateLoadMorePupilsButton();
-      return;
-    }
-
-    // Remember the last document fetched, so "Load More" knows where to continue
-    pupilsLastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
-
-    // If we got fewer results than we asked for, there's nothing left to load
-    pupilsHasMoreToLoad = snapshot.docs.length === PUPILS_PAGE_SIZE;
-
-    const pupils = [];
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      if (data.status !== 'alumni') {
-        pupils.push({ id: doc.id, ...data });
-      }
-    });
-
-    console.log(`✓ Loaded ${snapshot.size} pupils this batch, ${pupils.length} active (${snapshot.size - pupils.length} alumni filtered out)`);
-
-    allPupilsData = pupils;
-
-    const bulkActionsBar = document.getElementById('bulk-actions-bar');
-    if (bulkActionsBar) bulkActionsBar.style.display = pupils.length > 0 ? 'flex' : 'none';
-
-    renderPupilsTable(allPupilsData);
-    updateLoadMorePupilsButton();
-
+    await pupilsLive.load();
+    showPupils(false);
     setupBulkActionsEventListeners();
-
+    updateBulkActionButtons();
+    if (document.getElementById('pupils-search')?.value.trim()) filterPupils();
   } catch (error) {
     console.error('Error loading pupils:', error);
     window.showToast?.('Failed to load pupils list. Check connection and try again.', 'danger');
@@ -8960,13 +9008,11 @@ async function loadPupils() {
 }
 
 /**
- * Fetches the next batch of pupils and appends them to the list already
- * shown on screen. 
+ * Makes the list longer. The longer list replaces the shorter one only once it
+ * has arrived, so the pupils on screen never disappear while waiting.
  */
 async function loadMorePupils() {
-  if (!pupilsHasMoreToLoad || !pupilsLastVisibleDoc) {
-    return;
-  }
+  if (!pupilsHasMoreToLoad) return;
 
   const loadMoreBtn = document.getElementById('load-more-pupils-btn');
   if (loadMoreBtn) {
@@ -8974,46 +9020,14 @@ async function loadMorePupils() {
     loadMoreBtn.innerHTML = '<span class="btn-loading">Loading more...</span>';
   }
 
+  const size = pupilsWindow + PUPILS_MORE_SIZE;
+  const longer = makePupilsList(size);
   try {
-    const snapshot = await db.collection('pupils')
-      .orderBy('name')
-      .startAfter(pupilsLastVisibleDoc)
-      .limit(PUPILS_PAGE_SIZE)
-      .get();
-
-    if (snapshot.empty) {
-      pupilsHasMoreToLoad = false;
-      updateLoadMorePupilsButton();
-      return;
-    }
-
-    pupilsLastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
-    pupilsHasMoreToLoad = snapshot.docs.length === PUPILS_PAGE_SIZE;
-
-    const newPupils = [];
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      if (data.status !== 'alumni') {
-        newPupils.push({ id: doc.id, ...data });
-      }
-    });
-
-    console.log(`✓ Loaded ${newPupils.length} more active pupils (total now: ${allPupilsData.length + newPupils.length})`);
-
-    // Add the newly fetched pupils onto the list already on screen
-    allPupilsData = allPupilsData.concat(newPupils);
-
-    // Re-apply whatever search term is currently typed, so new pupils
-    // are correctly included or excluded from the visible results
-    const searchInput = document.getElementById('pupils-search');
-    if (searchInput && searchInput.value.trim() !== '') {
-      filterPupils();
-    } else {
-      renderPupilsTable(allPupilsData);
-    }
-
-    updateLoadMorePupilsButton();
-
+    await longer.load();
+    pupilsLive.reset();
+    pupilsLive = longer;
+    pupilsWindow = size;
+    showPupils(true);
   } catch (error) {
     console.error('Error loading more pupils:', error);
     window.showToast?.('Failed to load more pupils. Please try again.', 'danger');
@@ -9042,7 +9056,7 @@ window.updateLoadMorePupilsButton = updateLoadMorePupilsButton;
 /**
  * Render pupils table with pagination
  */
-function renderPupilsTable(pupilsData) {
+function renderPupilsTable(pupilsData, keepPage) {
   const tbody = document.getElementById('pupils-table');
   if (!tbody) return;
   
@@ -9083,7 +9097,7 @@ function renderPupilsTable(pupilsData) {
       </td>
     `;
     tbody.appendChild(tr);
-  });
+  }, { keepPage });
 }
 
 /**
@@ -9115,9 +9129,9 @@ function filterPupils() {
  * Filters the pupils currently held in memory (allPupilsData) and renders
  * the result.
  */
-function renderFilteredPupils(searchTerm) {
+function renderFilteredPupils(searchTerm, keepPage) {
   if (!searchTerm) {
-    renderPupilsTable(allPupilsData);
+    renderPupilsTable(allPupilsData, keepPage);
     const countDisplay = document.getElementById('pupils-search-count');
     if (countDisplay) countDisplay.textContent = '';
     return;
@@ -9131,7 +9145,7 @@ function renderFilteredPupils(searchTerm) {
 
   console.log(`Pupils search: "${searchTerm}" → ${filtered.length} of ${allPupilsData.length} loaded pupils`);
 
-  renderPupilsTable(filtered);
+  renderPupilsTable(filtered, keepPage);
 
   const countDisplay = document.getElementById('pupils-search-count');
   if (countDisplay) {
@@ -9207,6 +9221,7 @@ async function searchPupilsInFirestore(searchTerm) {
         if (data.status === 'alumni') return; // keep alumni out, same as everywhere else
 
         allPupilsData.push({ id: doc.id, ...data });
+        pupilsSearchMatches.set(doc.id, { id: doc.id, ...data });
         existingIds.add(doc.id);
         newMatchesCount++;
       });
