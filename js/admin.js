@@ -3029,6 +3029,60 @@ let currentResultsPupilId = null;
 let currentResultsSession = null;
 let currentResultsData = null;
 
+/* ── Loading states ──────────────────────────────────────────────────────────
+   The field being filled shows a moving line and says what is happening. The
+   results area shows the shape of the sheet that is on its way. */
+
+// Each new choice gets a number, so a slow earlier request cannot overwrite a newer one
+let _vrRun = 0;
+
+function vrField(selectId, state, message, progress) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  let box = select.parentElement;
+  if (!box.classList.contains('vr-field')) {
+    box = document.createElement('div');
+    box.className = 'vr-field';
+    select.replaceWith(box);
+    box.appendChild(select);
+    box.insertAdjacentHTML('beforeend', '<span class="vr-track" aria-hidden="true"><span></span></span>');
+  }
+  const note = box.parentElement.querySelector('small');
+  if (note) {
+    note.dataset.idle = note.dataset.idle || note.textContent;
+    note.setAttribute('aria-live', 'polite');
+    note.textContent = message || note.dataset.idle;
+  }
+  box.dataset.state = state;
+  select.setAttribute('aria-busy', String(state === 'busy'));
+  // With a known number of steps the line fills; otherwise it glides
+  box.classList.toggle('vr-measured', progress !== undefined);
+  box.style.setProperty('--vr-done', progress || 0);
+}
+
+function vrSkeleton(rows) {
+  const bar = width => `<span class="vr-bone" style="width:${width}"></span>`;
+  const line = `<div class="vr-line">${bar('70%')}${bar('45%')}${bar('45%')}${bar('35%')}${bar('55%')}</div>`;
+  return `
+    <div class="vr-skeleton" role="status" aria-label="Fetching results">
+      <div class="vr-sheet">
+        <div class="vr-sheet-head">${bar('9rem')}</div>
+        ${line.repeat(rows)}
+      </div>
+    </div>`;
+}
+
+// Stops anything still in flight and puts the fields back to rest
+function vrCancel(fromStep) {
+  _vrRun++;
+  ['filter-session', 'filter-class', 'filter-pupil'].slice(fromStep).forEach(id => vrField(id, 'idle'));
+  const container = document.getElementById('results-display-container');
+  if (container?.querySelector('.vr-skeleton')) {
+    container.innerHTML = AdminUI.emptyState({ art: 'chart', title: 'Select filters to view results', desc: 'Choose a session, class and pupil from the filters above.' });
+  }
+  return _vrRun;
+}
+
 async function loadViewResultsSection() {
   console.log('📊 Loading View Results section...');
   
@@ -3046,25 +3100,6 @@ async function loadViewResultsSection() {
     if (pupilSelect) pupilSelect.disabled = true;
     if (viewBtn) viewBtn.disabled = true;
     
-    // Attach all event listeners properly
-    // 1. Session select listener
-    if (sessionSelect) {
-      const newSessionSelect = sessionSelect.cloneNode(true);
-      sessionSelect.parentNode.replaceChild(newSessionSelect, sessionSelect);
-      
-      newSessionSelect.addEventListener('change', loadFilteredClasses);
-      console.log('✓ Session select listener attached');
-    }
-    
-    // 2. View Results button listener
-    if (viewBtn) {
-      const newViewBtn = viewBtn.cloneNode(true);
-      viewBtn.parentNode.replaceChild(newViewBtn, viewBtn);
-      
-      newViewBtn.addEventListener('click', loadPupilResults);
-      console.log('✓ View Results button listener attached');
-    }
-    
     console.log('✓ View Results section ready');
   } catch (error) {
     console.error('Error loading View Results section:', error);
@@ -3077,6 +3112,7 @@ async function populateSessionFilter() {
   if (!sessionSelect) return;
   
   try {
+    vrField('filter-session', 'busy', 'Fetching sessions');
     // Get current session
     const settings = await window.getCurrentSettings();
     const currentSession = settings.session || 'Current Session';
@@ -3103,10 +3139,12 @@ async function populateSessionFilter() {
       sessionSelect.appendChild(opt);
     });
     
+    vrField('filter-session', 'idle');
     console.log(`✓ Session filter populated: Current + ${sessionsSnap.size} archived`);
     
   } catch (error) {
     console.error('Error populating session filter:', error);
+    vrField('filter-session', 'error', 'Could not fetch sessions. Open this page again.');
     sessionSelect.innerHTML = '<option value="">Error loading sessions</option>';
   }
 }
@@ -3259,9 +3297,11 @@ async function loadFilteredClasses() {
   const viewBtn = document.getElementById('view-results-btn');
   if (viewBtn) viewBtn.disabled = true;
   
+  const run = vrCancel(1);
   if (!selectedSession) return;
   
   try {
+    vrField('filter-class', 'busy', 'Finding classes with results', 0);
     let actualSession;
     if (selectedSession === 'current') {
       const settings = await window.getCurrentSettings();
@@ -3278,7 +3318,9 @@ async function loadFilteredClasses() {
     const classOptions = [];
     
     // Add active classes that have pupils with results in this session
-    for (const classDoc of classesSnap.docs) {
+    for (const [step, classDoc] of classesSnap.docs.entries()) {
+      if (run !== _vrRun) return;
+      vrField('filter-class', 'busy', `Checking ${classDoc.data().name} (${step + 1} of ${classesSnap.size})`, step / classesSnap.size);
       const className = classDoc.data().name;
       const classId = classDoc.id;
       
@@ -3311,6 +3353,9 @@ async function loadFilteredClasses() {
       }
     }
     
+    if (run !== _vrRun) return;
+    vrField('filter-class', 'busy', 'Checking graduates', 0.95);
+
     // Alumni option: only pupils who graduated at the END of this session (and have results in it)
     _gradSessionCache.clear();
     _classMembersCache = new Map();
@@ -3320,7 +3365,9 @@ async function loadFilteredClasses() {
       classOptions.push({ id: '__alumni__', name: `Alumni (Graduated ${actualSession})` });
     }
     
+    if (run !== _vrRun) return;
     if (classOptions.length === 0) {
+      vrField('filter-class', 'idle', 'No class has results in this session');
       classSelect.innerHTML = '<option value="">No classes with results in this session</option>';
       window.showToast?.('No results found for this session', 'warning', 4000);
       return;
@@ -3341,18 +3388,13 @@ async function loadFilteredClasses() {
     });
     
     classSelect.disabled = false;
-    
-    classSelect = document.getElementById('filter-class');
-    
-    if (classSelect && classSelect.parentNode) {
-      const newClassSelect = classSelect.cloneNode(true);
-      classSelect.parentNode.replaceChild(newClassSelect, classSelect);
-      newClassSelect.addEventListener('change', loadFilteredPupils);
-      console.log(`✓ Loaded ${classOptions.length} class options for session: ${actualSession}`);
-    }
+    vrField('filter-class', 'ready', `${classOptions.length} class${classOptions.length === 1 ? '' : 'es'} with results`);
     
   } catch (error) {
     console.error('Error loading classes:', error);
+    if (run !== _vrRun) return;
+    vrField('filter-class', 'error', 'Could not fetch classes. Choose the session again.');
+    sessionSelect.value = '';
     window.showToast?.('Failed to load classes', 'danger');
   }
 }
@@ -3374,9 +3416,11 @@ async function loadFilteredPupils() {
   const viewBtn = document.getElementById('view-results-btn');
   if (viewBtn) viewBtn.disabled = true;
   
+  const run = vrCancel(2);
   if (!selectedClass || !currentResultsSession) return;
   
   try {
+    vrField('filter-pupil', 'busy', 'Finding pupils with results');
     let pupilsWithResults = [];
     
     if (selectedClass === '__alumni__') {
@@ -3393,7 +3437,9 @@ async function loadFilteredPupils() {
       }
     }
     
+    if (run !== _vrRun) return;
     if (pupilsWithResults.length === 0) {
+      vrField('filter-pupil', 'idle', 'No pupil in this class has results');
       pupilSelect.innerHTML = '<option value="">No results found for pupils in this selection</option>';
       window.showToast?.('No results found for this selection in the chosen session', 'warning', 4000);
       return;
@@ -3411,23 +3457,18 @@ async function loadFilteredPupils() {
     });
     
     pupilSelect.disabled = false;
-    
-    pupilSelect = document.getElementById('filter-pupil');
-    
-    if (pupilSelect && pupilSelect.parentNode) {
-      const newPupilSelect = pupilSelect.cloneNode(true);
-      pupilSelect.parentNode.replaceChild(newPupilSelect, pupilSelect);
-      
-      newPupilSelect.addEventListener('change', function() {
-        const viewBtn = document.getElementById('view-results-btn');
-        if (viewBtn) viewBtn.disabled = !this.value;
-      });
-      
-      console.log(`✓ Loaded ${pupilsWithResults.length} pupils/alumni with results`);
-    }
+    vrField('filter-pupil', 'ready', `${pupilsWithResults.length} pupil${pupilsWithResults.length === 1 ? '' : 's'} with results`);
+    pupilSelect.onchange = function () {
+      vrCancel(3);
+      const viewBtn = document.getElementById('view-results-btn');
+      if (viewBtn) viewBtn.disabled = !this.value;
+    };
     
   } catch (error) {
     console.error('Error loading pupils:', error);
+    if (run !== _vrRun) return;
+    vrField('filter-pupil', 'error', 'Could not fetch pupils. Choose the class again.');
+    classSelect.value = '';
     window.showToast?.('Failed to load pupils', 'danger');
   }
 }
@@ -3473,13 +3514,15 @@ async function loadPupilResults() {
     
     currentResultsPupilId = selectedPupil;
     
-    // Show loading
-    container.innerHTML = `
-        <div style="text-align: center; padding: var(--space-2xl);">
-            <div class="spinner" style="margin: 0 auto var(--space-md);"></div>
-            <p style="color: var(--color-gray-600);">Loading results for session: ${currentResultsSession}</p>
-        </div>
-    `;
+    const run = ++_vrRun;
+    const viewBtn = document.getElementById('view-results-btn');
+    if (viewBtn) viewBtn.disabled = true;
+    infoCard.style.display = 'none';
+    document.getElementById('session-comparison-section').style.display = 'none';
+    container.innerHTML = vrSkeleton(7);
+    // The sheet sits below the print panel, so bring it into view
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    container.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
     
     try {
         // Get pupil data
@@ -3506,8 +3549,6 @@ async function loadPupilResults() {
         document.getElementById('pupil-info-class').textContent = className;
         document.getElementById('pupil-info-session').textContent = currentResultsSession;
         document.getElementById('pupil-info-gender').textContent = pupilData.gender || '-';
-        infoCard.style.display = 'block';
-        
         console.log('🔍 Querying results with:', {
             pupilId: selectedPupil,
             session: currentResultsSession
@@ -3581,8 +3622,11 @@ async function loadPupilResults() {
             queryMethod = 'fallback';
         }
         
+        if (run !== _vrRun) return;
+
         // Check if we found any results
         if (results.length === 0) {
+            infoCard.style.display = 'block';
             container.innerHTML = AdminUI.emptyState({
                 art: 'chart',
                 title: 'No results found',
@@ -3594,10 +3638,16 @@ async function loadPupilResults() {
         // Success! Render results
         console.log(`✅ Successfully loaded ${results.length} results using ${queryMethod} method`);
         currentResultsData = results;
-        await renderResultsDisplay(results, container);
+        // Built out of sight, then shown in one go
+        const sheet = document.createElement('div');
+        await renderResultsDisplay(results, sheet);
+        if (run !== _vrRun) return;
+        infoCard.style.display = 'block';
+        container.replaceChildren(...sheet.childNodes);
 
     } catch (error) {
         console.error('❌ Error loading pupil results:', error);
+        if (run !== _vrRun) return;
         
         // Detailed error handling
         let errorMessage = 'Error loading results';
@@ -3630,6 +3680,8 @@ async function loadPupilResults() {
         `;
         
         window.showToast?.(errorMessage, 'danger', 5000);
+    } finally {
+        if (run === _vrRun && viewBtn) viewBtn.disabled = false;
     }
 }
 
@@ -3828,6 +3880,7 @@ function getRemark(score) {
 }
 
 function clearResultsFilter() {
+  vrCancel(0);
   document.getElementById('filter-session').value = '';
   document.getElementById('filter-class').innerHTML = '<option value="">-- Select Class --</option>';
   document.getElementById('filter-class').disabled = true;
@@ -3946,12 +3999,7 @@ async function loadSessionComparison() {
   if (!section || !content) return;
   
   section.style.display = 'block';
-  content.innerHTML = `
-    <div style="text-align: center; padding: var(--space-2xl);">
-      <div class="spinner" style="margin: 0 auto var(--space-md);"></div>
-      <p style="color: var(--color-gray-600);">Loading comparison data...</p>
-    </div>
-  `;
+  content.innerHTML = vrSkeleton(4);
   
   // Scroll to comparison section
   section.scrollIntoView({ behavior: 'smooth', block: 'start' });
