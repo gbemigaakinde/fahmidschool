@@ -10,7 +10,7 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20270114">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20270120">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
@@ -60,7 +60,7 @@
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
-    <script src="js/admin.js?v=20270119"></script>
+    <script src="js/admin.js?v=20270120"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
@@ -726,21 +726,27 @@
 </div>
 
                     <!-- Enrollment Period -->
-                    <div class="form-group">
-                        <label>Enrollment Period</label>
+                    <div class="field-group" role="group" aria-labelledby="enrollment-period-title">
+                        <p class="field-group-title" id="enrollment-period-title">Enrollment Period</p>
                         <div class="form-row form-row-2">
-                            <select id="pupil-admission-term">
-                                <option value="First Term">First Term</option>
-                                <option value="Second Term">Second Term</option>
-                                <option value="Third Term">Third Term</option>
-                            </select>
-                            <select id="pupil-exit-term">
-                                <option value="First Term">First Term</option>
-                                <option value="Second Term">Second Term</option>
-                                <option value="Third Term" selected>Third Term (Full Session)</option>
-                            </select>
+                            <div class="form-group">
+                                <label for="pupil-admission-term">Term joined</label>
+                                <select id="pupil-admission-term">
+                                    <option value="First Term">First Term</option>
+                                    <option value="Second Term">Second Term</option>
+                                    <option value="Third Term">Third Term</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="pupil-exit-term">Last term</label>
+                                <select id="pupil-exit-term">
+                                    <option value="First Term">First Term</option>
+                                    <option value="Second Term">Second Term</option>
+                                    <option value="Third Term" selected>Third Term (Full Session)</option>
+                                </select>
+                            </div>
                         </div>
-                        <small>Term joined, then last term. Fees apply only within these. A new pupil starts at the current term: choose First Term if they have been here since the session began.</small>
+                        <small>Fees apply only from the term joined to the last term. A new pupil starts at the current term: choose First Term if they have been here since the session began.</small>
                     </div>
 
                     <details>
@@ -756,15 +762,19 @@
                     </details>
 
                     <!-- Fee Adjustment -->
-                    <div class="form-group">
-                        <label>Fee Adjustment <span class="optional">(Optional)</span></label>
+                    <div class="field-group" role="group" aria-labelledby="fee-adjustment-title">
+                        <p class="field-group-title" id="fee-adjustment-title">Fee Adjustment <span class="optional">(Optional)</span></p>
                         <div class="form-row form-row-2">
-                            <input type="number" id="pupil-fee-adjustment-percent"
-                                   placeholder="Percentage (e.g. -50 for 50% discount)"
-                                   step="0.1">
-                            <input type="number" id="pupil-fee-adjustment-amount"
-                                   placeholder="Fixed amount ₦ (e.g. -5000)"
-                                   step="1">
+                            <div class="form-group">
+                                <label for="pupil-fee-adjustment-percent">Percentage (%)</label>
+                                <input type="number" id="pupil-fee-adjustment-percent"
+                                       placeholder="e.g. -50" step="0.1">
+                            </div>
+                            <div class="form-group">
+                                <label for="pupil-fee-adjustment-amount">Fixed amount (₦)</label>
+                                <input type="number" id="pupil-fee-adjustment-amount"
+                                       placeholder="e.g. -5000" step="1">
+                            </div>
                         </div>
                         <small>Negative = discount · Positive = surcharge · Percentage applied first, then fixed amount</small>
                     </div>
