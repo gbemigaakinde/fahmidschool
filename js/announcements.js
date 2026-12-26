@@ -12,6 +12,10 @@
  *
  * Nothing is added inside the page layout, so the portal header is never pushed down:
  * a round envelope button floats in the corner and letters open on top of the page.
+ *
+ * This script sits at the very top of <body> so the button is there at once, before the
+ * rest of the portal has loaded. Letters are fetched as soon as the sign-in is known.
+ * The window grows out of the button and shrinks back into it.
  */
 'use strict';
 
@@ -23,8 +27,9 @@
   var ASKED_KEY = 'fahmid_push_asked';         // the phone's question was shown in this visit
   var FEED_KEY = 'fahmid_letters_';            // the letters, remembered in this tab
   var FRESH_MS = 5 * 60 * 1000;                // ask the server again only after this long
+  var COUNT_KEY = 'fahmid_unread_';            // last unread number, to show on the button at once
 
-  var state = { role: '', uid: '', items: [], error: false, view: 'list', index: 0, push: 'checking', lastFocus: null };
+  var state = { role: '', uid: '', items: [], error: false, view: 'list', index: 0, loaded: false, closing: false, push: 'checking', lastFocus: null };
   var ui = null;
   var publicKey = null;
 
@@ -93,6 +98,15 @@
 
   function refreshBadge() {
     var n = unread().length;
+    ui.badge.textContent = n > 9 ? '9+' : String(n);
+    ui.badge.hidden = !n;
+    ui.fab.setAttribute('aria-label', 'School letters' + (n ? ', ' + n + ' unread' : ''));
+    if (state.loaded) store('localStorage', COUNT_KEY + state.role, String(n));
+  }
+
+  // Before the letters arrive, the button shows the number from last time.
+  function showLastCount() {
+    var n = Number(store('localStorage', COUNT_KEY + state.role)) || 0;
     ui.badge.textContent = n > 9 ? '9+' : String(n);
     ui.badge.hidden = !n;
     ui.fab.setAttribute('aria-label', 'School letters' + (n ? ', ' + n + ' unread' : ''));
@@ -169,6 +183,8 @@
     var list;
     if (state.error) {
       list = '<div class="ltr-empty">Letters could not be loaded.<br><button type="button" class="ltr-btn" data-act="retry">Try again</button></div>';
+    } else if (!state.loaded) {
+      list = '<div class="ltr-empty" role="status">Fetching your letters...</div>';
     } else if (!state.items.length) {
       list = '<div class="ltr-empty">No letters at the moment.</div>';
     } else {
@@ -197,22 +213,94 @@
     ui.dialog.innerHTML = letter ? letterHTML(a) : inboxHTML();
   }
 
+  /* ───────────── opening out of the button, closing back into it ───────────── */
+
+  var running = [];
+  function stopMotion() { running.forEach(function (a) { a.cancel(); }); running = []; }
+  function calm() { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+  // Scaling around the button's own centre makes the window come from, and return to, that spot.
+  function fromButton() {
+    var f = ui.fab.getBoundingClientRect();
+    var d = ui.dialog.getBoundingClientRect();
+    ui.dialog.style.transformOrigin = (f.left + f.width / 2 - d.left) + 'px ' + (f.top + f.height / 2 - d.top) + 'px';
+    return 'scale(' + Math.min(0.14, f.width / (d.width || 1)) + ')';
+  }
+
+  function animate(opening) {
+    stopMotion();
+    if (!ui.dialog.animate) return null;
+    var shade = [{ backgroundColor: 'rgba(14,18,40,0)' }, { backgroundColor: 'rgba(14,18,40,.62)' }];
+    var sheet;
+    if (calm()) sheet = [{ opacity: 0 }, { opacity: 1 }];
+    else {
+      var small = fromButton();
+      sheet = [
+        { transform: small, opacity: 0, borderRadius: '50%' },
+        // Round like the button only at the very start, then a normal window.
+        { opacity: 1, borderRadius: '28px', offset: 0.25 },
+        { transform: 'none', opacity: 1, borderRadius: '16px' }
+      ];
+    }
+    // Closing is the same path walked backwards, a little quicker.
+    var timing = {
+      duration: calm() ? 140 : opening ? 380 : 280,
+      easing: opening ? 'cubic-bezier(.2,.85,.25,1)' : 'cubic-bezier(.45,0,.75,.35)',
+      direction: 'normal', fill: 'both'
+    };
+    if (!opening) { sheet = reverse(sheet); shade = reverse(shade); }
+    running = [ui.dialog.animate(sheet, timing), ui.overlay.animate(shade, timing)];
+    return running[0];
+  }
+
+  function reverse(frames) {
+    return frames.slice().reverse().map(function (f) {
+      var copy = Object.assign({}, f);
+      if (copy.offset !== undefined) copy.offset = 1 - copy.offset;
+      return copy;
+    });
+  }
+
   function open(view, index) {
+    var appearing = ui.overlay.hidden || state.closing;
     if (ui.overlay.hidden) state.lastFocus = document.activeElement;
     state.view = view;
     state.index = index || 0;
+    state.closing = false;
     ui.overlay.hidden = false;
+    ui.overlay.style.pointerEvents = '';
     document.documentElement.classList.add('ltr-lock');
     render();
-    ui.dialog.focus();
+    if (appearing) {
+      var motion = animate(true);
+      // Let go of the finished animation so it does not linger on the element.
+      if (motion) motion.onfinish = stopMotion;
+    }
+    ui.dialog.focus({ preventScroll: true });
     if (view === 'letter' && state.items[state.index]) rememberShown(state.items[state.index].id);
   }
 
   function close() {
-    ui.overlay.hidden = true;
-    document.documentElement.classList.remove('ltr-lock');
+    if (ui.overlay.hidden || state.closing) return;
+    state.closing = true;
     unread().forEach(function (a) { rememberShown(a.id); });
-    if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+    ui.overlay.style.pointerEvents = 'none';       // the page is usable again straight away
+    document.documentElement.classList.remove('ltr-lock');
+
+    function done() {
+      if (!state.closing) return;                  // it was opened again meanwhile
+      state.closing = false;
+      ui.overlay.hidden = true;
+      stopMotion();
+      if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus({ preventScroll: true });
+      // A small "caught it" movement from the button.
+      if (ui.fab.animate && !calm()) {
+        ui.fab.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }],
+          { duration: 260, easing: 'ease-out' });
+      }
+    }
+    var motion = animate(false);
+    if (motion) motion.onfinish = done; else done();
   }
 
   function shownList() {
@@ -254,7 +342,7 @@
   }
 
   function onKey(e) {
-    if (!ui || ui.overlay.hidden) return;
+    if (!ui || ui.overlay.hidden || state.closing) return;
     if (e.key === 'Escape') return close();
     if (e.key !== 'Tab') return;
     var f = ui.dialog.querySelectorAll('button:not([disabled])');
@@ -277,6 +365,7 @@
   // Moving between pages or unlocking the phone uses the remembered letters. The server
   // is asked again after five minutes, or at once when an alert arrives or is tapped.
   function load(force) {
+    if (!state.uid) return Promise.resolve();      // sign-in not known yet
     if (loading) return force ? loading.then(function () { return load(true); }) : loading;
     loading = fetchLetters(force).finally(function () { loading = null; });
     return loading;
@@ -288,12 +377,14 @@
     if (!force && !openId && saved && Date.now() - saved.at < FRESH_MS) {
       state.items = saved.items;
       state.error = false;
+      state.loaded = true;
     } else {
       try {
         var res = await api('/announcements/feed', { openId: openId });
         var current = state.view === 'letter' && state.items[state.index];
         state.items = res.items || [];
         state.error = false;
+        state.loaded = true;
         // A newer letter must not swap the one being read.
         if (current) state.index = Math.max(0, state.items.findIndex(function (a) { return a.id === current.id; }));
         remember(Date.now());
@@ -301,7 +392,7 @@
         state.error = true;
       }
     }
-    refreshBadge();
+    if (state.loaded) refreshBadge();
     render();
     if (state.error) return;
 
@@ -410,6 +501,7 @@
     if (!supported()) return;
     var reg = await navigator.serviceWorker.getRegistration();
     var sub = reg && await reg.pushManager.getSubscription();
+    store('localStorage', COUNT_KEY + state.role, null);      // next person on this phone starts clean
     if (!sub) return;
     try { await api('/push/unsubscribe', { endpoint: sub.endpoint }); } catch (e) {}
     await sub.unsubscribe();
@@ -439,16 +531,19 @@
     }
   };
 
-  /* Called by the teacher and pupil portals once the person is signed in.
-     (classId and containerId are no longer needed: the server knows the class.) */
-  window.loadAnnouncementsForUser = async function (role, userId) {
-    var first = !ui;
-    state.role = role;
+  /* ───────────── start ───────────── */
+
+  async function start(userId) {
+    if (state.uid === userId) return load();
     state.uid = userId;
-    build();
-    if (first) initPush();
+    state.loaded = false;
+    state.items = [];
+    initPush();
     await load();
-  };
+  }
+
+  // Still called by the portals once they are ready; harmless if we already started.
+  window.loadAnnouncementsForUser = function (role, userId) { return start(userId); };
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', function (e) {
@@ -493,12 +588,10 @@ html.ltr-lock, html.ltr-lock body { overflow:hidden; }
 .ltr-overlay { position:fixed; inset:0; z-index:9000; display:flex; align-items:center; justify-content:center;
   padding:24px; background:rgba(14,18,40,.62); -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px); }
 .ltr-dialog { display:flex; flex-direction:column; width:100%; max-height:100%; min-height:0; outline:none;
-  border-radius:16px; overflow:hidden; box-shadow:0 30px 70px rgba(0,0,0,.35); animation:ltr-in .28s ease both; }
+  border-radius:16px; overflow:hidden; box-shadow:0 30px 70px rgba(0,0,0,.35); will-change:transform; }
 .ltr-root .ltr-dialog:focus, .ltr-root .ltr-dialog:focus-visible { outline:none; }
 .ltr-dialog--letter { max-width:640px; background:#e9e5da; }
 .ltr-dialog--inbox { max-width:480px; background:#f5f6fa; }
-@keyframes ltr-in { from { opacity:0; transform:translateY(18px) scale(.98); } to { opacity:1; transform:none; } }
-@media (prefers-reduced-motion:reduce) { .ltr-dialog { animation:none; } }
 
 .ltr-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; background:#fff; border-bottom:1px solid #e3e1da; }
 .ltr-bar h2 { margin:0 0 0 4px; font-size:17px; font-weight:700; color:var(--ltr-ink); }
@@ -581,4 +674,21 @@ html.ltr-lock, html.ltr-lock body { overflow:hidden; }
 }
 @media print { .ltr-root { display:none !important; } }
 `;
+
+  /* Last, so that everything above (including the look) is ready. */
+  // The button is drawn now, while the rest of the page is still arriving.
+  state.role = /teacher/i.test(window.location.pathname) ? 'teacher' : 'pupil';
+  build();
+  showLastCount();
+
+  // The sign-in tools are loaded further down the page.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.auth) return;
+    var stop = window.auth.onAuthStateChanged(function (user) {
+      if (!user) return;
+      setTimeout(function () { stop(); }, 0);
+      // The server helper is another script further down; DOMContentLoaded means it is ready.
+      start(user.uid);
+    });
+  });
 }());
