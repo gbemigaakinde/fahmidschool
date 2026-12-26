@@ -192,6 +192,109 @@ function ppSkText(len) {
 })();
 
 
+/**
+ * One shared copy of everything the portal reads more than once. Each record is
+ * fetched by a single listener: later callers reuse it, and only changes are sent
+ * again. With the offline cache, a reload soon after is mostly free too.
+ */
+window.PupilData = (function () {
+    const live = new Map();
+
+    function listen(key, makeRef) {
+        let entry = live.get(key);
+        if (entry) return entry;
+
+        const watchers = new Set();
+        entry = { latest: null, watchers };
+        live.set(key, entry);
+
+        entry.ready = new Promise((resolve, reject) => {
+            let cached = null, timer = null;
+            const accept = snap => { clearTimeout(timer); entry.latest = snap; resolve(snap); };
+            entry.stop = makeRef().onSnapshot({ includeMetadataChanges: true }, snap => {
+                // Prefer the server's answer. Offline or very slow, use the saved copy.
+                if (!entry.latest && snap.metadata?.fromCache) {
+                    cached = snap;
+                    if (!navigator.onLine) return accept(snap);
+                    if (!timer) timer = setTimeout(() => accept(cached), 8000);
+                    return;
+                }
+                if (!entry.latest) return accept(snap);
+                if (snap.docChanges && !snap.docChanges().length) return;
+                entry.latest = snap;
+                watchers.forEach(fn => fn(snap));
+            }, error => {
+                clearTimeout(timer);
+                live.delete(key);
+                reject(error);
+            });
+        });
+        return entry;
+    }
+
+    const doc = (collection, id) => listen(`${collection}/${id}`, () => db.collection(collection).doc(id));
+    const results = pupilId => listen(`results/${pupilId}`, () => db.collection('results')
+        .where('pupilId', '==', pupilId)
+        .where('status', '==', 'approved'));
+
+    /** Calls fn with what is held now, then on every change. Returns the stop function. */
+    function watch(entry, fn) {
+        entry.watchers.add(fn);
+        if (entry.latest) fn(entry.latest);
+        return () => entry.watchers.delete(fn);
+    }
+
+    /** Remembers the answer of a call for a while. A failed call is not remembered. */
+    function memo(fn, ms) {
+        const saved = new Map();
+        return function (key) {
+            let hit = saved.get(key);
+            if (!hit || Date.now() - hit.at > ms) {
+                hit = { at: Date.now(), value: fn(key) };
+                saved.set(key, hit);
+                Promise.resolve(hit.value).catch(() => saved.delete(key));
+            }
+            return hit.value;
+        };
+    }
+
+    return { doc, results, watch, memo, pupil: id => doc('pupils', id).ready };
+})();
+
+// Settings, the pupil's record and the archive list are each asked for several times per page
+(function shareRepeatedReads() {
+    const fetchSettings = window.getCurrentSettings;
+    window.getCurrentSettings = window.PupilData.memo(() => fetchSettings(), 60000).bind(null, 'current');
+
+    if (window.finance) {
+        const readPupil = window.finance._pupil.bind(window.finance);
+        window.finance._pupil = async id => {
+            if (id !== currentPupilId) return readPupil(id);
+            const snap = await window.PupilData.pupil(id);
+            const latest = window.PupilData.doc('pupils', id).latest || snap;
+            return latest.exists ? latest.data() : null;
+        };
+    }
+
+    // The fee calculation looks up one record per past term. One query fetches them all.
+    if (window.finance) {
+        const readRecord = window.finance._read.bind(window.finance);
+        const ownPayments = window.PupilData.memo(pupilId => db.collection('payments')
+            .where('pupilId', '==', pupilId).get()
+            .then(snap => new Map(snap.docs.map(d => [d.id, d.data()]))), 60000);
+        window.finance._read = async (collection, id) => {
+            if (collection !== 'payments' || !currentPupilId) return readRecord(collection, id);
+            return (await ownPayments(currentPupilId)).get(id) || null;
+        };
+        window.finance._paymentsOf = async pupilId =>
+            pupilId === currentPupilId ? [...(await ownPayments(pupilId)).values()] : [];
+    }
+
+    if (window.FahmidArchive) {
+        window.FahmidArchive.sessionsFor = window.PupilData.memo(window.FahmidArchive.sessionsFor, 300000);
+    }
+})();
+
 checkRole('pupil')
     .then(async user => await loadPupilProfile(user))
     .catch(() => window.location.href = 'login');
@@ -288,7 +391,7 @@ async function loadPupilProfile(user) {
             classListener = null;
         }
 
-        const pupilDoc = await db.collection('pupils').doc(user.uid).get();
+        const pupilDoc = await window.PupilData.pupil(user.uid);
 
         if (!pupilDoc.exists) {
             window.showToast?.('No pupil profile found. Contact admin.', 'danger');
@@ -355,7 +458,7 @@ async function loadPupilProfile(user) {
 
         if (classId) {
             try {
-                const classDoc = await db.collection('classes').doc(classId).get();
+                const classDoc = await window.PupilData.doc('classes', classId).ready;
                 if (classDoc.exists) {
                     const classData = classDoc.data();
                     currentClassInfo.name = classData.name || className;
@@ -456,8 +559,7 @@ async function loadPupilProfile(user) {
         let pupilUpdateTimeout = null;
         let classUpdateTimeout = null;
 
-        pupilListener = db.collection('pupils').doc(currentPupilId)
-          .onSnapshot(
+        pupilListener = window.PupilData.watch(window.PupilData.doc('pupils', currentPupilId),
             async snap => {
               if (pupilUpdateTimeout) {
                 clearTimeout(pupilUpdateTimeout);
@@ -524,15 +626,10 @@ async function loadPupilProfile(user) {
                   pupilUpdateTimeout = null;
                 }
               }, 500);
-            },
-            error => {
-              window.showToast?.('Connection lost. Please refresh.', 'warning');
-            }
-          );
+            });
 
         if (classId) {
-          classListener = db.collection('classes').doc(classId)
-            .onSnapshot(
+          classListener = window.PupilData.watch(window.PupilData.doc('classes', classId),
               async snap => {
                 if (classUpdateTimeout) {
                   clearTimeout(classUpdateTimeout);
@@ -590,10 +687,7 @@ async function loadPupilProfile(user) {
                     classUpdateTimeout = null;
                   }
                 }, 500);
-              },
-              error => {
-              }
-            );
+              });
         }
 
     } catch (error) {
@@ -668,6 +762,8 @@ function renderSubjects(subjects, teacher) {
     }
 }
 
+let resultsWatched = false;
+
 async function loadResults() {
     if (!currentPupilId) return;
 
@@ -693,12 +789,23 @@ async function loadResults() {
                 container.innerHTML = ppResultsSkeleton();
                 if (typeof lucide !== 'undefined') lucide.createIcons();
 
-                await new Promise(resolve => setTimeout(resolve, 300));
                 await loadSessionResults();
             });
         }
 
         await loadSessionResults();
+
+        if (!resultsWatched) {
+            resultsWatched = true;
+            const entry = window.PupilData.results(currentPupilId);
+            entry.watchers.add(async () => {
+                const chosen = document.getElementById('pupil-session-select')?.value;
+                await populateSessionSelector();
+                const select = document.getElementById('pupil-session-select');
+                if (select && [...select.options].some(o => o.value === chosen)) select.value = chosen;
+                await loadSessionResults();
+            });
+        }
 
     } catch (error) {
         container.innerHTML = `<p style="text-align:center;color:var(--color-danger); padding:var(--space-2xl);">
@@ -760,7 +867,8 @@ async function loadFeeBalance() {
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
     try {
-        const pupilDoc = await db.collection('pupils').doc(currentPupilId).get();
+        const pupilDoc = await window.PupilData.pupil(currentPupilId).then(
+            first => window.PupilData.doc('pupils', currentPupilId).latest || first);
         if (!pupilDoc.exists) {
             throw new Error('Pupil profile not found');
         }
@@ -1314,7 +1422,8 @@ async function populateSessionSelector() {
     }
 
     try {
-        const pupilDoc = await db.collection('pupils').doc(currentPupilId).get();
+        const pupilDoc = await window.PupilData.pupil(currentPupilId).then(
+            first => window.PupilData.doc('pupils', currentPupilId).latest || first);
         const isAlumni = pupilDoc.exists &&
             (pupilDoc.data().status === 'alumni' || pupilDoc.data().isActive === false);
 
@@ -1330,10 +1439,9 @@ async function populateSessionSelector() {
             selector.appendChild(currentOpt);
         }
 
-        const resultsSnap = await db.collection('results')
-            .where('pupilId', '==', currentPupilId)
-            .where('status', '==', 'approved')
-            .get();
+        const results = window.PupilData.results(currentPupilId);
+        await results.ready;
+        const resultsSnap = results.latest;
 
         const sessions = new Set();
         let approvedCount = 0;
@@ -1400,71 +1508,18 @@ async function loadSessionResults() {
         let resultsSnap;
         let displaySessionName;
 
+        let sessionName = selectedSession;
         if (selectedSession === 'current') {
-            const settings = await window.getCurrentSettings();
-            const currentSessionName = settings.session;
-            displaySessionName = `Current Session (${currentSessionName})`;
-
-            try {
-                resultsSnap = await db.collection('results')
-                    .where('pupilId', '==', currentPupilId)
-                    .where('session', '==', currentSessionName)
-                    .where('status', '==', 'approved')
-                    .get();
-
-            } catch (error) {
-                const allResultsSnap = await db.collection('results')
-                    .where('pupilId', '==', currentPupilId)
-                    .where('session', '==', currentSessionName)
-                    .get();
-
-                const approvedDocs = [];
-                allResultsSnap.forEach(doc => {
-                    const data = doc.data();
-                    if (data.status === 'approved') {
-                        approvedDocs.push(doc);
-                    }
-                });
-
-                resultsSnap = {
-                    empty: approvedDocs.length === 0,
-                    size: approvedDocs.length,
-                    forEach: callback => approvedDocs.forEach(callback),
-                    docs: approvedDocs
-                };
-            }
-        }
-        else {
+            sessionName = (await window.getCurrentSettings()).session;
+            displaySessionName = `Current Session (${sessionName})`;
+        } else {
             displaySessionName = `${selectedSession} Session`;
-
-            try {
-                resultsSnap = await db.collection('results')
-                    .where('pupilId', '==', currentPupilId)
-                    .where('session', '==', selectedSession)
-                    .where('status', '==', 'approved')
-                    .get();
-
-            } catch (error) {
-                const allResultsSnap = await db.collection('results')
-                    .where('pupilId', '==', currentPupilId)
-                    .where('session', '==', selectedSession)
-                    .get();
-
-                const approvedDocs = [];
-                allResultsSnap.forEach(doc => {
-                    if (doc.data().status === 'approved') {
-                        approvedDocs.push(doc);
-                    }
-                });
-
-                resultsSnap = {
-                    empty: approvedDocs.length === 0,
-                    size: approvedDocs.length,
-                    forEach: callback => approvedDocs.forEach(callback),
-                    docs: approvedDocs
-                };
-            }
         }
+
+        const results = window.PupilData.results(currentPupilId);
+        await results.ready;
+        const docs = results.latest.docs.filter(doc => doc.data().session === sessionName);
+        resultsSnap = { empty: !docs.length, size: docs.length, docs, forEach: cb => docs.forEach(cb) };
 
         // Nothing in the database for an old session? It may be in the Backblaze archive.
         if (selectedSession !== 'current' && resultsSnap.empty && window.FahmidArchive &&
