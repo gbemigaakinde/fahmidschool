@@ -2461,6 +2461,37 @@ async function toggleTermProgress() {
 }
 window.toggleTermProgress = toggleTermProgress;
 
+// The same fields the teacher portal asks for. Keep the two lists together.
+const RA_TRAITS = ['punctuality', 'neatness', 'politeness', 'honesty', 'obedience',
+  'cooperation', 'attentiveness', 'leadership', 'selfcontrol', 'creativity'];
+const RA_SKILLS = ['handwriting', 'drawing', 'sports', 'craft', 'verbal', 'coordination'];
+
+// What each pupil needs on the report card, besides subject scores.
+// state: 2 = filled, 1 = partly filled, 0 = not filled
+const raRated = (record, fields) => {
+  const n = fields.filter(f => String(record?.[f] ?? '').trim()).length;
+  return n === fields.length ? 2 : n ? 1 : 0;
+};
+const RA_ITEMS = [
+  { label: 'Attendance', source: 'attendance', state: r => Number(r?.timesOpened) > 0 ? 2 : 0 },
+  { label: 'Traits', source: 'behavioral_traits', state: r => raRated(r, RA_TRAITS) },
+  { label: 'Skills', source: 'psychomotor_skills', state: r => raRated(r, RA_SKILLS) },
+  { label: 'Teacher remark', source: 'remarks', state: r => String(r?.teacherRemark || '').trim() ? 2 : 0 },
+  { label: 'Head remark', source: 'remarks', state: r => String(r?.headRemark || '').trim() ? 2 : 0 }
+];
+
+function raNames(list) {
+  const shown = list.slice(0, 8).map(raEsc).join(', ');
+  return list.length > 8 ? `${shown} and ${list.length - 8} more` : shown;
+}
+
+/** A count that reads at a glance: Done, part way, or nothing yet. */
+function raCell(label, done, total) {
+  const state = !total ? 'none' : done === total ? 'done' : done ? 'part' : 'empty';
+  const text = !total ? '-' : done === total ? 'Done' : `${done}/${total}`;
+  return `<span class="ra-cell ra-${state}"><span class="ra-cell-label">${label}</span><span>${text}</span></span>`;
+}
+
 async function _loadTermProgress(panel) {
   panel.innerHTML = '<p class="ra-none">Loading...</p>';
   try {
@@ -2469,60 +2500,106 @@ async function _loadTermProgress(panel) {
       panel.innerHTML = '<p class="ra-none">Set the current session and term in School Settings first.</p>';
       return;
     }
-    const [classSnap, teacherSnap, submissionSnap] = await Promise.all([
+    const thisTerm = name => db.collection(name).where('session', '==', session).where('term', '==', term).get();
+    const sources = ['attendance', 'behavioral_traits', 'psychomotor_skills', 'remarks'];
+    const [classSnap, teacherSnap, pupilSnap, submissionSnap, ...recordSnaps] = await Promise.all([
       db.collection('classes').get(),
       db.collection('teachers').get(),
-      db.collection('result_submissions').where('session', '==', session).where('term', '==', term).get()
+      db.collection('pupils').get(),
+      thisTerm('result_submissions'),
+      ...sources.map(thisTerm)
     ]);
 
     const teacherNames = new Map(teacherSnap.docs.map(d => [d.id, d.data().name || d.data().fullName]));
     const submissions = new Map(submissionSnap.docs.map(d => [`${d.data().classId}|${d.data().subject}`, d.data()]));
+    const records = {};
+    sources.forEach((name, i) => {
+      records[name] = new Map(recordSnaps[i].docs.map(d => [d.data().pupilId, d.data()]));
+    });
 
-    const teachers = new Map();
-    classSnap.docs
-      .map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
-      .forEach(cls => {
-        if (!Array.isArray(cls.subjects) || !cls.subjects.length) return;
-        const key = cls.teacherId || '';
-        if (!teachers.has(key)) {
-          teachers.set(key, {
-            name: key ? (teacherNames.get(key) || cls.teacherName || 'Unknown teacher') : 'No class teacher',
-            total: 0, done: 0, pending: 0, last: null, remaining: []
-          });
+    const pupilsByClass = new Map();
+    pupilSnap.docs.forEach(d => {
+      const p = d.data();
+      if (p.status === 'alumni' || !p.class?.id) return;
+      if (!pupilsByClass.has(p.class.id)) pupilsByClass.set(p.class.id, []);
+      pupilsByClass.get(p.class.id).push({ id: d.id, name: p.name || 'Unnamed pupil' });
+    });
+
+    const rows = classSnap.docs.map(d => ({ id: d.id, ...d.data() })).map(cls => {
+      const subjects = Array.isArray(cls.subjects) ? cls.subjects : [];
+      const pupils = (pupilsByClass.get(cls.id) || []).sort((a, b) => a.name.localeCompare(b.name));
+      if (!subjects.length && !pupils.length) return null;
+
+      const details = [];
+      const missing = [];
+      let sent = 0, waiting = 0, last = null;
+      subjects.forEach(subject => {
+        const s = submissions.get(`${cls.id}|${subject}`);
+        if (!s || s.status === 'rejected') {
+          missing.push(s ? `${subject} (sent back)` : subject);
+          return;
         }
-        const t = teachers.get(key);
-        const missing = [];
-        cls.subjects.forEach(subject => {
-          t.total++;
-          const s = submissions.get(`${cls.id}|${subject}`);
-          if (!s || s.status === 'rejected') {
-            missing.push(s ? `${subject} (sent back)` : subject);
-            return;
-          }
-          t.done++;
-          if (s.status !== 'approved') t.pending++;
-          if (s.submittedAt && (!t.last || s.submittedAt.toMillis() > t.last.toMillis())) t.last = s.submittedAt;
+        sent++;
+        if (s.status !== 'approved') waiting++;
+        if (s.submittedAt && (!last || s.submittedAt.toMillis() > last.toMillis())) last = s.submittedAt;
+      });
+      if (missing.length) details.push(['Subjects', missing.map(raEsc).join(', ')]);
+
+      const counts = RA_ITEMS.map(item => {
+        const open = [];
+        pupils.forEach(p => {
+          const state = item.state(records[item.source].get(p.id));
+          if (state < 2) open.push(state === 1 ? `${p.name} (partly)` : p.name);
         });
-        if (missing.length) t.remaining.push({ className: cls.name || 'Class', subjects: missing });
+        if (open.length) {
+          details.push([item.label, open.length === pupils.length && !open.some(n => n.endsWith('(partly)'))
+            ? 'No pupil yet' : raNames(open)]);
+        }
+        return { label: item.label, done: pupils.length - open.length };
       });
 
-    const list = [...teachers.values()].sort((a, b) =>
-      (b.total - b.done) - (a.total - a.done) || a.name.localeCompare(b.name));
-    const done = list.reduce((a, t) => a + t.done, 0);
-    const total = list.reduce((a, t) => a + t.total, 0);
+      const parts = [{ done: sent, total: subjects.length }, ...counts.map(c => ({ done: c.done, total: pupils.length }))];
+      const filled = parts.reduce((a, p) => a + (p.total ? p.done / p.total : 1), 0) / parts.length;
 
+      return {
+        className: cls.name || 'Class',
+        teacher: cls.teacherId ? (teacherNames.get(cls.teacherId) || cls.teacherName || 'Unknown teacher') : 'No class teacher',
+        pupils: pupils.length, sent, subjects: subjects.length, counts, details, waiting, last, filled,
+        complete: pupils.length > 0 && !details.length
+      };
+    }).filter(Boolean)
+      // Least finished first, since those are the ones to follow up
+      .sort((a, b) => a.filled - b.filled || a.className.localeCompare(b.className, undefined, { numeric: true }));
+
+    const headings = ['Subjects', ...RA_ITEMS.map(i => i.label)];
     panel.innerHTML = `
-      <p class="ra-progress-head"><strong>${raEsc(term)}, ${raEsc(session)}</strong><span>${done} of ${total} subjects submitted</span></p>
-      ${list.length ? '' : '<p class="ra-none">No classes have subjects yet.</p>'}
-      <ul>${list.map(t => `
+      <div class="ra-progress-head">
+        <strong>${raEsc(term)}, ${raEsc(session)}</strong>
+        <span>${rows.filter(r => r.complete).length} of ${rows.length} classes complete</span>
+      </div>
+      ${rows.length ? `
+      <div class="ra-row ra-columns" aria-hidden="true"><span>Class teacher</span>${headings.map(h => `<span>${h}</span>`).join('')}<span></span></div>
+      <ul>${rows.map((r, i) => `
         <li>
-          <div class="ra-progress-line"><strong>${raEsc(t.name)}</strong><span>${t.done}/${t.total}</span></div>
-          ${t.remaining.map(r => `<div><span class="ra-time">${raEsc(r.className)}:</span> ${r.subjects.map(raEsc).join(', ')}</div>`).join('')
-            || '<div class="ra-complete">All submitted</div>'}
-          ${t.done ? `<div class="ra-time">${t.pending ? `${t.pending} awaiting approval · ` : ''}Last sent ${raDateTime(t.last)}</div>` : ''}
+          <button type="button" class="ra-row" aria-expanded="false" aria-controls="ra-detail-${i}">
+            <span class="ra-who"><strong>${raEsc(r.teacher)}</strong><span class="ra-time">${raEsc(r.className)} · ${r.pupils} pupil${r.pupils === 1 ? '' : 's'}</span></span>
+            ${raCell('Subjects', r.sent, r.subjects)}
+            ${r.counts.map(c => raCell(c.label, c.done, r.pupils)).join('')}
+            <span class="ra-expand" aria-hidden="true"><span class="ra-chevron"></span></span>
+          </button>
+          <div class="ra-detail" id="ra-detail-${i}" hidden>
+            ${r.details.map(([label, text]) => `<div><strong>${label}:</strong> ${text}</div>`).join('')
+              || `<div>${r.pupils ? 'Everything is filled in.' : 'No pupils in this class.'}</div>`}
+            ${r.sent ? `<div class="ra-time">${r.waiting ? `${r.waiting} subject${r.waiting === 1 ? '' : 's'} awaiting approval · ` : ''}Last sent ${raDateTime(r.last)}</div>` : ''}
+          </div>
         </li>`).join('')}
-      </ul>`;
+      </ul>` : '<p class="ra-none">No classes to show yet.</p>'}`;
+
+    panel.querySelectorAll('button.ra-row').forEach(button => button.addEventListener('click', () => {
+      const detail = button.nextElementSibling;
+      detail.hidden = !detail.hidden;
+      button.setAttribute('aria-expanded', String(!detail.hidden));
+    }));
   } catch (error) {
     console.error('Error loading term progress:', error);
     panel.innerHTML = '<p class="ra-none">Could not load. Close and open again to retry.</p>';
