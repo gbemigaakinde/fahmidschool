@@ -1,6 +1,6 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Cloudflare Worker (backend)  -  version 1.5.0
+ * Cloudflare Worker (backend)  -  version 1.6.0
  *
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
@@ -18,6 +18,8 @@
  *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
  *   POST /admin/delete-user      deletes a teacher or pupil, including the sign-in account (admin only)
  *
+ *   /announcements/*, /push/*   announcements and phone notifications (code is in worker/announcements.js)
+ *
  *   /storage/*                  Backblaze file storage: school documents and the old report-card archive
  *                                (code is in worker/storage.js)
  *
@@ -32,6 +34,7 @@
 
 import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
 import { handleStorage, archiveHelpers } from './storage.js';
+import { handleAnnouncements, runAnnouncementCron } from './announcements.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -48,8 +51,18 @@ class HttpError extends Error {
 
 /* ───────────────────────── entry point ───────────────────────── */
 
+// Database tools handed to worker/announcements.js
+const announceDeps = () => ({ requireUser, HttpError, rateLimit, fsGet, fsQuery, fsCommit, fsFetch, docBase,
+  wSet, wUpdate, wDelete, fromFields });
+
 export default {
-  async fetch(request, env) {
+  // Cron job (see "triggers" in wrangler.jsonc): sends waiting phone alerts.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runAnnouncementCron(env, announceDeps(), event.scheduledTime)
+      .catch(e => console.error('Announcement cron error:', e && e.stack ? e.stack : e)));
+  },
+
+  async fetch(request, env, ctx) {
     // The public result checker is a normal web form that answers with a web page,
     // so it is handled before the JSON rules below.
     if (new URL(request.url).pathname.replace(/\/+$/, '') === '/results/check') {
@@ -91,13 +104,17 @@ export default {
       }
 
       if (request.method === 'GET' && (path === '/health' || path === '/')) {
-        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.5.0', time: new Date().toISOString() });
+        return reply(200, { ok: true, service: 'fahmid-worker', version: '1.6.0', time: new Date().toISOString() });
       }
       if (request.method !== 'POST') throw new HttpError(405, 'Method not allowed');
 
       let body = {};
       try { body = await request.json(); } catch (e) { body = {}; }
       if (!body || typeof body !== 'object') body = {};
+
+      if (path.indexOf('/announcements/') === 0 || path.indexOf('/push/') === 0) {
+        return reply(200, await handleAnnouncements(env, request, body, announceDeps(), path, ctx));
+      }
 
       switch (path) {
         case '/auth/admission-login':
