@@ -10,12 +10,12 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20270120">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20270122">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
     <link rel="stylesheet" href="css/timetable.css?v=20261216">
-    <link rel="stylesheet" href="css/admin-dashboard.css?v=20261215">
+    <link rel="stylesheet" href="css/admin-dashboard.css?v=20270122">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -56,17 +56,18 @@
     <script src="js/report-freeze.js?v=20270107"></script>
     <script src="js/finance.js?v=20270115"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
-    <script src="js/pupils-export.js?v=20270121"></script>
+    <script src="js/pupils-export.js?v=20270122"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
-    <script src="js/admin.js?v=20270121"></script>
+    <script src="js/pdf-directory.js?v=20270122"></script>
+    <script src="js/admin.js?v=20270122"></script>
     <script src="js/announcements.js?v=20261129"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
     <script src="js/timetable-core.js?v=20261215"></script>
     <script src="js/timetable-admin.js?v=20261215"></script>
-    <script src="js/admin-dashboard.js?v=20261215"></script>
+    <script src="js/admin-dashboard.js?v=20270122"></script>
     <script src="js/admin-storage.js?v=20261225"></script>
     <script src="script.js?v=20261129"></script>
 </head>
@@ -845,7 +846,7 @@
             <div class="section-top-bar">
                 <div class="section-title-block">
                     <h1>Alumni</h1>
-                    <p class="section-description">Pupils who have graduated from the terminal class</p>
+                    <p class="section-description">Graduates of the terminal class. Select a name to see their details and parent contacts.</p>
                 </div>
             </div>
             <div class="search-bar">
@@ -869,6 +870,17 @@
                         <tr><td colspan="5" class="table-loading">Loading alumni...</td></tr>
                     </tbody>
                 </table>
+            </div>
+        </div>
+
+        <!-- Alumni record (filled by openAlumniRecord in admin.js) -->
+        <div id="alumni-record-modal" class="modal" style="display:none;"
+             onclick="if (event.target === this) closeAlumniRecord()">
+            <div class="modal-content modal-content--sm alum-record" role="dialog" aria-modal="true" aria-labelledby="alumni-record-name">
+                <button type="button" class="modal-close" onclick="closeAlumniRecord()" aria-label="Close">&times;</button>
+                <h2 id="alumni-record-name"></h2>
+                <p id="alumni-record-sub" class="modal-sub"></p>
+                <div id="alumni-record-body"></div>
             </div>
         </div>
 
@@ -2121,8 +2133,10 @@
         var h = $('dashboard-clock-h'), m = $('dashboard-clock-m'), ap = $('dashboard-clock-ampm');
         if (!h || !m || !ap) return;
         var n = new Date(), hr = n.getHours(), mi = n.getMinutes();
-        h.textContent = (hr % 12) || 12;
-        m.textContent = mi < 10 ? '0' + mi : mi;
+        /* Always two digits, each in its own fixed box, so nothing shifts as time passes */
+        var cells = function (n) { return String(n).padStart(2, '0').replace(/\d/g, '<i class="dx-digit">$&</i>'); };
+        h.innerHTML = cells((hr % 12) || 12);
+        m.innerHTML = cells(mi);
         ap.textContent = hr >= 12 ? 'PM' : 'AM';
         clearTimeout(clockTimer);
         clockTimer = setTimeout(function () { updateDate(); updateClock(); },
