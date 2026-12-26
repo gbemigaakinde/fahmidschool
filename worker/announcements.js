@@ -40,7 +40,7 @@ const JOB_MAX_AGE_MS = 24 * 3600 * 1000;
 const PEOPLE = ['teacher', 'pupil'];
 const FEED_SIZE = 40;
 const FEED_CACHE_MS = 60 * 1000;            // one database read of the letters serves everyone for a minute
-const CLASS_CACHE_MS = 10 * 60 * 1000;
+const PERSON_CACHE_MS = 10 * 60 * 1000;
 const MAX_SCHEDULE_MS = 366 * 24 * 3600 * 1000;
 
 // Wording for "there is a letter on your portal". Some carry the person's name, some do not.
@@ -349,8 +349,8 @@ async function publish(env, request, body, d, ctx) {
 /* ───────────── portal letters (cached) ───────────── */
 
 let feedCache = null;
-const classCache = new Map();
-export function clearCaches() { feedCache = null; classCache.clear(); }
+const personCache = new Map();
+export function clearCaches() { feedCache = null; personCache.clear(); }
 
 async function recentLetters(env, d) {
   if (feedCache && feedCache.exp > Date.now()) return feedCache.rows;
@@ -361,26 +361,33 @@ async function recentLetters(env, d) {
   return rows;
 }
 
-async function classOf(env, d, uid) {
-  const hit = classCache.get(uid);
-  if (hit && hit.exp > Date.now()) return hit.id;
-  const pupil = await d.fsGet(env, 'pupils/' + uid);
-  const id = pupil ? classIdOf(pupil.data) : null;
-  if (classCache.size > 2000) classCache.clear();
-  classCache.set(uid, { id, exp: Date.now() + CLASS_CACHE_MS });
-  return id;
+// The person's class, and the name their letters are addressed to, exactly as stored:
+// a teacher's own full name, or for a pupil the parent or guardian's name.
+async function personOf(env, d, user) {
+  const hit = personCache.get(user.uid);
+  if (hit && hit.exp > Date.now()) return hit;
+  const doc = await d.fsGet(env, (user.role === 'teacher' ? 'teachers/' : 'pupils/') + user.uid);
+  const data = (doc && doc.data) || {};
+  const person = {
+    classId: user.role === 'pupil' ? classIdOf(data) : null,
+    name: String((user.role === 'teacher' ? data.name : data.parentName) || '').trim(),
+    exp: Date.now() + PERSON_CACHE_MS
+  };
+  if (personCache.size > 2000) personCache.clear();
+  personCache.set(user.uid, person);
+  return person;
 }
 
 async function feed(env, request, body, d) {
   const user = await d.requireUser(env, request, PEOPLE);
   const keys = new Set(['all', user.role === 'teacher' ? 'teachers' : 'pupils', 'user:' + user.uid]);
   const openId = typeof body.openId === 'string' && isId(body.openId) ? body.openId : null;
-  const [recent, reads, classId] = await Promise.all([
+  const [recent, reads, person] = await Promise.all([
     recentLetters(env, d),
     d.fsGet(env, 'announcement_reads/' + user.uid),
-    user.role === 'pupil' ? classOf(env, d, user.uid) : null
+    personOf(env, d, user)
   ]);
-  if (classId) keys.add('class:' + classId);
+  if (person.classId) keys.add('class:' + person.classId);
   const read = new Set((reads && reads.data.ids) || []);
   const now = new Date();
 
@@ -402,7 +409,7 @@ async function feed(env, request, body, d) {
     createdAt: r.data.createdAt ? r.data.createdAt.toISOString() : null,
     read: read.has(r.id)
   }));
-  return { ok: true, items };
+  return { ok: true, items, recipient: person.name };
 }
 
 async function markRead(env, request, body, d) {
