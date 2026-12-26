@@ -95,7 +95,7 @@ async function signingKey(env, day) {
 }
 
 // Object keys are always generated here from safe characters (a-z 0-9 / . _ -), never from user input.
-const KEY_RE = /^(documents|archive\/reports)\/[A-Za-z0-9._\/-]{1,200}$/;
+const KEY_RE = /^(documents|cbt|archive\/reports)\/[A-Za-z0-9._\/-]{1,200}$/;
 function safeKey(key) {
   if (typeof key !== 'string' || !KEY_RE.test(key) || key.includes('..') || key.includes('//')) {
     throw new Error('Invalid storage key.');
@@ -230,6 +230,17 @@ export async function handleStorage(request, env, h, path) {
     if (!b2Ready(env)) throw new h.HttpError(500, 'File storage is not set up yet. Please contact the school administrator.');
     const ctx = { env, h, json, cors, request };
 
+    // Test pictures
+    if (path === '/storage/cbt/upload') {
+      if (request.method !== 'PUT') throw new h.HttpError(405, 'Method not allowed');
+      return await cbtImageUpload(ctx);
+    }
+    const picture = /^\/storage\/cbt\/image\/([a-f0-9]{32}\.(jpg|png|webp))$/.exec(path);
+    if (picture) {
+      if (request.method !== 'GET') throw new h.HttpError(405, 'Method not allowed');
+      return await cbtImageGet(ctx, picture[1], picture[2]);
+    }
+
     if (path === '/storage/docs/upload') {
       if (request.method !== 'PUT') throw new h.HttpError(405, 'Method not allowed');
       return await docUpload(ctx);
@@ -260,6 +271,43 @@ export async function handleStorage(request, env, h, path) {
     console.error('Storage error:', err && err.stack ? err.stack : err);
     return json(500, { ok: false, error: 'The file storage had a problem. Please try again.' });
   }
+}
+
+/* ───────────────────────── test (CBT) pictures ───────────────────────── */
+
+const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+
+// The file's first bytes decide its type; the name and header sent by the browser are not trusted.
+function pictureType(b) {
+  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'jpg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'png';
+  if (b.length > 12 && String.fromCharCode(...b.slice(0, 4)) === 'RIFF' && String.fromCharCode(...b.slice(8, 12)) === 'WEBP') return 'webp';
+  return null;
+}
+
+async function cbtImageUpload(ctx) {
+  const { env, h, request } = ctx;
+  await h.requireUser(env, request, ['teacher', 'admin']);
+  h.rateLimit(request, 'cbt-picture', 40, 60 * 1000);
+  if (Number(request.headers.get('Content-Length') || 0) > MAX_PICTURE_BYTES) throw new h.HttpError(413, 'The picture is too large. The limit is 5 MB.');
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > MAX_PICTURE_BYTES) throw new h.HttpError(413, 'The picture is too large. The limit is 5 MB.');
+  const ext = pictureType(bytes);
+  if (!ext) throw new h.HttpError(415, 'Please choose a JPG, PNG or WEBP picture.');
+  const name = randomHex(16) + '.' + ext;
+  await b2Put(env, 'cbt/' + name, bytes, DOC_TYPES[ext]);
+  return ctx.json(200, { ok: true, url: new URL(request.url).origin + '/storage/cbt/image/' + name });
+}
+
+// No sign-in here because an <img> tag cannot send one. The long random name is what protects the picture.
+async function cbtImageGet(ctx, name, ext) {
+  const up = await b2Get(ctx.env, 'cbt/' + name);
+  if (!up.ok) throw new ctx.h.HttpError(up.status === 404 ? 404 : 502, 'Picture not available.');
+  return new Response(up.body, { status: 200, headers: {
+    'Content-Type': DOC_TYPES[ext],
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff'
+  } });
 }
 
 /* ───────────────────────── audit + Firestore helpers ───────────────────────── */

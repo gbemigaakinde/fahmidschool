@@ -759,6 +759,8 @@ async function cbtSubmit(env, request, body) {
     resultFields.previousAttempts = Array.isArray(grant.data.previous) ? grant.data.previous : [];
   }
   const writeRule = resitStarted ? undefined : { mustNotExist: true };
+  // Lets the teacher's review rebuild Section A / Section B in the order the pupil saw
+  if (body.sectioned === true) resultFields.sectioned = true;
   const writes = [
     wSet(env, 'cbt_results/' + resultId, resultFields, writeRule),
     wSet(env, 'cbt_reviews/' + reviewId, {
