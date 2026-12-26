@@ -28,6 +28,50 @@
 
 'use strict';
 
+/* The latest 200 notes, read once. After that only changed notes are sent. */
+let _lnLive = null;
+function _lnNotesList() {
+  // liveList lives in admin.js
+  return _lnLive || (_lnLive = liveList(
+    () => window.db.collection('lesson_notes').orderBy('updatedAt', 'desc').limit(200),
+    () => {
+      _lnAdminSetNotes();
+      if (document.getElementById('ln-admin-tbody')) {
+        _lnAdminFillFilters();
+        window.lnAdminApplyFilters(true);
+      }
+    }));
+}
+
+function _lnAdminSetNotes() {
+  window._lnAdminAllNotes = _lnLive.docs()
+    .map(doc => ({ id: doc.id, ...doc.data({ serverTimestamps: 'estimate' }) }));
+}
+
+/** Term, class and teacher options from the notes held, keeping the current choice. */
+function _lnAdminFillFilters() {
+  const notes = window._lnAdminAllNotes || [];
+  const fill = (id, allLabel, entries) => {
+    const select = document.getElementById(id);
+    if (!select) return;
+    const chosen = select.value;
+    const sorted = [...new Map(entries)].sort((a, b) => a[1].localeCompare(b[1]));
+    select.replaceChildren(new Option(allLabel, ''), ...sorted.map(([value, text]) => new Option(text, value)));
+    select.value = sorted.some(([value]) => value === chosen) ? chosen : '';
+  };
+  fill('ln-filter-term', 'All Terms', notes.filter(n => n.term).map(n => [n.term, n.term]));
+  fill('ln-filter-class', 'All Classes', notes.filter(n => n.classId && n.className).map(n => [n.classId, n.className]));
+  fill('ln-filter-teacher', 'All Teachers', notes.filter(n => n.teacherId && n.teacherName).map(n => [n.teacherId, n.teacherName]));
+}
+
+/** A note from memory, or from the database if it is not held. */
+async function _lnGetNote(docId) {
+  const held = (window._lnAdminAllNotes || []).find(n => n.id === docId);
+  if (held) return held;
+  const doc = await window.db.collection('lesson_notes').doc(docId).get();
+  return doc.exists ? doc.data() : null;
+}
+
 /* ============================================================
    SECTION LOADER — called by loadSectionData('lesson-notes')
    ============================================================ */
@@ -45,36 +89,20 @@ window.loadLessonNotesAdminSection = async function () {
     return;
   }
 
-  container.innerHTML = `
-    <div style="text-align:center; padding:var(--space-2xl);">
-      <div class="spinner" style="margin:0 auto var(--space-md);"></div>
-      <p style="color:var(--color-gray-600);">Loading lesson notes...</p>
-    </div>
-  `;
+  const list = _lnNotesList();
+  if (!list.docs()) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:var(--space-2xl);">
+        <div class="spinner" style="margin:0 auto var(--space-md);"></div>
+        <p style="color:var(--color-gray-600);">Loading lesson notes...</p>
+      </div>
+    `;
+  }
 
   try {
-    /* ── Fetch all notes in one query ── */
-    const snap = await window.db.collection('lesson_notes')
-      .orderBy('updatedAt', 'desc')
-      .limit(200)
-      .get();
-
-    /* ── Build filter options from live data ── */
-    const teachers = new Map();   // teacherId → teacherName
-    const classes   = new Map();  // classId   → className
-    const terms     = new Set();
-
-    const allNotes = [];
-    snap.forEach(doc => {
-      const d = { id: doc.id, ...doc.data() };
-      allNotes.push(d);
-      if (d.teacherId && d.teacherName) teachers.set(d.teacherId, d.teacherName);
-      if (d.classId   && d.className)   classes.set(d.classId,   d.className);
-      if (d.term) terms.add(d.term);
-    });
-
-    /* ── Cache on window so filter callbacks can reach it ── */
-    window._lnAdminAllNotes = allNotes;
+    await list.load();
+    _lnAdminSetNotes();
+    const allNotes = window._lnAdminAllNotes;
 
     /* ── Render shell ── */
     container.innerHTML = `
@@ -105,7 +133,6 @@ window.loadLessonNotesAdminSection = async function () {
           <select id="ln-filter-term" onchange="lnAdminApplyFilters()"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Terms</option>
-            ${[...terms].sort().map(t => `<option value="${t}">${t}</option>`).join('')}
           </select>
         </div>
 
@@ -114,10 +141,6 @@ window.loadLessonNotesAdminSection = async function () {
           <select id="ln-filter-class" onchange="lnAdminApplyFilters()"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Classes</option>
-            ${[...classes.entries()]
-                .sort((a, b) => a[1].localeCompare(b[1]))
-                .map(([id, name]) => `<option value="${id}">${name}</option>`)
-                .join('')}
           </select>
         </div>
 
@@ -126,10 +149,6 @@ window.loadLessonNotesAdminSection = async function () {
           <select id="ln-filter-teacher" onchange="lnAdminApplyFilters()"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Teachers</option>
-            ${[...teachers.entries()]
-                .sort((a, b) => a[1].localeCompare(b[1]))
-                .map(([id, name]) => `<option value="${id}">${name}</option>`)
-                .join('')}
           </select>
         </div>
 
@@ -168,6 +187,8 @@ window.loadLessonNotesAdminSection = async function () {
       </div>
     `;
 
+    _lnAdminFillFilters();
+
     /* ── Initial render with all notes ── */
     _lnAdminRenderTable(allNotes);
 
@@ -189,7 +210,7 @@ window.loadLessonNotesAdminSection = async function () {
    FILTER HELPERS
    ============================================================ */
 
-window.lnAdminApplyFilters = function () {
+window.lnAdminApplyFilters = function (keepPage) {
   const status  = document.getElementById('ln-filter-status')?.value  || '';
   const term    = document.getElementById('ln-filter-term')?.value    || '';
   const classId = document.getElementById('ln-filter-class')?.value   || '';
@@ -205,7 +226,7 @@ window.lnAdminApplyFilters = function () {
     return true;
   });
 
-  _lnAdminRenderTable(filtered);
+  _lnAdminRenderTable(filtered, keepPage === true);
 
   const countEl = document.getElementById('ln-admin-count');
   if (countEl) {
@@ -229,7 +250,7 @@ window.lnAdminClearFilters = function () {
    TABLE RENDERER
    ============================================================ */
 
-function _lnAdminRenderTable(notes) {
+function _lnAdminRenderTable(notes, keepPage) {
   const tbody = document.getElementById('ln-admin-tbody');
   if (!tbody) return;
 
@@ -255,7 +276,7 @@ function _lnAdminRenderTable(notes) {
   if (typeof window.paginateTable === 'function') {
     window.paginateTable(notes, 'ln-admin-tbody', 20, (note, tbodyEl) => {
       tbodyEl.appendChild(_lnAdminBuildRow(note));
-    });
+    }, { keepPage });
   } else {
     /* Fallback: render up to 50 without pagination */
     notes.slice(0, 50).forEach(note => {
@@ -398,10 +419,8 @@ function _lnAsk({ title, label, placeholder, required, confirmText, danger }) {
 
 window.lnAdminViewNote = async function (docId) {
   try {
-    const doc = await window.db.collection('lesson_notes').doc(docId).get();
-    if (!doc.exists) { window.showToast?.('Note not found', 'danger'); return; }
-
-    const d = doc.data();
+    const d = await _lnGetNote(docId);
+    if (!d) { window.showToast?.('Note not found', 'danger'); return; }
 
     const fields = [
       ['Subject',               d.subject],
@@ -584,10 +603,8 @@ window.lnAdminRejectNote = async function (docId) {
 
 window.lnAdminPrintNote = async function (docId) {
   try {
-    const doc = await window.db.collection('lesson_notes').doc(docId).get();
-    if (!doc.exists) { window.showToast?.('Note not found', 'danger'); return; }
-
-    const d = doc.data();
+    const d = await _lnGetNote(docId);
+    if (!d) { window.showToast?.('Note not found', 'danger'); return; }
 
     const fields = [
       ['Subject',             d.subject],

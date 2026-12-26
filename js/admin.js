@@ -8193,7 +8193,10 @@ document.addEventListener('DOMContentLoaded', () => {
 // Global variable to store all teachers data
 let allTeachersData = [];
 
-const teachersLive = liveList(() => db.collection('teachers'), () => showTeachers(true));
+const teachersLive = liveList(() => db.collection('teachers'), () => {
+  showTeachers(true);
+  showTeacherAssignments();
+});
 
 /** Draws the teacher list held in memory, keeping any search. */
 function showTeachers(keepPage) {
@@ -9950,32 +9953,9 @@ async function addClass() {
   
   // Check for duplicate class names (case-insensitive)
   try {
-    const existingSnap = await db.collection('classes')
-      .where('name', '==', className)
-      .get();
-    
-    if (!existingSnap.empty) {
-      window.showToast?.(
-        `Class "${className}" already exists. Please use a unique name.`,
-        'warning',
-        5000
-      );
-      return;
-    }
-    
-    // Also check case-insensitive duplicates
-    const allClassesSnap = await db.collection('classes').get();
-    const duplicateFound = allClassesSnap.docs.some(doc => {
-      const existingName = doc.data().name || '';
-      return existingName.toLowerCase() === className.toLowerCase();
-    });
-    
-    if (duplicateFound) {
-      window.showToast?.(
-        `A class with a similar name already exists (case-insensitive match). Please use a unique name.`,
-        'warning',
-        6000
-      );
+    const existing = (await classesLive.load()).map(doc => doc.data().name || '');
+    if (existing.some(name => name.toLowerCase() === className.toLowerCase())) {
+      window.showToast?.(`Class "${className}" already exists. Please use a unique name.`, 'warning', 5000);
       return;
     }
     
@@ -9999,85 +9979,113 @@ async function addClass() {
   }
 }
 
+// Kept up to date by the database, so revisiting a section costs no new reads.
+// Shared by Classes, Subjects and Assign Teachers.
+const classesLive = liveList(() => db.collection('classes'), () => {
+  showClasses(true);
+  showTeacherAssignments();
+});
+const subjectsLive = liveList(() => db.collection('subjects'), () => showSubjects(true));
+
+/** Documents of a live list as plain objects, sorted by name. */
+function byName(list) {
+  return list.docs().map(doc => ({ id: doc.id, ...doc.data() }))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+}
+
+let classPupilCounts = new Map();
+
+/**
+ * Pupils per class, counted by the database (about 1 read per class) without
+ * downloading them. Alumni have no class.id, so they are never counted.
+ */
+async function countPupilsByClass(classIds) {
+  try {
+    const token = await auth.currentUser.getIdToken();
+    const url = `https://firestore.googleapis.com/v1/projects/${db.app.options.projectId}` +
+      '/databases/(default)/documents:runAggregationQuery';
+    return new Map(await Promise.all(classIds.map(async id => {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ structuredAggregationQuery: {
+          structuredQuery: {
+            from: [{ collectionId: 'pupils' }],
+            where: { fieldFilter: { field: { fieldPath: 'class.id' }, op: 'EQUAL', value: { stringValue: id } } }
+          },
+          aggregations: [{ alias: 'total', count: {} }]
+        } }),
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw new Error(`Count failed (${response.status})`);
+      const rows = await response.json();
+      return [id, Number(rows[0].result.aggregateFields.total.integerValue)];
+    })));
+  } catch (error) {
+    // Fallback: read the pupils who are in a class (still skips alumni)
+    console.warn('Count query unavailable, reading pupils instead:', error.message);
+    const snap = await db.collection('pupils').where('class.id', '>', '').get();
+    const counts = new Map(classIds.map(id => [id, 0]));
+    snap.forEach(doc => {
+      const id = doc.data().class?.id;
+      if (counts.has(id)) counts.set(id, counts.get(id) + 1);
+    });
+    return counts;
+  }
+}
+
+/** Draws the classes held in memory. */
+function showClasses(keepPage) {
+  const tbody = document.getElementById('classes-table');
+  if (!tbody || !classesLive.docs()) return;
+
+  const classes = byName(classesLive);
+  if (!classes.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'classes',
+      title: 'No classes yet',
+      desc: 'Tap <strong>Add Class</strong> to create your first one. Pupils, subjects and teachers are all organised by class.'
+    });
+    return;
+  }
+
+  paginateTable(classes, 'classes-table', 20, (classItem, tbody) => {
+    const subjects = classItem.subjects || [];
+    const subjectList = subjects.length > 0
+      ? subjects.slice(0, 3).join(', ') + (subjects.length > 3 ? '...' : '')
+      : 'No subjects assigned';
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td data-label="Class Name">${classItem.name}</td>
+      <td data-label="Pupil Count">${classPupilCounts.get(classItem.id) ?? '…'}</td>
+      <td data-label="Subjects">${subjectList}</td>
+      <td data-label="Actions">
+        <button class="btn-small btn-primary" onclick="openSubjectAssignmentModal('${classItem.id}', '${classItem.name}')">
+          Assign Subjects
+        </button>
+        <button class="btn-small btn-danger" onclick="deleteItem('classes', '${classItem.id}')">Delete</button>
+      </td>
+    `;
+    tbody.appendChild(tr);
+  }, { keepPage });
+}
+
 async function loadClasses() {
   const tbody = document.getElementById('classes-table');
   if (!tbody) return;
-  
-  tbody.innerHTML = '<tr><td colspan="4" class="table-loading">Loading classes...</td></tr>';
-  
+
+  if (!classesLive.docs()) {
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="4" class="table-loading">Loading classes...</td></tr>';
+  }
+
   try {
-    const classesSnap = await db.collection('classes').get();
-    const pupilsSnap = await db.collection('pupils').get();
-    
-// Exclude alumni from class pupil counts
-const pupilCountMap = {};
-pupilsSnap.forEach(pupilDoc => {
-  const pupilData = pupilDoc.data();
-  
-  // Skip alumni
-  if (pupilData.status === 'alumni' || pupilData.isActive === false) {
-    return;
-  }
-  
-  const classData = pupilData.class;
-  
-  let className = null;
-  if (classData) {
-    if (typeof classData === 'object' && classData.name) {
-      className = classData.name;
-    } else if (typeof classData === 'string') {
-      className = classData;
-    }
-  }
-  
-  if (className) {
-    pupilCountMap[className] = (pupilCountMap[className] || 0) + 1;
-  }
-});
-    
-    tbody.innerHTML = '';
-    
-    if (classesSnap.empty) {
-      AdminUI.showEmpty(tbody, {
-        art: 'classes',
-        title: 'No classes yet',
-        desc: 'Tap <strong>Add Class</strong> to create your first one. Pupils, subjects and teachers are all organised by class.'
-      });
-      return;
-    }
-    
-    const classes = [];
-    classesSnap.forEach(doc => {
-      const data = doc.data();
-      classes.push({
-        id: doc.id,
-        name: data.name,
-        subjects: data.subjects || [],
-        pupilCount: pupilCountMap[data.name] || 0
-      });
-    });
-    
-    classes.sort((a, b) => a.name.localeCompare(b.name));
-    
-    paginateTable(classes, 'classes-table', 20, (classItem, tbody) => {
-      const subjectList = classItem.subjects.length > 0 
-        ? classItem.subjects.slice(0, 3).join(', ') + (classItem.subjects.length > 3 ? '...' : '')
-        : 'No subjects assigned';
-      
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Class Name">${classItem.name}</td>
-        <td data-label="Pupil Count">${classItem.pupilCount}</td>
-        <td data-label="Subjects">${subjectList}</td>
-        <td data-label="Actions">
-          <button class="btn-small btn-primary" onclick="openSubjectAssignmentModal('${classItem.id}', '${classItem.name}')">
-            Assign Subjects
-          </button>
-          <button class="btn-small btn-danger" onclick="deleteItem('classes', '${classItem.id}')">Delete</button>
-        </td>
-      `;
-      tbody.appendChild(tr);
-    });
+    await classesLive.load();
+    // The list appears at once; pupil numbers fill in when counted
+    showClasses(true);
+    classPupilCounts = await countPupilsByClass(classesLive.docs().map(doc => doc.id));
+    showClasses(true);
   } catch (error) {
     console.error('Error loading classes:', error);
     window.showToast?.('Failed to load classes list. Check connection and try again.', 'danger');
@@ -10108,9 +10116,9 @@ async function addSubject() {
   }
   
   try {
-    const existingSnap = await db.collection('subjects').where('name', '==', subjectName).get();
+    const existing = await subjectsLive.load();
     
-    if (!existingSnap.empty) {
+    if (existing.some(doc => doc.data().name === subjectName)) {
       window.showToast?.('This subject already exists', 'warning');
       return;
     }
@@ -10130,54 +10138,48 @@ async function addSubject() {
   }
 }
 
+/** Draws the subjects held in memory. */
+function showSubjects(keepPage) {
+  const tbody = document.getElementById('subjects-table');
+  if (!tbody || !subjectsLive.docs()) return;
+
+  const subjects = byName(subjectsLive);
+  if (!subjects.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'book',
+      title: 'No subjects yet',
+      desc: 'Tap <strong>Add Subject</strong> to add the subjects your school teaches, then assign them to classes.'
+    });
+    return;
+  }
+
+  paginateTable(subjects, 'subjects-table', 20, (subject, tbodyEl) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td data-label="Subject Name">${subject.name}</td>
+      <td data-label="Actions">
+        <button class="btn-small btn-danger" onclick="deleteItem('subjects', '${subject.id}')">Delete</button>
+      </td>
+    `;
+    tbodyEl.appendChild(tr);
+  }, { keepPage });
+}
+
 async function loadSubjects() {
   const tbody = document.getElementById('subjects-table');
   if (!tbody) return;
 
-  tbody.innerHTML =
-    '<tr><td colspan="2" class="table-loading">Loading subjects...</td></tr>';
+  if (!subjectsLive.docs()) {
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="2" class="table-loading">Loading subjects...</td></tr>';
+  }
 
   try {
-    const snapshot = await db.collection('subjects').get();
-    tbody.innerHTML = '';
-
-    if (snapshot.empty) {
-      AdminUI.showEmpty(tbody, {
-        art: 'book',
-        title: 'No subjects yet',
-        desc: 'Tap <strong>Add Subject</strong> to add the subjects your school teaches, then assign them to classes.'
-      });
-      return;
-    }
-
-    const subjects = [];
-
-    snapshot.forEach(doc => {
-      subjects.push({
-        id: doc.id,
-        name: doc.data().name
-      });
-    });
-
-    subjects.sort((a, b) => a.name.localeCompare(b.name));
-
-    paginateTable(subjects, 'subjects-table', 20, (subject, tbodyEl) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Subject Name">${subject.name}</td>
-        <td data-label="Actions">
-          <button class="btn-small btn-danger" onclick="deleteItem('subjects', '${subject.id}')">Delete</button>
-        </td>
-      `;
-      tbodyEl.appendChild(tr);
-    });
-
+    await subjectsLive.load();
+    showSubjects(true);
   } catch (error) {
     console.error('Error loading subjects:', error);
-    window.showToast?.(
-      'Failed to load subjects list. Check connection and try again.',
-      'danger'
-    );
+    window.showToast?.('Failed to load subjects list. Check connection and try again.', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load subjects',
       action: { label: 'Try again', onclick: 'loadSubjects()', secondary: true }
@@ -10218,21 +10220,21 @@ async function openSubjectAssignmentModal(classId, className) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 
   try {
-    const subjectsSnap = await db.collection('subjects').orderBy('name').get();
+    await Promise.all([subjectsLive.load(), classesLive.load()]);
+    const subjects = byName(subjectsLive);
 
-    if (subjectsSnap.empty) {
+    if (!subjects.length) {
       checkboxContainer.innerHTML =
         '<p style="text-align:center; color:var(--color-gray-600);">No subjects available. Create subjects first in the Subjects section.</p>';
       return;
     }
 
-    const classDoc = await db.collection('classes').doc(classId).get();
-    const currentSubjects = classDoc.exists ? (classDoc.data().subjects || []) : [];
+    const currentSubjects = byName(classesLive).find(c => c.id === classId)?.subjects || [];
 
     checkboxContainer.innerHTML = '';
 
-    subjectsSnap.forEach(doc => {
-      const subjectName = doc.data().name;
+    subjects.forEach(doc => {
+      const subjectName = doc.name;
       const isChecked = currentSubjects.includes(subjectName);
 
       const itemDiv = document.createElement('div');
@@ -10363,74 +10365,59 @@ window.addSubject = addSubject;
 TEACHER ASSIGNMENT
 ======================================== */
 
-async function loadTeacherAssignments() {
+/** Draws the dropdowns and table from the teachers and classes held in memory. */
+function showTeacherAssignments() {
   const teacherSelect = document.getElementById('assign-teacher');
   const classSelect = document.getElementById('assign-class');
   const tbody = document.getElementById('assignments-table');
+  if (!teacherSelect || !classSelect || !tbody || !classesLive.docs() || !teachersLive.docs()) return;
 
-  if (!teacherSelect || !classSelect || !tbody) return;
+  const teachers = byName(teachersLive);
+  const classes = byName(classesLive);
+
+  // Rebuild the options without losing what the admin has already picked
+  const fill = (select, placeholder, items, text) => {
+    const chosen = select.value;
+    select.replaceChildren(new Option(placeholder, ''), ...items.map(item => new Option(text(item), item.id)));
+    select.value = items.some(item => item.id === chosen) ? chosen : '';
+  };
+  fill(teacherSelect, '-- Select Teacher --', teachers, t => `${t.name} (${t.email})`);
+  fill(classSelect, '-- Select Class --', classes, c => c.name);
+
+  if (classes.length === 0) {
+    AdminUI.showEmpty(tbody, {
+      art: 'link',
+      title: 'No classes to assign yet',
+      desc: 'Create a class first, then come back here to give it a teacher.',
+      action: { label: 'Go to Classes', onclick: "window.showSection('classes')", secondary: true }
+    });
+    return;
+  }
+
+  const teacherById = new Map(teachers.map(t => [t.id, t]));
+
+  paginateTable(classes, 'assignments-table', 15, (cls, tbody) => {
+    const assignedTeacher = teacherById.get(cls.teacherId);
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td data-label="Class">${cls.name}</td>
+      <td data-label="Assigned Teacher">${assignedTeacher ? assignedTeacher.name : '<em>None assigned</em>'}</td>
+      <td data-label="Actions">
+        ${cls.teacherId ? `<button class="btn-small btn-danger" onclick="unassignTeacher('${cls.id}')">Remove Assignment</button>` : ''}
+      </td>
+    `;
+    tbody.appendChild(tr);
+  }, { label: 'classes', keepPage: true });
+}
+
+async function loadTeacherAssignments() {
+  const tbody = document.getElementById('assignments-table');
+  if (!tbody) return;
 
   try {
-    const teachers = await window.getAllTeachers();
-
-    teacherSelect.innerHTML = '<option value="">-- Select Teacher --</option>';
-
-    teachers.forEach(t => {
-      const opt = document.createElement('option');
-      opt.value = t.uid;
-      opt.textContent = `${t.name} (${t.email})`;
-      teacherSelect.appendChild(opt);
-    });
-
-    const classesSnap = await db.collection('classes').get();
-    classSelect.innerHTML = '<option value="">-- Select Class --</option>';
-
-    const classes = [];
-
-    classesSnap.forEach(doc => {
-      const data = doc.data();
-      classes.push({
-        id: doc.id,
-        name: data.name,
-        teacherId: data.teacherId || null
-      });
-    });
-
-    classes.sort((a, b) => a.name.localeCompare(b.name));
-
-    classes.forEach(c => {
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = c.name;
-      classSelect.appendChild(opt);
-    });
-
-    if (classes.length === 0) {
-      AdminUI.showEmpty(tbody, {
-        art: 'link',
-        title: 'No classes to assign yet',
-        desc: 'Create a class first, then come back here to give it a teacher.',
-        action: { label: 'Go to Classes', onclick: "window.showSection('classes')", secondary: true }
-      });
-      return;
-    }
-
-    const teacherByUid = new Map(teachers.map(t => [t.uid, t]));
-
-    paginateTable(classes, 'assignments-table', 15, (cls, tbody) => {
-      const assignedTeacher = teacherByUid.get(cls.teacherId);
-
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Class">${cls.name}</td>
-        <td data-label="Assigned Teacher">${assignedTeacher ? assignedTeacher.name : '<em>None assigned</em>'}</td>
-        <td data-label="Actions">
-          ${cls.teacherId ? `<button class="btn-small btn-danger" onclick="unassignTeacher('${cls.id}')">Remove Assignment</button>` : ''}
-        </td>
-      `;
-      tbody.appendChild(tr);
-    }, { label: 'classes', keepPage: true });
-
+    await Promise.all([teachersLive.load(), classesLive.load()]);
+    showTeacherAssignments();
   } catch (error) {
     console.error('Error loading assignments:', error);
     window.showToast?.(
@@ -10454,8 +10441,8 @@ async function assignTeacherToClass() {
   }
 
   try {
-    const teacherDoc = await db.collection('teachers').doc(teacherUid).get();
-    const teacherName = teacherDoc.exists ? teacherDoc.data().name : '';
+    const teacherDoc = (await teachersLive.load()).find(doc => doc.id === teacherUid);
+    const teacherName = teacherDoc ? teacherDoc.data().name : '';
 
     const pupilsSnap = await db
       .collection('pupils')
@@ -10496,9 +10483,6 @@ async function unassignTeacher(classId) {
   if (!confirm('Remove teacher assignment from this class?')) return;
 
   try {
-    const classDoc = await db.collection('classes').doc(classId).get();
-    const className = classDoc.exists ? classDoc.data().name : '';
-
     await db.collection('classes').doc(classId).update({
       teacherId: firebase.firestore.FieldValue.delete(),
       teacherName: firebase.firestore.FieldValue.delete(),
