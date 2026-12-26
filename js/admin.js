@@ -5151,6 +5151,112 @@ async function cancelPayment(receiptNo, button) {
 }
 window.cancelPayment = cancelPayment;
 
+/** Class by class in the school's own order, former pupils last, biggest balance first in each. */
+function groupOwingByClass(pupils, former, order) {
+  const groups = new Map();
+  pupils.forEach(p => {
+    const key = p.classId || p.className;
+    if (!groups.has(key)) groups.set(key, { key, name: p.className || 'No class', rows: [] });
+    groups.get(key).rows.push(p);
+  });
+  const rank = g => { const i = order.indexOf(g.key); return i < 0 ? order.length : i; };
+  const list = [...groups.values()].sort((a, b) =>
+    rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (former.length) list.push({ key: 'former', name: 'Former pupils who still owe', former: true, rows: [...former] });
+  list.forEach(g => {
+    g.rows.sort((a, b) => b.balance - a.balance || String(a.pupilName).localeCompare(String(b.pupilName)));
+    g.total = g.rows.reduce((sum, p) => sum + p.balance, 0);
+  });
+  return list;
+}
+
+function outstandingRow(pupil, currentTerm, former) {
+  if (!former) {
+    const tr = document.createElement('tr');
+
+    let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
+    if (pupil.amountDue !== pupil.baseFee) {
+      feeDisplay = `
+        <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
+        <br>
+        <strong style="color:${pupil.amountDue < pupil.baseFee ? '#2196F3' : '#ff9800'};">
+          ₦${pupil.amountDue.toLocaleString()}
+        </strong>`;
+    }
+
+    const arrearsNote = pupil.arrears > 0
+      ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
+      : '';
+
+    tr.innerHTML = `
+      <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
+      <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
+      <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
+      <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
+      <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
+      <td data-label="Status">
+        <span class="status-badge ${pupil.status === 'partial' ? 'fee-partial' : pupil.arrears > 0 ? 'fee-arrears' : 'fee-owing'}">
+          ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
+        </span>
+      </td>
+      <td data-label="Term">${currentTerm}</td>
+    `;
+    return tr;
+  }
+
+  const tr = document.createElement('tr');
+  tr.style.background = '#fffdf0';
+  tr.innerHTML = `
+    <td data-label="Pupil Name"><span>${AdminUI.esc(pupil.pupilName)} <em style="color:#856404;">(Former)</em></span></td>
+    <td data-label="Class">${AdminUI.esc(pupil.className || '—')}</td>
+    <td data-label="Amount Due"><span>₦${pupil.totalDue.toLocaleString()}<br><span style="font-size:0.85em; color:#856404;">last billed ${AdminUI.esc(pupil.lastBilled.term)}, ${AdminUI.esc(pupil.lastBilled.session)}</span></span></td>
+    <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
+    <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
+    <td data-label="Status">
+      <span class="status-badge" style="background:#856404; color:#fff;">Former - Owing</span>
+    </td>
+    <td data-label="Term">${currentTerm}</td>
+  `;
+  return tr;
+}
+
+function showOutstandingByClass(tbody, groups, currentTerm) {
+  const bar = document.getElementById('outstanding-filter');
+  const select = document.getElementById('outstanding-class');
+  const note = document.getElementById('outstanding-class-note');
+  const chosen = select.value;
+
+  select.innerHTML = '';
+  select.add(new Option('All classes', ''));
+  groups.forEach(g => select.add(new Option(`${g.name} (${g.rows.length})`, g.key)));
+  select.value = groups.some(g => g.key === chosen) ? chosen : '';
+
+  const draw = () => {
+    const shown = select.value ? groups.filter(g => g.key === select.value) : groups;
+    const items = shown.flatMap(group => group.rows.map((pupil, n) => ({ group, pupil, n })));
+    const total = shown.reduce((sum, g) => sum + g.total, 0);
+    note.textContent = `${items.length} ${items.length === 1 ? 'pupil owes' : 'pupils owe'} ₦${total.toLocaleString()}`;
+
+    paginateTable(items, tbody.id, 15, ({ group, pupil, n }, tb, index, pageStart) => {
+      // A heading starts each class, and is repeated when the class runs on to a new page.
+      if (n === 0 || index === pageStart) {
+        const head = document.createElement('tr');
+        head.className = 'fee-group-row';
+        head.innerHTML = `<td colspan="7"><div class="fee-group">
+            <span class="fee-group-name">${AdminUI.esc(group.name)}${n ? ' <small>continued</small>' : ''}</span>
+            <span class="fee-group-sum">${group.rows.length} owing · <strong>₦${group.total.toLocaleString()}</strong></span>
+          </div>${group.former ? '<p>Record their payments under Record Payment, class “Former pupils who still owe”.</p>' : ''}</td>`;
+        tb.appendChild(head);
+      }
+      tb.appendChild(outstandingRow(pupil, currentTerm, group.former));
+    }, { label: 'pupils' });
+  };
+
+  select.onchange = draw;
+  bar.hidden = false;
+  draw();
+}
+
 /**
  *  Load Outstanding Fees Report using canonical calculation
  */
@@ -5163,6 +5269,8 @@ async function loadOutstandingFeesReport() {
   if (!tbody.id) tbody.id = 'outstanding-fees-tbody';
 
   AdminUI.clearPagination(tbody);
+  const filterBar = document.getElementById('outstanding-filter');
+  if (filterBar) filterBar.hidden = true;
   tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading outstanding fees...</td></tr>';
 
   // Show "working", never a zero that could be mistaken for the real figure
@@ -5236,90 +5344,14 @@ async function loadOutstandingFeesReport() {
       return;
     }
 
-    outstandingPupils.sort((a, b) => b.balance - a.balance);
-    alumniWithBalance.sort((a, b) => b.balance - a.balance);
-
     // Former pupils' balances count towards the total shown in the summary cards.
     alumniWithBalance.forEach(pupil => { totalOutstanding += pupil.balance; });
 
-    // One flat list, so it can be paginated: current pupils first, then alumni.
-    const reportRows = [
-      ...outstandingPupils.map(pupil => ({ kind: 'pupil', pupil })),
-      ...alumniWithBalance.map(pupil => ({ kind: 'alumni', pupil }))
-    ];
+    const order = await db.collection('settings').doc('classHierarchy').get()
+      .then(d => (d.exists && d.data().orderedClassIds) || [])
+      .catch(() => []);          // without it, classes are simply listed by name
 
-    paginateTable(reportRows, tbody.id, 15, (row, tb, index, pageStart) => {
-      const pupil = row.pupil;
-
-      if (row.kind === 'pupil') {
-        const tr = document.createElement('tr');
-
-        let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
-        if (pupil.amountDue !== pupil.baseFee) {
-          feeDisplay = `
-            <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
-            <br>
-            <strong style="color:${pupil.amountDue < pupil.baseFee ? '#2196F3' : '#ff9800'};">
-              ₦${pupil.amountDue.toLocaleString()}
-            </strong>`;
-        }
-
-        const arrearsNote = pupil.arrears > 0
-          ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
-          : '';
-
-        tr.innerHTML = `
-          <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
-          <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
-          <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
-          <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-          <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
-          <td data-label="Status">
-            <span class="status-badge ${pupil.status === 'partial' ? 'fee-partial' : pupil.arrears > 0 ? 'fee-arrears' : 'fee-owing'}">
-              ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
-            </span>
-          </td>
-          <td data-label="Term">${currentTerm}</td>
-        `;
-        tb.appendChild(tr);
-        return;
-      }
-
-      // Alumni: show the explanatory banner above the first alumni row, and
-      // again at the top of any page that begins part-way through the group.
-      const startsGroup = index === pageStart || reportRows[index - 1].kind !== 'alumni';
-      if (startsGroup) {
-        const alumniHeaderTr = document.createElement('tr');
-        alumniHeaderTr.innerHTML = `
-          <td colspan="7" style="
-            background:#fff3cd;
-            color:#856404;
-            font-weight:700;
-            padding:var(--space-sm) var(--space-md);
-            border-top:2px solid #ffc107;
-          ">
-            Former pupils who still owe (${alumniWithBalance.length}).
-            Record their payments under Record Payment, class "Former pupils who still owe".
-          </td>
-        `;
-        tb.appendChild(alumniHeaderTr);
-      }
-
-      const tr = document.createElement('tr');
-      tr.style.background = '#fffdf0';
-      tr.innerHTML = `
-        <td data-label="Pupil Name"><span>${AdminUI.esc(pupil.pupilName)} <em style="color:#856404;">(Former)</em></span></td>
-        <td data-label="Class">${AdminUI.esc(pupil.className || '—')}</td>
-        <td data-label="Amount Due"><span>₦${pupil.totalDue.toLocaleString()}<br><span style="font-size:0.85em; color:#856404;">last billed ${AdminUI.esc(pupil.lastBilled.term)}, ${AdminUI.esc(pupil.lastBilled.session)}</span></span></td>
-        <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-        <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
-        <td data-label="Status">
-          <span class="status-badge" style="background:#856404; color:#fff;">Former - Owing</span>
-        </td>
-        <td data-label="Term">${currentTerm}</td>
-      `;
-      tb.appendChild(tr);
-    }, { label: 'balances' });
+    showOutstandingByClass(tbody, groupOwingByClass(outstandingPupils, alumniWithBalance, order), currentTerm);
 
     updateSummaryDisplay(
       outstandingPupils.length + alumniWithBalance.length,
