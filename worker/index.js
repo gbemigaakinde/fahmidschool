@@ -13,6 +13,7 @@
  *   POST /cbt/my-resits          tells a pupil which exams they have been allowed to retake
  *   POST /results/class-stats    class average and position for a pupil's report card
  *   POST /finance/payment        records a school fee payment safely (admin only)
+ *   POST /finance/reverse        cancels a wrongly entered payment, keeping the receipt (admin only)
  *   POST /finance/sync           creates or refreshes term payment records, a few pupils at a time (admin only)
  *   POST /admin/create-user      creates a teacher or pupil sign-in account (admin only)
  *   POST /admin/delete-user      deletes a teacher or pupil, including the sign-in account (admin only)
@@ -111,6 +112,7 @@ export default {
         case '/cbt/my-resits':      return reply(200, await cbtMyResits(env, request, body));
         case '/results/class-stats': return reply(200, await resultsClassStats(env, request, body));
         case '/finance/payment':    return reply(200, await financePayment(env, request, body));
+        case '/finance/reverse':    return reply(200, await financeReverse(env, request, body));
         case '/finance/sync':       return reply(200, await financeSync(env, request, body));
         case '/admin/create-user':  return reply(200, await adminCreateUser(env, request, body));
         case '/admin/delete-user':  return reply(200, await adminDeleteUser(env, request, body));
@@ -1239,6 +1241,22 @@ async function financePayment(env, request, body) {
   if (amountPaid > MAX_PAYMENT) throw new HttpError(400, 'That amount is too large. Please check it and try again.');
   if (!sessionStartYear(session) || !TERM_NAMES.includes(term)) throw new HttpError(400, 'Session and term are required.');
 
+  // Each attempt carries an id. A retry with the same id gets the first answer back, so the
+  // same money is never recorded twice.
+  const requestId = str(body.requestId, 80);
+  const requestPath = /^[A-Za-z0-9-]{16,80}$/.test(requestId) ? 'payment_requests/' + requestId : null;
+  const replay = doc => {
+    const d = doc.data;
+    if (d.pupilId !== pupilId || d.session !== session || d.term !== term || d.amountPaid !== amountPaid) {
+      throw new HttpError(409, 'This payment form is out of date. Please refresh the page and check Payment History.');
+    }
+    return { ...d.result, duplicate: true };
+  };
+  if (requestPath) {
+    const done = await fsGet(env, requestPath);
+    if (done) return replay(done);
+  }
+
   // The payment must be for the term the school is currently in.
   const settings = await fsGet(env, 'settings/current');
   if (settings && settings.data.session && settings.data.term &&
@@ -1258,6 +1276,11 @@ async function financePayment(env, request, body) {
   const counterId = `receipt_counter_${parts.y}${parts.m}${parts.d}`;
 
   const result = await runTransaction(env, async (txn) => {
+    // Checked again inside the transaction, in case two copies arrive at the same moment.
+    if (requestPath) {
+      const done = await fsGet(env, requestPath, txn);
+      if (done) return { writes: [], value: replay(done) };
+    }
     // Everything that decides "how much is owed" is read inside the transaction.
     const pupil = await fsGet(env, 'pupils/' + pupilId, txn);
     if (!pupil) throw new HttpError(404, 'Pupil profile not found');
@@ -1341,13 +1364,14 @@ async function financePayment(env, request, body) {
       wSet(env, 'counters/' + counterId, { count: counter, lastUpdated: now }, { merge: true })
     ];
 
-    return {
-      writes,
-      value: {
-        ok: true, receiptNo, amountPaid, arrearsPayment, currentTermPayment,
-        newBalance: balanceAfter, totalPaid: newPaid, status, baseFee, adjustedFee: amountDue
-      }
+    const value = {
+      ok: true, receiptNo, amountPaid, arrearsPayment, currentTermPayment,
+      newBalance: balanceAfter, totalPaid: newPaid, status, baseFee, adjustedFee: amountDue
     };
+    if (requestPath) {
+      writes.push(wSet(env, requestPath, { pupilId, session, term, amountPaid, result: value, createdAt: now }, { mustNotExist: true }));
+    }
+    return { writes, value };
   });
 
   // The money is recorded. If a later term is already on file, carry this payment into it.
@@ -1358,6 +1382,87 @@ async function financePayment(env, request, body) {
     console.error('could not refresh later terms', pupilId, e && e.message);
   }
   return result;
+}
+
+// Cancels a wrongly entered payment. The receipt is kept and marked, never deleted.
+async function financeReverse(env, request, body) {
+  env = withReadCache(env);
+  const user = await requireUser(env, request, ['admin']);
+  const receiptNo = str(body.receiptNo, 60);
+  const reason = str(body.reason, 300);
+  if (!/^[A-Za-z0-9]+$/.test(receiptNo)) throw new HttpError(400, 'Choose a receipt to cancel.');
+  if (reason.length < 3) throw new HttpError(400, 'Please give a short reason for cancelling this receipt.');
+
+  const found = await fsGet(env, 'payment_transactions/' + receiptNo);
+  if (!found) throw new HttpError(404, 'Receipt not found.');
+  const { pupilId, session, term } = found.data;
+  const pupilDoc = await fsGet(env, 'pupils/' + pupilId);
+  const settings = await fsGet(env, 'settings/current');
+  // Close finished terms first, so they keep the price they had and only the payment changes.
+  if (pupilDoc && settings && sessionStartYear(settings.data.session) && TERM_NAMES.includes(settings.data.term)) {
+    await closePreviousTerm(env, pupilId, pupilDoc.data, settings.data.session, settings.data.term, {});
+  }
+
+  const payId = paymentDocId(pupilId, session, term);
+  const done = await runTransaction(env, async (txn) => {
+    const tx = await fsGet(env, 'payment_transactions/' + receiptNo, txn);
+    if (tx.data.reversed) throw new HttpError(409, 'This receipt has already been cancelled.');
+    const rec = await fsGet(env, 'payments/' + payId, txn);
+    if (!rec) throw new HttpError(409, 'The term record for this receipt is missing, so it cannot be cancelled here.');
+    const x = rec.data;
+    const amount = naira(tx.data.amountPaid);
+    const totalPaid = Math.max(0, naira(x.totalPaid) - amount);
+    const amountDue = usableNumber(x.amountDue) ? naira(x.amountDue) : naira(x.totalDue - x.arrears);
+    const pos = position(amountDue, naira(x.arrears) - naira(x.creditIn), totalPaid);
+    const now = new Date();
+    return {
+      writes: [
+        wUpdate(env, 'payment_transactions/' + receiptNo, {
+          reversed: true, reversedAt: now, reversedBy: user.uid, reversedByEmail: user.email, reversalReason: reason
+        }),
+        wUpdate(env, 'payments/' + payId, {
+          totalPaid, balance: pos.balance, credit: pos.credit,
+          status: computeStatus(pos.totalDue, totalPaid, pos.arrears), updatedAt: now
+        })
+      ],
+      value: { ok: true, receiptNo, amount, newBalance: pos.balance }
+    };
+  });
+
+  // Carry the change into any later term already on file.
+  try {
+    if (pupilDoc) {
+      env.pays.clear(); env.loaded.clear(); env.dirty.clear();
+      if (isDeparted(pupilDoc.data)) await addToLaterDebt(env, pupilId, session, term, done.amount);
+      else await refreshLaterTerms(env, pupilId, pupilDoc.data, session, term);
+    }
+  } catch (e) {
+    console.error('could not refresh later terms', pupilId, e && e.message);
+    done.warning = 'The receipt was cancelled, but later terms were not updated. Run "Migrate Arrears" once.';
+  }
+  return done;
+}
+
+// Former pupils are not re-priced, so the cancelled amount is simply added back to each later record.
+async function addToLaterDebt(env, pupilId, session, term, amount) {
+  const from = periodIndex(session, term);
+  const later = (await fsQuery(env, 'payments', [['pupilId', pupilId]]))
+    .filter(r => sessionStartYear(r.data.session) && periodIndex(r.data.session, r.data.term) > from)
+    .sort((a, b) => periodIndex(a.data.session, a.data.term) - periodIndex(b.data.session, b.data.term));
+  let extra = amount;
+  const writes = [];
+  for (const r of later) {
+    if (!extra) break;
+    const x = r.data;
+    const carry = naira(x.arrears) - naira(x.creditIn);
+    const due = usableNumber(x.amountDue) ? naira(x.amountDue) : naira(x.totalDue - x.arrears);
+    const before = position(due, carry, naira(x.totalPaid));
+    const after = position(due, carry + extra, naira(x.totalPaid));
+    const { totalPaid, ...pos } = after;
+    writes.push(wUpdate(env, 'payments/' + r.id, { ...pos, status: computeStatus(pos.totalDue, totalPaid, pos.arrears), updatedAt: new Date() }));
+    extra = (after.balance - after.credit) - (before.balance - before.credit);
+  }
+  if (writes.length) await fsCommit(env, writes);
 }
 
 /* ───────────────────────── Term payment records (bulk, a few pupils at a time) ───────────────────────── */
@@ -1425,7 +1530,7 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
 
   if (!old) {
     const tx = await receiptsFor(env, pupilId);
-    const paid = tx.filter(t => t.data.session === ps && t.data.term === pt)
+    const paid = tx.filter(t => !t.data.reversed && t.data.session === ps && t.data.term === pt)
       .reduce((a, t) => a + naira(t.data.amountPaid), 0);
     const pos = position(amountDue, carry, paid);
     const data = {
@@ -1740,6 +1845,21 @@ async function adminDeleteUser(env, request, body) {
   if (userDoc && userDoc.data.role === 'admin') throw new HttpError(403, 'An administrator account cannot be deleted here.');
   if (userDoc && userDoc.data.role && userDoc.data.role !== kind) throw new HttpError(400, `This account is not a ${kind}.`);
   if (!userDoc && !profile) throw new HttpError(404, 'This account was not found. It may already be deleted.');
+
+  // A pupil who owes money must stay on the register, or the debt drops out of every report.
+  // A new entry made by mistake (only this term's bill, nothing ever paid) can still be removed.
+  if (kind === 'pupil' && profile) {
+    const reads = withReadCache(env);
+    const now = await cachedGet(reads, 'settings/current');
+    if (now && sessionStartYear(now.data.session) && TERM_NAMES.includes(now.data.term)) {
+      const owed = await outstanding(reads, uid, profile.data, now.data.session, now.data.term, 0);
+      const realDebt = owed.balance > 0 && (isDeparted(profile.data) || owed.arrears > 0 || owed.totalPaid > 0);
+      if (realDebt) {
+        throw new HttpError(409, `${profile.data.name || 'This pupil'} still owes ₦${owed.balance.toLocaleString('en-NG')}, so they cannot be deleted. ` +
+          'If they have left the school, set their exit term instead.');
+      }
+    }
+  }
 
   roleCache.delete(uid);
   let authDeleted = true;
