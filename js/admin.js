@@ -1069,102 +1069,179 @@ let _teacherEditToken = 0;
 let currentPromotionId = null;
 let currentPromotionData = null;
 
+const PROMOTION_PAGE = 25;
+let _promotions = [];          // { id, data }, newest first
+let _promotionCursor = null;   // last record of the newest-first query, for "Load older"
+let _promotionRequest = 0;
+const _teacherNames = new Map();
+
+const promotionTime = r => r.data.createdAt?.toMillis?.() || 0;
+
+/** Adds any teacher names not yet known, 30 to a query. */
+async function loadTeacherNames(ids) {
+  const wanted = [...new Set(ids)].filter(id => id && !_teacherNames.has(id));
+  const chunks = [];
+  for (let i = 0; i < wanted.length; i += 30) chunks.push(wanted.slice(i, i + 30));
+  await Promise.all(chunks.map(async chunk => {
+    const snap = await db.collection('teachers')
+      .where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
+    snap.forEach(doc => _teacherNames.set(doc.id, doc.data().name));
+  }));
+}
+
+/**
+ * The newest requests, plus every request still open however old it is.
+ * Older finished ones are read only when asked for.
+ */
 async function loadPromotionRequests() {
-  try {
-    // Load promotion period status
-    await loadPromotionPeriodStatus();
-    
-    // Load promotion requests
-    const tbody = document.getElementById('promotion-requests-table');
-    const bulkActions = document.getElementById('bulk-actions');
-    
-    if (!tbody) return;
-    
+  const tbody = document.getElementById('promotion-requests-table');
+  if (!tbody) return;
+  const request = ++_promotionRequest;
+
+  // On a return visit the rows stay on screen while fresh ones are fetched.
+  // Every action checks the request's status again before changing anything.
+  const refreshing = !!tbody.querySelector('[data-promotion-id]');
+  if (refreshing) {
+    tbody.setAttribute('aria-busy', 'true');
+  } else {
     AdminUI.clearPagination(tbody);
     tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading promotion requests...</td></tr>';
-    
-    const snapshot = await db.collection('promotions')
-      .orderBy('createdAt', 'desc')
-      .get();
-    
-    if (snapshot.empty) {
-      if (bulkActions) bulkActions.style.display = 'none';
-      AdminUI.showEmpty(tbody, {
-        art: 'promote',
-        title: 'No promotion requests yet',
-        desc: 'Teachers send promotion recommendations here while the promotion period is open.'
-      });
-      return;
-    }
-    
-    // Check if there are any pending requests
-    const hasPending = snapshot.docs.some(doc => doc.data().status === 'pending');
-    if (bulkActions) bulkActions.style.display = hasPending ? 'flex' : 'none';
-    
-    // Get all teacher names
-    const teacherIds = new Set();
-    snapshot.docs.forEach(doc => {
-      const data = doc.data();
-      if (data.initiatedBy) teacherIds.add(data.initiatedBy);
-    });
-    
-    const teacherNames = {};
-    for (const teacherId of teacherIds) {
-      const teacherDoc = await db.collection('teachers').doc(teacherId).get();
-      if (teacherDoc.exists) {
-        teacherNames[teacherId] = teacherDoc.data().name;
-      }
-    }
-    
-    const requests = snapshot.docs.map(doc => ({ id: doc.id, data: doc.data() }));
+  }
 
-    paginateTable(requests, 'promotion-requests-table', 10, ({ id: docId, data }, tbody) => {
-      const teacherName = teacherNames[data.initiatedBy] || 'Unknown';
-      
-      let statusBadge = '';
-      if (data.status === 'pending') {
-        statusBadge = '<span class="status-pending">Pending</span>';
-      } else if (data.status === 'approved') {
-        statusBadge = '<span class="status-approved">Approved</span>';
-      } else if (data.status === 'rejected') {
-        statusBadge = '<span class="status-rejected">Rejected</span>';
-      } else if (data.status === 'completed') {
-        statusBadge = '<span class="status-completed">Completed</span>';
-      }
-      
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td data-label="Teacher">${teacherName}</td>
-        <td data-label="From Class">${data.fromClass?.name || '-'}</td>
-        <td data-label="To Class">${data.toClass?.name || '-'}</td>
-        <td data-label="Promote" class="cell-center">${data.promotedPupils?.length || 0}</td>
-        <td data-label="Hold" class="cell-center">${data.heldBackPupils?.length || 0}</td>
-        <td data-label="Status">${statusBadge}</td>
-        <td data-label="Actions">
-          <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${docId}')">
-            View Details
-          </button>
-          ${data.status === 'pending' ? `
-            <button class="btn-small btn-success" onclick="quickApprovePromotion('${docId}')">
-              Approve
-            </button>
-            <button class="btn-small btn-danger" onclick="quickRejectPromotion('${docId}')">
-              Reject
-            </button>
-          ` : ''}
-        </td>
-      `;
-      tbody.appendChild(tr);
-    }, { label: 'requests' });
-    
+  loadPromotionPeriodStatus();   // shows its own errors; the list does not wait for it
+
+  try {
+    const list = db.collection('promotions');
+    const [recent, open] = await Promise.all([
+      window.finance._fromServer(list.orderBy('createdAt', 'desc').limit(PROMOTION_PAGE)),
+      window.finance._fromServer(list.where('status', 'in', ['pending', 'processing']))
+    ]);
+    const byId = new Map();
+    [...recent.docs, ...open.docs].forEach(doc => byId.set(doc.id, { id: doc.id, data: doc.data() }));
+    await loadTeacherNames([...byId.values()].map(r => r.data.initiatedBy));
+    if (request !== _promotionRequest) return;
+
+    _promotions = [...byId.values()].sort((a, b) => promotionTime(b) - promotionTime(a));
+    _promotionCursor = recent.docs.length === PROMOTION_PAGE ? recent.docs[recent.docs.length - 1] : null;
+    tbody.removeAttribute('aria-busy');
+    renderPromotionRequests(refreshing);
+
   } catch (error) {
+    if (request !== _promotionRequest) return;
     console.error('Error loading promotion requests:', error);
     window.showToast?.('Failed to load promotion requests', 'danger');
-    AdminUI.showError('promotion-requests-table', {
+    tbody.removeAttribute('aria-busy');
+    AdminUI.showError(tbody, {
       title: 'Could not load promotion requests',
       action: { label: 'Try again', onclick: 'loadPromotionRequests()', secondary: true }
     });
   }
+}
+
+async function loadOlderPromotions(button) {
+  if (!_promotionCursor) return;
+  const request = _promotionRequest;
+  button.disabled = true;
+  button.textContent = 'Loading...';
+  try {
+    const snap = await window.finance._fromServer(db.collection('promotions')
+      .orderBy('createdAt', 'desc').startAfter(_promotionCursor).limit(PROMOTION_PAGE));
+    await loadTeacherNames(snap.docs.map(d => d.data().initiatedBy));
+    if (request !== _promotionRequest) return;
+    const known = new Set(_promotions.map(r => r.id));
+    snap.docs.forEach(doc => { if (!known.has(doc.id)) _promotions.push({ id: doc.id, data: doc.data() }); });
+    _promotions.sort((a, b) => promotionTime(b) - promotionTime(a));
+    _promotionCursor = snap.docs.length === PROMOTION_PAGE ? snap.docs[snap.docs.length - 1] : null;
+    renderPromotionRequests(true);
+  } catch (error) {
+    console.error('Error loading older requests:', error);
+    window.showToast?.('Could not load older requests', 'danger');
+    button.disabled = false;
+    button.textContent = 'Load older requests';
+  }
+}
+
+/** After an action, shows the new status of one request without reading the list again. */
+function markPromotion(promotionId, status) {
+  const entry = _promotions.find(r => r.id === promotionId);
+  if (!entry) return loadPromotionRequests();
+  entry.data = { ...entry.data, status };
+  renderPromotionRequests(true);
+}
+
+function renderPromotionRequests(keepPage) {
+  const tbody = document.getElementById('promotion-requests-table');
+  const bulkActions = document.getElementById('bulk-actions');
+  if (bulkActions) bulkActions.style.display = _promotions.some(r => r.data.status === 'pending') ? 'flex' : 'none';
+
+  let older = document.getElementById('promotion-load-older');
+  if (!older) {
+    older = document.createElement('div');
+    older.id = 'promotion-load-older';
+    older.style.cssText = 'text-align:center;margin-top:12px;';
+    older.innerHTML = '<button type="button" class="btn-small btn-secondary">Load older requests</button>';
+    older.firstElementChild.addEventListener('click', e => loadOlderPromotions(e.currentTarget));
+    (tbody.closest('.table-container') || tbody.closest('table')).after(older);
+  }
+  older.hidden = !_promotionCursor;
+  older.firstElementChild.disabled = false;
+  older.firstElementChild.textContent = 'Load older requests';
+
+  if (!_promotions.length) {
+    AdminUI.showEmpty(tbody, {
+      art: 'promote',
+      title: 'No promotion requests yet',
+      desc: 'Teachers send promotion recommendations here while the promotion period is open.'
+    });
+    return;
+  }
+
+  const esc = v => window.AdminUI.esc(v);
+  const badges = { pending: 'Pending', processing: 'Processing', approved: 'Approved', rejected: 'Rejected', completed: 'Completed' };
+  paginateTable(_promotions, 'promotion-requests-table', 10, ({ id: docId, data }, body) => {
+    const badgeClass = data.status === 'processing' ? 'pending' : data.status;
+    const tr = document.createElement('tr');
+    tr.dataset.promotionId = docId;
+    tr.innerHTML = `
+      <td data-label="Teacher">${esc(_teacherNames.get(data.initiatedBy) || 'Unknown')}</td>
+      <td data-label="From Class">${esc(data.fromClass?.name || '-')}</td>
+      <td data-label="To Class">${esc(data.toClass?.name || '-')}</td>
+      <td data-label="Promote" class="cell-center">${data.promotedPupils?.length || 0}</td>
+      <td data-label="Hold" class="cell-center">${data.heldBackPupils?.length || 0}</td>
+      <td data-label="Status">${badges[data.status] ? `<span class="status-${badgeClass}">${badges[data.status]}</span>` : ''}</td>
+      <td data-label="Actions">
+        <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${docId}')">
+          View Details
+        </button>
+        ${data.status === 'pending' ? `
+          <button class="btn-small btn-success" onclick="quickApprovePromotion('${docId}')">
+            Approve
+          </button>
+          <button class="btn-small btn-danger" onclick="quickRejectPromotion('${docId}')">
+            Reject
+          </button>
+        ` : ''}
+      </td>
+    `;
+    body.appendChild(tr);
+  }, { label: 'requests', keepPage });
+}
+
+/**
+ * Changes a record only if it is still pending, so a screen that is out of date
+ * can never reject something that has since been approved or carried out.
+ */
+async function updateIfPending(ref, changes) {
+  await db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const status = snap.exists ? snap.data().status : 'deleted';
+    if (status !== 'pending') {
+      const error = new Error(`This item is no longer pending (it is now "${status}"). Nothing was changed.`);
+      error.notPending = true;
+      throw error;
+    }
+    tx.update(ref, changes);
+  });
 }
 
 async function togglePromotionPeriod() {
@@ -1217,10 +1294,8 @@ async function viewPromotionDetails(promotionId) {
     // Get teacher name
     let teacherName = 'Unknown';
     if (currentPromotionData.initiatedBy) {
-      const teacherDoc = await db.collection('teachers').doc(currentPromotionData.initiatedBy).get();
-      if (teacherDoc.exists) {
-        teacherName = teacherDoc.data().name;
-      }
+      await loadTeacherNames([currentPromotionData.initiatedBy]);
+      teacherName = _teacherNames.get(currentPromotionData.initiatedBy) || 'Unknown';
     }
     
     const modal = document.getElementById('promotion-details-modal');
@@ -1509,9 +1584,10 @@ async function approvePromotion() {
 
     window.showToast?.('Promotion approved and executed successfully!', 'success', 6000);
 
+    const approvedId = currentPromotionId;
     closePromotionDetailsModal();
     manualOverrides = [];
-    await loadPromotionRequests();
+    await markPromotion(approvedId, 'completed');
 
   } catch (error) {
     console.error('Error approving promotion:', error);
@@ -1523,6 +1599,9 @@ async function approvePromotion() {
     }
   }
 }
+
+// How many fee-preparation calls (4 pupils each) run at the same time during a promotion.
+const PROMOTION_FEE_LANES = 3;
 
 async function executePromotion(promotionId, promotedPupils, heldBackPupils, manualOverrides) {
   const promotionRef = db.collection('promotions').doc(promotionId);
@@ -1580,14 +1659,14 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       .filter(id => id && !promotedSet.has(id) && !overrideMap.has(id));
 
     const overrideClassCache = new Map();
-    for (const o of overrideMap.values()) {
-      if (o.classId === 'alumni' || overrideClassCache.has(o.classId)) continue;
-      const cd = await db.collection('classes').doc(o.classId).get();
+    const overrideClassIds = [...new Set([...overrideMap.values()].map(o => o.classId))].filter(id => id !== 'alumni');
+    const overrideClassDocs = await Promise.all(overrideClassIds.map(id => db.collection('classes').doc(id).get()));
+    overrideClassDocs.forEach((cd, i) => {
       if (!cd.exists) {
-        throw new Error(`Manual override class "${o.classId}" no longer exists. Nothing was changed.`);
+        throw new Error(`Manual override class "${overrideClassIds[i]}" no longer exists. Nothing was changed.`);
       }
-      overrideClassCache.set(o.classId, cd.data());
-    }
+      overrideClassCache.set(overrideClassIds[i], cd.data());
+    });
 
     // Resolve the class teacher for a class so promoted pupils follow their new teacher.
     const teacherNameCache = new Map();
@@ -1603,38 +1682,48 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     }
     const toClassTeacherFields = await teacherFieldsFor(toClassDetails);
 
+    // Fees: the bill being left behind must exist. Checked first, so a missing fee stops at once.
+    // Promoting before the school year is over keeps the running term billed at the class they are leaving.
+    const feeIds = promotedList.concat(Array.from(overrideMap.keys()));
+    const [feeSettings, fromFee] = await Promise.all([
+      window.getCurrentSettings(true),   // fresh, not the 5-minute cache
+      db.collection('fee_structures').doc(`fee_${data.fromClass.id}`).get()
+    ]);
+    const stillSameSession = data.fromSession === feeSettings.session;
+    const billedTerm = stillSameSession ? feeSettings.term : 'Third Term';
+    if (fromFee.exists && window.finance.feeForTerm(fromFee.data(), billedTerm) === null) {
+      throw new Error(`Set the ${billedTerm} fee for ${data.fromClass.name} in Fee Management before promoting, or that term would not be billed.`);
+    }
+
     // Safety net: before pupils change class or become alumni, make sure every report card
     // of the session they are leaving is locked (covers data older than the locking feature).
-    if (window.ReportFreeze) {
+    // It runs alongside the fee preparation; both finish BEFORE any pupil is moved.
+    const locking = (async () => {
+      if (!window.ReportFreeze) return;
       try {
-        const movingIds = promotedList.concat(Array.from(overrideMap.keys()));
-        const lock = await window.ReportFreeze.ensureSessionFrozen(movingIds, data.fromSession);
+        const lock = await window.ReportFreeze.ensureSessionFrozen(feeIds, data.fromSession);
         if (lock.failed > 0) {
           window.showToast?.(`${lock.failed} old report card(s) could not be locked before promotion. They will still show the right class.`, 'warning', 8000);
         }
       } catch (lockErr) {
         console.warn('Report lock before promotion failed:', lockErr);
       }
-    }
+    })();
 
-    // Fees: write down each moving pupil's bill BEFORE their class changes. Promoting before the
-    // school year is over keeps the running term billed at the class they are leaving.
-    const feeIds = promotedList.concat(Array.from(overrideMap.keys()));
-    const feeSettings = await window.getCurrentSettings(true);   // fresh, not the 5-minute cache
-    const stillSameSession = data.fromSession === feeSettings.session;
-    const billedTerm = stillSameSession ? feeSettings.term : 'Third Term';
-    const fromFee = await db.collection('fee_structures').doc(`fee_${data.fromClass.id}`).get();
-    if (fromFee.exists && window.finance.feeForTerm(fromFee.data(), billedTerm) === null) {
-      throw new Error(`Set the ${billedTerm} fee for ${data.fromClass.name} in Fee Management before promoting, or that term would not be billed.`);
-    }
-    if (feeIds.length) {
-      // Pupils who are graduating are not billed for a term they will not attend.
-      const leavingIds = (data.isTerminalClass ? promotedList : [])
-        .concat(Array.from(overrideMap.values()).filter(o => o.classId === 'alumni').map(o => o.pupilId));
-      const prepared = await syncPupils(feeIds, 'promotion', { fromSession: data.fromSession, leavingIds });
-      if (prepared.errors > 0) {
-        throw new Error('Fee records could not be saved before promotion. Nothing was moved; please try again.');
+    // Fees: write down each moving pupil's bill BEFORE their class changes.
+    try {
+      if (feeIds.length) {
+        // Pupils who are graduating are not billed for a term they will not attend.
+        const leavingIds = (data.isTerminalClass ? promotedList : [])
+          .concat(Array.from(overrideMap.values()).filter(o => o.classId === 'alumni').map(o => o.pupilId));
+        const prepared = await syncPupils(feeIds, 'promotion',
+          { fromSession: data.fromSession, leavingIds }, PROMOTION_FEE_LANES);
+        if (prepared.errors > 0) {
+          throw new Error('Fee records could not be saved before promotion. Nothing was moved; please try again.');
+        }
       }
+    } finally {
+      await locking;
     }
 
     // Step 3: write in safe batches. Each pupil is stamped with lastPromotionId, so if a run
@@ -1661,19 +1750,26 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       await new Promise(resolve => setTimeout(resolve, 100));
     }
 
-    async function loadPupil(pupilId) {
-      const pupilRef = db.collection('pupils').doc(pupilId);
-      const pupilDoc = await pupilRef.get();
-      if (!pupilDoc.exists) {
+    // All the pupil records are read from the server together, 30 to a query.
+    const allIds = promotedList.concat(heldList, Array.from(overrideMap.keys()));
+    const idChunks = [];
+    for (let i = 0; i < allIds.length; i += 30) idChunks.push(allIds.slice(i, i + 30));
+    const pupilDocs = new Map();
+    (await Promise.all(idChunks.map(chunk => window.finance._fromServer(
+      db.collection('pupils').where(firebase.firestore.FieldPath.documentId(), 'in', chunk)
+    )))).forEach(snap => snap.docs.forEach(doc => pupilDocs.set(doc.id, doc.data())));
+
+    function loadPupil(pupilId) {
+      const pupilData = pupilDocs.get(pupilId);
+      if (!pupilData) {
         console.warn(`Pupil ${pupilId} not found, skipping`);
         return null;
       }
-      const pupilData = pupilDoc.data();
       if (pupilData.lastPromotionId === promotionId) {
         skipped++;
         return null;
       }
-      return { pupilRef, pupilData };
+      return { pupilRef: db.collection('pupils').doc(pupilId), pupilData };
     }
 
     function toAlumni(pupilId, pupilRef, pupilData, extra) {
@@ -1711,7 +1807,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
 
     // Promoted pupils
     for (const pupilId of promotedList) {
-      const p = await loadPupil(pupilId);
+      const p = loadPupil(pupilId);
       if (!p) continue;
       if (data.isTerminalClass) {
         toAlumni(pupilId, p.pupilRef, p.pupilData);
@@ -1739,7 +1835,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
 
     // Held back pupils (class unchanged, history only)
     for (const pupilId of heldList) {
-      const p = await loadPupil(pupilId);
+      const p = loadPupil(pupilId);
       if (!p) continue;
       currentBatch.update(p.pupilRef, {
         promotionHistory: firebase.firestore.FieldValue.arrayUnion({
@@ -1761,7 +1857,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
 
     // Manual overrides
     for (const override of overrideMap.values()) {
-      const p = await loadPupil(override.pupilId);
+      const p = loadPupil(override.pupilId);
       if (!p) continue;
       if (override.classId === 'alumni') {
         toAlumni(override.pupilId, p.pupilRef, p.pupilData, { manualOverride: true });
@@ -1805,7 +1901,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     if (!stillSameSession && feeIds.length) {
       try {
         window.finance.clearFeeCache();
-        await syncPupils(feeIds, 'rollover');   // the server skips anyone who has just graduated
+        await syncPupils(feeIds, 'rollover', undefined, PROMOTION_FEE_LANES);   // the server skips anyone who has just graduated
       } catch (e) {
         console.warn('Could not refresh fee records after promotion:', e.message);
         window.showToast?.('Promotion done, but fee records need refreshing: use "Migrate Arrears" in Fee Management.', 'warning', 9000);
@@ -1838,10 +1934,11 @@ async function rejectPromotion() {
     return;
   }
 
+  const promotionId = currentPromotionId;
   const reason = prompt('Reason for rejection (optional):');
 
   try {
-    await db.collection('promotions').doc(currentPromotionId).update({
+    await updateIfPending(db.collection('promotions').doc(promotionId), {
       status: 'rejected',
       rejectedBy: auth.currentUser.uid,
       rejectedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -1851,9 +1948,15 @@ async function rejectPromotion() {
     window.showToast?.('Promotion request rejected', 'success');
 
     closePromotionDetailsModal();
-    await loadPromotionRequests();
+    await markPromotion(promotionId, 'rejected');
   } catch (error) {
     console.error('Error rejecting promotion:', error);
+    if (error.notPending) {
+      window.showToast?.(error.message, 'warning', 8000);
+      closePromotionDetailsModal();
+      await loadPromotionRequests();
+      return;
+    }
     window.handleError(error, 'Failed to reject promotion');
   }
 }
@@ -1874,10 +1977,11 @@ async function quickApprovePromotion(promotionId) {
     );
 
     window.showToast?.('Promotion approved and executed', 'success');
-    await loadPromotionRequests();
+    await markPromotion(promotionId, 'completed');
   } catch (error) {
     console.error('Error quick approving:', error);
     window.handleError(error, 'Failed to approve promotion');
+    await loadPromotionRequests();   // show what the request really is now
   }
 }
 
@@ -1886,16 +1990,21 @@ async function quickRejectPromotion(promotionId) {
   if (!confirmation) return;
 
   try {
-    await db.collection('promotions').doc(promotionId).update({
+    await updateIfPending(db.collection('promotions').doc(promotionId), {
       status: 'rejected',
       rejectedBy: auth.currentUser.uid,
       rejectedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
 
     window.showToast?.('Promotion request rejected', 'success');
-    await loadPromotionRequests();
+    await markPromotion(promotionId, 'rejected');
   } catch (error) {
     console.error('Error quick rejecting:', error);
+    if (error.notPending) {
+      window.showToast?.(error.message, 'warning', 8000);
+      await loadPromotionRequests();
+      return;
+    }
     window.handleError(error, 'Failed to reject promotion');
   }
 }
@@ -1979,22 +2088,24 @@ async function rejectAllPendingPromotions() {
       return;
     }
 
-    const batch = db.batch();
-
-    snapshot.forEach(doc => {
-      batch.update(doc.ref, {
-        status: 'rejected',
-        rejectedBy: auth.currentUser.uid,
-        rejectedAt: firebase.firestore.FieldValue.serverTimestamp(),
-        rejectionReason: 'Bulk rejection by admin'
-      });
-    });
-
-    await batch.commit();
+    // One transaction each: a request approved meanwhile is left alone.
+    const results = [];
+    for (let i = 0; i < snapshot.docs.length; i += 5) {
+      results.push(...await Promise.allSettled(snapshot.docs.slice(i, i + 5).map(doc =>
+        updateIfPending(doc.ref, {
+          status: 'rejected',
+          rejectedBy: auth.currentUser.uid,
+          rejectedAt: firebase.firestore.FieldValue.serverTimestamp(),
+          rejectionReason: 'Bulk rejection by admin'
+        }))));
+    }
+    const failed = results.filter(r => r.status === 'rejected').length;
 
     window.showToast?.(
-      `✓ Rejected ${snapshot.size} promotion request(s)`,
-      'success'
+      failed
+        ? `${results.length - failed} rejected. ${failed} could not be rejected; check the list.`
+        : `✓ Rejected ${results.length} promotion request(s)`,
+      failed ? 'warning' : 'success', 6000
     );
 
     await loadPromotionRequests();
@@ -2169,8 +2280,14 @@ function raBindPreview(row, id, d) {
     toggleResultPreview(id, d.classId, d.term, d.subject, d.session, d.className));
 }
 
+let _raSearchTimer = null;
 function onResultSearch() {
   if (_resultApprovalsTab === 'approved') {
+    // A search covers every session, so the earlier ones are fetched first
+    if (raQuery() && !_approvedHasAll) {
+      clearTimeout(_raSearchTimer);
+      _raSearchTimer = setTimeout(() => _loadApprovedResults(true), 300);
+    }
     _renderApproved();
   } else {
     // Ticks are cleared so nothing hidden by the search can be approved by accident
@@ -2189,56 +2306,101 @@ function raShowView(tab) {
    PENDING TAB
 ───────────────────────────────────────────────────────────────────────────── */
 
+// Each load takes a number; an older one that finishes late is ignored.
+let _pendingRequest = 0;
+let _approvedRequest = 0;
+
+/** The saved scores behind one submission, for its own session only. */
+function raDraftQuery({ classId, term, subject, session }) {
+  return db.collection('results_draft')
+    .where('classId', '==', classId)
+    .where('term',    '==', term)
+    .where('subject', '==', subject)
+    .where('session', '==', session);
+}
+
 async function _loadPendingResults() {
   const tbody = document.getElementById('result-approvals-table');
   if (!tbody) return;
+  const request = ++_pendingRequest;
 
   raShowView('pending');
   _resultSelection.clear();
-  _pendingSubmissionIds = [];
-  AdminUI.clearPagination(tbody);
-  tbody.innerHTML = '<tr><td colspan="8" class="table-loading">Loading approvals...</td></tr>';
+  // Rows already on screen stay while fresh ones are fetched. Approve and Reject
+  // both check the submission again before changing anything.
+  const refreshing = !!tbody.querySelector('tr[data-submission-id]');
+  if (refreshing) {
+    tbody.querySelectorAll('.result-submission-checkbox').forEach(cb => { cb.checked = false; });
+    updateResultsBulkButtons();
+    tbody.setAttribute('aria-busy', 'true');
+  } else {
+    _pendingSubmissionIds = [];
+    AdminUI.clearPagination(tbody);
+    tbody.innerHTML = '<tr><td colspan="8" class="table-loading">Loading approvals...</td></tr>';
+  }
 
   try {
-    const submissionsSnap = await db.collection('result_submissions')
+    const submissionsSnap = await window.finance._fromServer(db.collection('result_submissions')
       .where('status', '==', 'pending')
-      .orderBy('submittedAt', 'desc')
-      .get();
+      .orderBy('submittedAt', 'desc'));
 
-    // Count the pupils in each submission, a few lookups at a time
+    // The teacher portal saves the pupil count on each submission. Only an old
+    // record without one needs its scores read to count them.
     const docs = submissionsSnap.docs;
     const entries = [];
     for (let i = 0; i < docs.length; i += 8) {
       const part = await Promise.all(docs.slice(i, i + 8).map(async (submissionDoc) => {
         const data = submissionDoc.data();
-        let pupilCount = 0;
-        try {
-          const draftsSnap = await db.collection('results_draft')
-            .where('classId', '==', data.classId)
-            .where('term',    '==', data.term    || '-')
-            .where('subject', '==', data.subject || '-')
-            .where('session', '==', data.session || '-')
-            .get();
-          pupilCount = new Set(draftsSnap.docs.map(d => d.data().pupilId).filter(Boolean)).size;
-        } catch (e) {
-          pupilCount = 0;
+        let pupilCount = Number(data.pupilCount) || 0;
+        if (!pupilCount) {
+          try {
+            const draftsSnap = await raDraftQuery(data).get();
+            pupilCount = new Set(draftsSnap.docs.map(d => d.data().pupilId).filter(Boolean)).size;
+          } catch (e) {
+            console.warn('Could not count pupils:', e.message);
+          }
         }
         return { id: submissionDoc.id, data, pupilCount };
       }));
       entries.push(...part);
     }
+    if (request !== _pendingRequest) return;
 
+    tbody.removeAttribute('aria-busy');
     _pendingEntries = entries;
-    _renderPending();
+    _resultSelection.clear();
+    _renderPending(refreshing);
 
   } catch (error) {
+    if (request !== _pendingRequest) return;
     console.error('Error loading pending approvals:', error);
+    tbody.removeAttribute('aria-busy');
     AdminUI.showError(tbody, {
       title: 'Could not load approvals',
       action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
     });
     window.showToast?.('Failed to load result approvals', 'danger');
   }
+}
+
+/** Takes one finished submission off the list without reading the list again. */
+function raDropPending(submissionId) {
+  _pendingRequest++;   // a load that started earlier must not bring the row back
+  _pendingEntries = _pendingEntries.filter(e => e.id !== submissionId);
+  _resultSelection.delete(submissionId);
+  document.getElementById('result-approvals-table').removeAttribute('aria-busy');
+  _renderPending(true);
+  raMarkProgressOld();
+}
+
+/** The progress panel reads every pupil, so it is only re-read when asked for. */
+function raMarkProgressOld() {
+  const panel = document.getElementById('ra-progress');
+  if (!panel || panel.hidden || panel.querySelector('[data-progress-old]')) return;
+  panel.insertAdjacentHTML('afterbegin',
+    '<p class="ra-none" data-progress-old>Approvals have changed. ' +
+    '<button type="button" class="btn-small btn-secondary">Refresh progress</button></p>');
+  panel.querySelector('[data-progress-old] button').addEventListener('click', () => _loadTermProgress(panel));
 }
 
 function _ensureBulkBar() {
@@ -2263,7 +2425,7 @@ function _ensureBulkBar() {
   return bulkBar;
 }
 
-function _renderPending() {
+function _renderPending(keepPage = false) {
   const tbody = document.getElementById('result-approvals-table');
   const query = raQuery();
   const entries = query ? _pendingEntries.filter(e => raMatches(e.data, query)) : _pendingEntries;
@@ -2283,7 +2445,7 @@ function _renderPending() {
 
   paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
     tb.appendChild(_buildPendingResultRow(entry));
-  }, { label: 'submissions', afterRender: () => updateResultsBulkButtons() });
+  }, { label: 'submissions', keepPage, afterRender: () => updateResultsBulkButtons() });
   updateResultsBulkButtons();
 }
 
@@ -2322,31 +2484,50 @@ function _buildPendingResultRow({ id, data, pupilCount }) {
    APPROVED TAB  (grouped by session, then term)
 ───────────────────────────────────────────────────────────────────────────── */
 
-async function _loadApprovedResults() {
+// Only the current session is read until earlier ones are asked for, or searched.
+let _approvedHasAll = false;
+
+async function _loadApprovedResults(everything = !!raQuery()) {
   const host = document.getElementById('ra-approved');
   if (!host) return;
+  const request = ++_approvedRequest;
 
   raShowView('approved');
   if (!host.children.length) host.innerHTML = '<p class="section-loading">Loading approved results...</p>';
 
   try {
-    const [submissionsSnap, settings] = await Promise.all([
-      db.collection('result_submissions')
-        .where('status', '==', 'approved')
-        .orderBy('approvedAt', 'desc')
-        .get(),
-      window.getCurrentSettings()
-    ]);
+    const settings = await window.getCurrentSettings();
+    const approved = db.collection('result_submissions').where('status', '==', 'approved');
+    const all = everything || !settings.session;
+    const submissionsSnap = await window.finance._fromServer(
+      all ? approved : approved.where('session', '==', settings.session));
+    if (request !== _approvedRequest) return;
+
     _currentPeriod = { session: settings.session || '', term: settings.term || '' };
-    _approvedEntries = submissionsSnap.docs.map(d => ({ id: d.id, d: d.data() }));
+    _approvedHasAll = all;
+    _approvedEntries = submissionsSnap.docs.map(d => ({ id: d.id, d: d.data() }))
+      .sort((a, b) => (b.d.approvedAt?.toMillis?.() || 0) - (a.d.approvedAt?.toMillis?.() || 0));
     _renderApproved();
 
   } catch (error) {
+    if (request !== _approvedRequest) return;
     console.error('Error loading approved results:', error);
     host.innerHTML = '<p class="section-loading">Could not load approved results. ' +
       '<button type="button" class="btn-small btn-secondary" onclick="loadResultApprovals()">Try again</button></p>';
     window.showToast?.('Failed to load approved results', 'danger');
   }
+}
+
+/** The button under the current session's results. */
+function raEarlierButton(host) {
+  if (_approvedHasAll) return;
+  host.insertAdjacentHTML('beforeend',
+    '<p class="ra-none" style="text-align:center;"><button type="button" class="btn-small btn-secondary">Show earlier sessions</button></p>');
+  host.lastElementChild.querySelector('button').addEventListener('click', e => {
+    e.target.disabled = true;
+    e.target.textContent = 'Loading...';
+    _loadApprovedResults(true);
+  });
 }
 
 function _renderApproved() {
@@ -2369,6 +2550,7 @@ function _renderApproved() {
   host.innerHTML = '';
   if (!sessions.size) {
     host.innerHTML = `<p class="section-loading">${query ? 'No approved result matches your search.' : 'No approved results yet.'}</p>`;
+    raEarlierButton(host);
     return;
   }
 
@@ -2420,6 +2602,7 @@ function _renderApproved() {
         }, { label: 'results', keepPage: !query });
       });
   });
+  raEarlierButton(host);
 }
 
 /** One row of the Approved tab. */
@@ -2642,18 +2825,24 @@ async function unlockApprovedResult(submissionId) {
       return;
     }
 
-    const { classId, term, subject, session, className, teacherName } = submissionDoc.data();
+    const { classId, term, subject, session, className, teacherName, status } = submissionDoc.data();
+    if (status !== 'approved') {
+      window.showToast?.(`These results are no longer approved (now "${status}"). Nothing was changed.`, 'warning', 8000);
+      await loadResultApprovals();
+      return;
+    }
 
     // ── 2. Build encoded session for result doc ID pattern ─────────────────
     const encodedSession = (session || '').replace(/\//g, '-');
 
     // ── 3. Find all approved results for this submission ───────────────────
     //    Results are stored as: {pupilId}_{encodedSession}_{term}_{subject}
-    //    We query by classId + term + subject and filter by session client-side.
+    //    Only this session's records are read.
     const approvedResultsSnap = await db.collection('results')
       .where('classId', '==', classId)
       .where('term',    '==', term)
       .where('subject', '==', subject)
+      .where('session', '==', session)
       .get();
 
     const matchingResults = [];
@@ -2734,8 +2923,11 @@ async function unlockApprovedResult(submissionId) {
       8000
     );
 
-    // Reload approved tab (the row should disappear — it's now 'rejected')
-    await loadResultApprovals();
+    // It is no longer approved, so take it off the list
+    _approvedRequest++;
+    _approvedEntries = _approvedEntries.filter(e => e.id !== submissionId);
+    _renderApproved();
+    raMarkProgressOld();
 
   } catch (error) {
     console.error('❌ Error unlocking results:', error);
@@ -2863,14 +3055,10 @@ async function approveResultSubmission(submissionId) {
 
         console.log('📋 Approving submission:', { classId, term, subject, session });
 
-        const draftsSnap = await db.collection('results_draft')
-            .where('classId', '==', classId)
-            .where('term', '==', term)
-            .where('subject', '==', subject)
-            .get();
+        const draftsSnap = await raDraftQuery(submissionData).get();
 
         if (draftsSnap.empty) {
-            await _sendBackEmptySubmission(submissionRef, 'No saved scores were found for this subject.');
+            await _sendBackEmptySubmission(submissionRef, 'No saved scores were found for this subject in session ' + session + '.');
             await loadResultApprovals();
             return;
         }
@@ -2938,8 +3126,7 @@ async function approveResultSubmission(submissionId) {
             8000
         );
 
-        // Reload the approvals list
-        await loadResultApprovals();
+        raDropPending(submissionId);
 
     } catch (error) {
         console.error('❌ Error approving results:', error);
@@ -2983,7 +3170,7 @@ async function rejectResultSubmission(submissionId) {
     
     try {
         // STEP 1: Update submission status to rejected
-        await db.collection('result_submissions').doc(submissionId).update({
+        await updateIfPending(db.collection('result_submissions').doc(submissionId), {
             status: 'rejected',
             rejectedBy: auth.currentUser.uid,
             rejectedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -3003,11 +3190,15 @@ async function rejectResultSubmission(submissionId) {
             6000
         );
         
-        // Reload the approvals list
-        await loadResultApprovals();
+        raDropPending(submissionId);
         
     } catch (error) {
         console.error('❌ Error rejecting results:', error);
+        if (error.notPending) {
+            window.showToast?.(error.message, 'warning', 8000);
+            await loadResultApprovals();
+            return;
+        }
         window.showToast?.(
             `Failed to reject results: ${error.message}`,
             'danger',
@@ -5989,18 +6180,30 @@ async function runFinanceSync(mode, onProgress) {
 window.runFinanceSync = runFinanceSync;
 
 /** Sends a named list of pupils to the server's payment-record job, a few at a time. */
-async function syncPupils(ids, mode, extra) {
+async function syncPupils(ids, mode, extra, lanes = 1) {
   const out = { errors: 0, feeMissing: 0, feeMissingClasses: [], session: null };
-  for (let i = 0; i < ids.length; i += 4) {
-    const chunk = ids.slice(i, i + 4);
-    const more = extra && extra.leavingIds
-      ? { ...extra, leavingIds: extra.leavingIds.filter(id => chunk.includes(id)) } : extra;
-    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: chunk, mode, ...more });
-    out.session = res.session;
-    out.errors += res.errors;
-    out.feeMissing += res.feeMissing || 0;
-    (res.feeMissingClasses || []).forEach(c => { if (!out.feeMissingClasses.includes(c)) out.feeMissingClasses.push(c); });
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 4) chunks.push(ids.slice(i, i + 4));
+  let next = 0, failure = null;
+  async function lane() {
+    while (!failure && next < chunks.length) {
+      const chunk = chunks[next++];
+      const more = extra && extra.leavingIds
+        ? { ...extra, leavingIds: extra.leavingIds.filter(id => chunk.includes(id)) } : extra;
+      try {
+        const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: chunk, mode, ...more });
+        out.session = res.session;
+        out.errors += res.errors;
+        out.feeMissing += res.feeMissing || 0;
+        (res.feeMissingClasses || []).forEach(c => { if (!out.feeMissingClasses.includes(c)) out.feeMissingClasses.push(c); });
+      } catch (error) {
+        failure = failure || error;   // send nothing new; let the calls already sent finish
+      }
+    }
   }
+  // Only returns or throws once no call is still running, so a retry can never overlap one.
+  await Promise.all(Array.from({ length: Math.min(lanes, chunks.length) }, lane));
+  if (failure) throw failure;
   return out;
 }
 
@@ -11937,31 +12140,18 @@ async function approveAllPendingResults(ignoreSelection = false) {
   let skipCount = 0;
   let failCount = 0;
 
-  for (const submissionId of submissionIds) {
-    try {
-      // Re-check status to avoid double-approving (race condition safety)
-      const submissionDoc = await db.collection('result_submissions').doc(submissionId).get();
-
-      if (!submissionDoc.exists) {
-        console.warn(`⚠️ Submission ${submissionId} not found, skipping`);
-        skipCount++;
-        continue;
+  // A few at a time. Each one is claimed in its own transaction, which also
+  // re-checks its status, and no two submissions write the same result record.
+  for (let i = 0; i < submissionIds.length; i += 4) {
+    await Promise.all(submissionIds.slice(i, i + 4).map(async (submissionId) => {
+      try {
+        if (await _approveSubmissionSilently(submissionId)) successCount++;
+        else skipCount++;
+      } catch (error) {
+        console.error(`❌ Failed to approve submission ${submissionId}:`, error);
+        failCount++;
       }
-
-      if (submissionDoc.data().status !== 'pending') {
-        console.log(`⏭️ Submission ${submissionId} already processed (${submissionDoc.data().status}), skipping`);
-        skipCount++;
-        continue;
-      }
-
-      // Reuse existing approval logic
-      await _approveSubmissionSilently(submissionId, submissionDoc.data());
-      successCount++;
-
-    } catch (error) {
-      console.error(`❌ Failed to approve submission ${submissionId}:`, error);
-      failCount++;
-    }
+    }));
   }
 
   // Refresh UI once after all approvals
@@ -11985,7 +12175,7 @@ async function approveAllPendingResults(ignoreSelection = false) {
  * Internal: approve one submission without UI refresh or confirm dialog.
  * Mirrors approveResultSubmission() exactly, minus the confirm + reload.
  */
-async function _approveSubmissionSilently(submissionId, submissionDataHint) {
+async function _approveSubmissionSilently(submissionId) {
   const submissionRef = db.collection('result_submissions').doc(submissionId);
   let submissionData;
 
@@ -12014,65 +12204,77 @@ async function _approveSubmissionSilently(submissionId, submissionDataHint) {
       submissionData = data;
     });
   } catch (txError) {
-    if (txError.message === 'ALREADY_APPROVED') {
-      console.log(`⏭️ Submission ${submissionId} already approved, skipping`);
-      return; // Not a failure — treat as success for bulk count
-    }
+    // Handled by someone else meanwhile: skipped, not a failure
+    if (/^(ALREADY_APPROVED|SUBMISSION_NOT_FOUND|INVALID_STATUS)/.test(txError.message)) return false;
     throw txError;
   }
 
-  const { classId, term, subject, session } = submissionData;
+  try {
+    const { classId, term, subject, session } = submissionData;
 
-  const draftsSnap = await db.collection('results_draft')
-    .where('classId', '==', classId)
-    .where('term',    '==', term)
-    .where('subject', '==', subject)
-    .get();
+    const draftsSnap = await raDraftQuery(submissionData).get();
 
-  if (draftsSnap.empty) {
-    await _sendBackEmptySubmission(submissionRef, 'No saved scores were found for this subject.');
-    throw new Error(`No saved scores for ${submissionData.className || ''} ${subject} — sent back to the teacher`);
-  }
+    if (draftsSnap.empty) {
+      await _sendBackEmptySubmission(submissionRef, 'No saved scores were found for this subject in session ' + session + '.');
+      throw new Error(`No saved scores for ${submissionData.className || ''} ${subject} — sent back to the teacher`);
+    }
 
-  const validDrafts = [];
-  draftsSnap.forEach(doc => {
-    if (doc.data().session === session) validDrafts.push(doc);
-  });
-
-  if (validDrafts.length === 0) {
-    await _sendBackEmptySubmission(submissionRef, 'The saved scores belong to a different school session.');
-    throw new Error(`Session mismatch for ${submissionData.className || ''} ${subject} — sent back to the teacher`);
-  }
-
-  const batch = db.batch();
-  let copiedCount = 0;
-
-  validDrafts.forEach(draftDoc => {
-    const draftData = draftDoc.data();
-    const encodedSession = session.replace(/\//g, '-');
-    const finalDocId = `${draftData.pupilId}_${encodedSession}_${term}_${subject}`;
-
-    batch.set(db.collection('results').doc(finalDocId), {
-      ...draftData,
-      status:      'approved',
-      approvedAt:  firebase.firestore.FieldValue.serverTimestamp(),
-      approvedBy:  auth.currentUser.uid,
-      publishedAt: firebase.firestore.FieldValue.serverTimestamp()
+    const validDrafts = [];
+    draftsSnap.forEach(doc => {
+      if (doc.data().session === session) validDrafts.push(doc);
     });
 
-    copiedCount++;
-  });
+    if (validDrafts.length === 0) {
+      await _sendBackEmptySubmission(submissionRef, 'The saved scores belong to a different school session.');
+      throw new Error(`Session mismatch for ${submissionData.className || ''} ${subject} — sent back to the teacher`);
+    }
 
-  batch.update(submissionRef, {
-    status:           'approved',
-    approvedBy:       auth.currentUser.uid,
-    approvedAt:       firebase.firestore.FieldValue.serverTimestamp(),
-    resultsPublished: copiedCount
-  });
+    const batch = db.batch();
+    let copiedCount = 0;
 
-  await batch.commit();
+    validDrafts.forEach(draftDoc => {
+      const draftData = draftDoc.data();
+      const encodedSession = session.replace(/\//g, '-');
+      const finalDocId = `${draftData.pupilId}_${encodedSession}_${term}_${subject}`;
+
+      batch.set(db.collection('results').doc(finalDocId), {
+        ...draftData,
+        status:      'approved',
+        approvedAt:  firebase.firestore.FieldValue.serverTimestamp(),
+        approvedBy:  auth.currentUser.uid,
+        publishedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+
+      copiedCount++;
+    });
+
+    batch.update(submissionRef, {
+      status:           'approved',
+      approvedBy:       auth.currentUser.uid,
+      approvedAt:       firebase.firestore.FieldValue.serverTimestamp(),
+      resultsPublished: copiedCount
+    });
+
+    await batch.commit();
+  } catch (error) {
+    // Hand it back to "pending", or it would vanish from the list while unfinished
+    try {
+      const current = await submissionRef.get();
+      if (current.exists && current.data().status === 'approving') {
+        await submissionRef.update({
+          status: 'pending',
+          approvingBy: firebase.firestore.FieldValue.delete(),
+          approvingStartedAt: firebase.firestore.FieldValue.delete()
+        });
+      }
+    } catch (rollbackError) {
+      console.error('❌ Rollback failed:', rollbackError.message);
+    }
+    throw error;
+  }
 
   console.log(`✅ Silently approved submission ${submissionId}: ${copiedCount} results published`);
+  return true;
 }
 
 /**
@@ -12473,11 +12675,7 @@ async function toggleResultPreview(submissionId, classId, term, subject, session
 
   try {
     // Fetch draft results (same query as approveResultSubmission)
-    const draftsSnap = await db.collection('results_draft')
-      .where('classId', '==', classId)
-      .where('term',    '==', term)
-      .where('subject', '==', subject)
-      .get();
+    const draftsSnap = await raDraftQuery({ classId, term, subject, session }).get();
 
     // Filter by session client-side (mirrors existing approval logic)
     const validDrafts = [];
