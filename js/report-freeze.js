@@ -158,7 +158,18 @@
   }
 
   /* ── Building a report model from LIVE data ────────────────────── */
-  async function classInfo(id) {
+  /* `cache` (optional) lets a whole-class print read each class once instead of once per pupil */
+  function classInfo(id, cache) {
+    if (!cache) return readClassInfo(id);
+    if (!cache.has(id)) {
+      var job = readClassInfo(id);
+      cache.set(id, job);
+      job.then(function (info) { if (!info) cache.delete(id); });   // a failed read is tried again
+    }
+    return cache.get(id);
+  }
+
+  async function readClassInfo(id) {
     try {
       var d = await db().collection('classes').doc(id).get();
       if (!d.exists) return null;
@@ -176,10 +187,10 @@
        2. the pupil's current class
        3. alumni: the class they graduated from (finalClass / finalTeacher)
      This is why promoted pupils and alumni no longer lose/alter their class. */
-  async function resolveClass(p, resultClassId, resultClassName, session) {
+  async function resolveClass(p, resultClassId, resultClassName, session, cache) {
     var classId = resultClassId || null, className = '', teacher = '';
     if (classId) {
-      var ci = await classInfo(classId);
+      var ci = await classInfo(classId, cache);
       if (ci) { className = ci.name; teacher = ci.teacher; } else { classId = null; }
     }
     if (!className && resultClassName) className = resultClassName;
@@ -191,7 +202,7 @@
         className = p.class;
       }
       if (classId && !teacher) {
-        var ci2 = await classInfo(classId);
+        var ci2 = await classInfo(classId, cache);
         if (ci2) { className = className || ci2.name; teacher = ci2.teacher; }
       }
     }
@@ -303,13 +314,16 @@
      the server's `stats` ({ subjectKey: { classAverage, position, classSize } }) (or a promise
      of it), or null/undefined to fall back to the server for that pupil. */
   async function buildModel(pupilId, session, term, opts) {
-    var pDoc = await db().collection('pupils').doc(pupilId).get();
-    if (!pDoc.exists) throw new Error('Pupil record not found');
-    var p = pDoc.data();
-
-    var snap = await db().collection('results')
-      .where('pupilId', '==', pupilId).where('term', '==', term)
-      .where('session', '==', session).where('status', '==', 'approved').get();
+    var given = opts && opts.pupil;        // the class print has already read the pupil record
+    var first = await Promise.all([
+      given ? null : db().collection('pupils').doc(pupilId).get(),
+      db().collection('results')
+        .where('pupilId', '==', pupilId).where('term', '==', term)
+        .where('session', '==', session).where('status', '==', 'approved').get()
+    ]);
+    if (!given && !first[0].exists) throw new Error('Pupil record not found');
+    var p = given || first[0].data();
+    var snap = first[1];
 
     var rows = [], rClassId = null, rClassName = null;
     snap.forEach(function (doc) {
@@ -333,11 +347,12 @@
       rows: rows, attendance: null, traits: {}, skills: {},
       remarks: { teacher: '-', head: '-' }, resumption: '-', cumulative: null
     };
-    var cls = await resolveClass(p, rClassId, rClassName, session);
-    model.student.className = cls.className;
-    model.student.classId = cls.classId;
-    model.student.teacherName = cls.teacher;
-    if (!rows.length) return model;
+    var classJob = resolveClass(p, rClassId, rClassName, session, opts && opts.classCache).then(function (cls) {
+      model.student.className = cls.className;
+      model.student.classId = cls.classId;
+      model.student.teacherName = cls.teacher;
+    });
+    if (!rows.length) { await classJob; return model; }
 
     var id = snapshotId(pupilId, session, term);
     var parts = await Promise.all([
@@ -353,7 +368,9 @@
       attendanceOf(pupilId, session, term),
       readDoc('behavioral_traits', id),
       readDoc('psychomotor_skills', id),
-      readDoc('remarks', id)
+      readDoc('remarks', id),
+      classJob,
+      term === 'Third Term' ? cumulativeOf(pupilId, session) : null
     ]);
     var stats = parts[0];
     rows.forEach(function (r) {
@@ -369,7 +386,14 @@
       head: typeof rm.headRemark === 'string' ? rm.headRemark : '-'
     };
 
-    if (term === 'Third Term') {                // whole-session summary sheet
+    model.cumulative = parts[6];
+    return model;
+  }
+
+  /* Whole-session summary sheet (third term only) */
+  async function cumulativeOf(pupilId, session) {
+    var both = await Promise.all([
+      (async function () {
       var all = await db().collection('results')
         .where('pupilId', '==', pupilId).where('session', '==', session)
         .where('status', '==', 'approved').get();
@@ -382,10 +406,11 @@
           total: (num(d.caScore) === null ? 0 : d.caScore) + (num(d.examScore) === null ? 0 : d.examScore)
         });
       });
-      var att = await Promise.all(TERMS.map(function (t) { return attendanceOf(pupilId, session, t); }));
-      model.cumulative = { byTerm: byTerm, attendance: att };
-    }
-    return model;
+      return byTerm;
+      })(),
+      Promise.all(TERMS.map(function (t) { return attendanceOf(pupilId, session, t); }))
+    ]);
+    return { byTerm: both[0], attendance: both[1] };
   }
 
   /* ── Snapshots ─────────────────────────────────────────────────── */

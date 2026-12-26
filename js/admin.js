@@ -3029,6 +3029,13 @@ let currentResultsPupilId = null;
 let currentResultsSession = null;
 let currentResultsData = null;
 
+/* Things already fetched for the filters, so later steps do not ask for them again.
+   Cleared whenever a session is chosen, so the lists are always built from fresh data. */
+const _vrClassData = new Map();      // classId -> class record
+let _vrSchoolNow = null;             // { session, term } read when the section opened
+const _legacyMembersCache = new Map();
+const _alumniCache = new Map();
+
 /* ── Loading states ──────────────────────────────────────────────────────────
    The field being filled shows a moving line and says what is happening. The
    results area shows the shape of the sheet that is on its way. */
@@ -3086,11 +3093,8 @@ async function vrResultsGhost(classId, pupilData, session) {
   let subjects = [];
   let terms = 3;
   try {
-    const [classDoc, settings] = await Promise.all([
-      classId && classId !== '__alumni__' ? db.collection('classes').doc(classId).get() : null,
-      window.getCurrentSettings()
-    ]);
-    subjects = classDoc?.data()?.subjects || [];
+    const settings = _vrSchoolNow || await window.getCurrentSettings();
+    subjects = _vrClassData.get(classId)?.subjects || [];
     if (window.filterSubjectsByReligion) subjects = window.filterSubjectsByReligion(subjects, pupilData.religion || '');
     if (session === settings.session) terms = Math.max(1, ['First Term', 'Second Term', 'Third Term'].indexOf(settings.term) + 1);
   } catch (e) { /* the placeholder is only a guide, so fall back to a typical sheet */ }
@@ -3145,8 +3149,12 @@ async function populateSessionFilter() {
   
   try {
     vrField('filter-session', 'busy', 'Fetching sessions');
-    // Get current session
-    const settings = await window.getCurrentSettings();
+    // Current session and archived sessions, fetched together
+    const [settings, sessionsSnap] = await Promise.all([
+      window.getCurrentSettings(),
+      db.collection('sessions').orderBy('startYear', 'desc').get()
+    ]);
+    _vrSchoolNow = settings;
     const currentSession = settings.session || 'Current Session';
     
     // Clear and rebuild
@@ -3157,11 +3165,6 @@ async function populateSessionFilter() {
     currentOpt.value = 'current';
     currentOpt.textContent = `Current Session (${currentSession})`;
     sessionSelect.appendChild(currentOpt);
-    
-    // Get all archived sessions
-    const sessionsSnap = await db.collection('sessions')
-      .orderBy('startYear', 'desc')
-      .get();
     
     sessionsSnap.forEach(doc => {
       const data = doc.data();
@@ -3195,13 +3198,30 @@ async function getGraduationSession(pupilId, data) {
   const recorded = _normSession(data && data.graduationSession);
   if (recorded) return recorded;
   if (_gradSessionCache.has(pupilId)) return _gradSessionCache.get(pupilId);
-  let last = '';
-  try {
-    const snap = await db.collection('results').where('pupilId', '==', pupilId).get();
-    snap.forEach(d => { const x = _normSession(d.data().session); if (x > last) last = x; });   // "2025/2026" sorts correctly as text
-  } catch (e) { console.warn('Could not infer graduation session for', pupilId, e && e.message); }
-  _gradSessionCache.set(pupilId, last);
-  return last;
+  // The request itself is remembered, so classes checked at the same time share it
+  const job = (async () => {
+    let last = '';
+    try {
+      const snap = await db.collection('results').where('pupilId', '==', pupilId).get();
+      snap.forEach(d => { const x = _normSession(d.data().session); if (x > last) last = x; });   // "2025/2026" sorts correctly as text
+    } catch (e) {
+      console.warn('Could not infer graduation session for', pupilId, e && e.message);
+      _gradSessionCache.delete(pupilId);   // try again next time
+    }
+    return last;
+  })();
+  _gradSessionCache.set(pupilId, job);
+  return job;
+}
+
+/* Runs a request once per key and hands the same answer to everyone who asks */
+function vrOnce(cache, key, run) {
+  if (!cache.has(key)) {
+    const job = run();
+    cache.set(key, job);
+    job.catch(() => cache.delete(key));
+  }
+  return cache.get(key);
 }
 
 async function pupilHasResultsIn(pupilId, session) {
@@ -3214,7 +3234,11 @@ async function pupilHasResultsIn(pupilId, session) {
 }
 
 /* Alumni who graduated at the end of `session` AND have results in it: [{ id, data }] */
-async function getAlumniGraduatedIn(session) {
+function getAlumniGraduatedIn(session) {
+  return vrOnce(_alumniCache, _normSession(session), () => fetchAlumniGraduatedIn(session));
+}
+
+async function fetchAlumniGraduatedIn(session) {
   const wanted = _normSession(session);
   const snap = await db.collection('pupils').where('status', '==', 'alumni').get();
   const flags = await Promise.all(snap.docs.map(async d => {
@@ -3252,7 +3276,11 @@ async function resultsForPupils(ids, session) {          // Map pupilId -> [resu
 }
 
 /* Pupils placed in this class only by the fallback: their results this session name no class at all. */
-async function legacyClassMembers(classId, className, session) {
+function legacyClassMembers(classId, className, session) {
+  return vrOnce(_legacyMembersCache, classId + '|' + session, () => fetchLegacyClassMembers(classId, className, session));
+}
+
+async function fetchLegacyClassMembers(classId, className, session) {
   const wanted = _normSession(session);
   const [active, alum] = await Promise.all([
     db.collection('pupils').where('class.id', '==', classId).get(),
@@ -3279,18 +3307,17 @@ async function getClassMembersForSession(classId, className, session) {
     const members = new Map();
     const ids = new Set();
 
-    // 1. results saved under this class this session
-    const direct = await db.collection('results').where('classId', '==', classId).where('session', '==', session).get();
+    const [direct, byName, legacy] = await Promise.all([
+      // 1. results saved under this class this session
+      db.collection('results').where('classId', '==', classId).where('session', '==', session).get(),
+      // 2. older results that stored only the class NAME
+      className ? db.collection('results').where('className', '==', className).where('session', '==', session).get() : null,
+      // 3. results that name no class at all: fall back to the current / final class
+      legacyClassMembers(classId, className, session)
+    ]);
     direct.forEach(d => { const id = d.data().pupilId; if (id) ids.add(id); });
-
-    // 2. older results that stored only the class NAME
-    if (className) {
-      const byName = await db.collection('results').where('className', '==', className).where('session', '==', session).get();
-      byName.forEach(d => { const x = d.data(); if (!x.classId && x.pupilId) ids.add(x.pupilId); });
-    }
-
-    // 3. results that name no class at all: fall back to the current / final class
-    (await legacyClassMembers(classId, className, session)).forEach(m => members.set(m.id, m));
+    byName?.forEach(d => { const x = d.data(); if (!x.classId && x.pupilId) ids.add(x.pupilId); });
+    legacy.forEach(m => members.set(m.id, m));
 
     const missing = Array.from(ids).filter(id => !members.has(id));
     const docs = await Promise.all(missing.map(id => db.collection('pupils').doc(id).get()));
@@ -3331,12 +3358,14 @@ async function loadFilteredClasses() {
   
   const run = vrCancel(1);
   if (!selectedSession) return;
+
+  [_gradSessionCache, _classMembersCache, _legacyMembersCache, _alumniCache].forEach(c => c.clear());
   
   try {
     vrField('filter-class', 'busy', 'Finding classes with results', 0);
     let actualSession;
     if (selectedSession === 'current') {
-      const settings = await window.getCurrentSettings();
+      const settings = _vrSchoolNow || await window.getCurrentSettings();
       actualSession = settings.session;
     } else {
       actualSession = selectedSession;
@@ -3346,54 +3375,59 @@ async function loadFilteredClasses() {
     
     // Get all classes
     const classesSnap = await db.collection('classes').orderBy('name').get();
-    
-    const classOptions = [];
-    
-    // Add active classes that have pupils with results in this session
-    for (const [step, classDoc] of classesSnap.docs.entries()) {
-      if (run !== _vrRun) return;
-      vrField('filter-class', 'busy', `Checking ${classDoc.data().name} (${step + 1} of ${classesSnap.size})`, step / classesSnap.size);
+    if (run !== _vrRun) return;
+    _vrClassData.clear();
+    classesSnap.forEach(d => _vrClassData.set(d.id, d.data()));
+
+    // Every class is checked at the same time, and the graduates along with them
+    const totalChecks = classesSnap.size + 1;
+    let checksDone = 0;
+    let checkFailed = false;
+    const counted = job => job.then(value => {
+      checksDone++;
+      if (run === _vrRun && !checkFailed) {
+        vrField('filter-class', 'busy', `Checking classes (${checksDone} of ${totalChecks})`, checksDone / totalChecks);
+      }
+      return value;
+    }, error => { checkFailed = true; throw error; });
+
+    const classHasResults = async classDoc => {
       const className = classDoc.data().name;
       const classId = classDoc.id;
-      
+
       // Check if any results exist for this class in this session
       const resultsSnap = await db.collection('results')
         .where('classId', '==', classId)
         .where('session', '==', actualSession)
         .limit(1)
         .get();
-      
-      let hasResults = !resultsSnap.empty;
-      
-      if (!hasResults && className) {
+      if (!resultsSnap.empty) return true;
+
+      if (className) {
         // older results that stored only the class name
         const byName = await db.collection('results')
           .where('className', '==', className)
           .where('session', '==', actualSession)
           .limit(25)
           .get();
-        hasResults = byName.docs.some(d => !d.data().classId);
+        if (byName.docs.some(d => !d.data().classId)) return true;
       }
-      
-      if (!hasResults) {
-        // results that name no class at all: use the pupils' current / final class
-        hasResults = (await legacyClassMembers(classId, className, actualSession)).length > 0;
-      }
-      
-      if (hasResults) {
-        classOptions.push({ id: classId, name: className });
-      }
-    }
-    
-    if (run !== _vrRun) return;
-    vrField('filter-class', 'busy', 'Checking graduates', 0.95);
+
+      // results that name no class at all: use the pupils' current / final class
+      return (await legacyClassMembers(classId, className, actualSession)).length > 0;
+    };
 
     // Alumni option: only pupils who graduated at the END of this session (and have results in it)
-    _gradSessionCache.clear();
-    _classMembersCache = new Map();
-    const hasAlumniResults = (await getAlumniGraduatedIn(actualSession)).length > 0;
-    
-    if (hasAlumniResults) {
+    const [flags, graduates] = await Promise.all([
+      Promise.all(classesSnap.docs.map(d => counted(classHasResults(d)))),
+      counted(getAlumniGraduatedIn(actualSession))
+    ]);
+
+    const classOptions = classesSnap.docs
+      .filter((d, i) => flags[i])
+      .map(d => ({ id: d.id, name: d.data().name }));
+
+    if (graduates.length > 0) {
       classOptions.push({ id: '__alumni__', name: `Alumni (Graduated ${actualSession})` });
     }
     
@@ -3461,12 +3495,13 @@ async function loadFilteredPupils() {
       graduates.forEach(g => pupilsWithResults.push({ id: g.id, name: g.data.name || 'Unknown', data: g.data }));
     } else {
       // Regular class: the pupils who were in it DURING this session (see getClassMembersForSession)
-      const classDoc = await db.collection('classes').doc(selectedClass).get();
-      const className = classDoc.exists ? classDoc.data().name : null;
+      let classData = _vrClassData.get(selectedClass);
+      if (!classData) classData = (await db.collection('classes').doc(selectedClass).get()).data();
+      const className = classData?.name || null;
       const members = await getClassMembersForSession(selectedClass, className, currentResultsSession);
-      for (const m of members) {
-        pupilsWithResults.push({ id: m.id, name: await pupilLabelForSession(m.id, m.data, currentResultsSession), data: m.data });
-      }
+      pupilsWithResults = await Promise.all(members.map(async m => (
+        { id: m.id, name: await pupilLabelForSession(m.id, m.data, currentResultsSession), data: m.data }
+      )));
     }
     
     if (run !== _vrRun) return;
@@ -3563,6 +3598,12 @@ async function loadPupilResults() {
     let known = {};
     try { known = JSON.parse(pupilSelect.selectedOptions[0].dataset.pupilData || '{}'); } catch (e) { /* filled in below */ }
     vrFillInfoCard(known);
+    // Asked for now, so it is already on its way while the placeholder is drawn
+    const request = Promise.all([
+        db.collection('pupils').doc(selectedPupil).get(),
+        fetchPupilSessionResults(selectedPupil, currentResultsSession)
+    ]);
+    request.catch(() => {});   // handled below
     const ghost = await vrResultsGhost(document.getElementById('filter-class').value, known, currentResultsSession);
     if (run !== _vrRun) return;
     container.replaceChildren(ghost);
@@ -3571,91 +3612,15 @@ async function loadPupilResults() {
     container.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
     
     try {
-        // Get pupil data
-        const pupilDoc = await db.collection('pupils').doc(selectedPupil).get();
+        const [pupilDoc, results] = await request;
         
         if (!pupilDoc.exists) {
             throw new Error('Pupil not found');
         }
         
         const pupilData = pupilDoc.data();
-        
-        vrFillInfoCard(pupilData);
-        
-        console.log('🔍 Querying results with:', {
-            pupilId: selectedPupil,
-            session: currentResultsSession
-        });
-        
-        // PRIMARY QUERY: Try with composite query first
-        let results = [];
-        let queryMethod = 'unknown';
-        
-        try {
-            const resultsSnap = await db.collection('results')
-                .where('pupilId', '==', selectedPupil)
-                .where('session', '==', currentResultsSession)
-                .get();
-            
-            console.log(`✓ Primary query returned ${resultsSnap.size} results`);
-            
-            if (!resultsSnap.empty) {
-                resultsSnap.forEach(doc => {
-                    const data = doc.data();
-                    results.push({
-                        term: data.term || 'Unknown',
-                        subject: data.subject || 'Unknown',
-                        caScore: typeof data.caScore === 'number' ? data.caScore : 0,
-                        examScore: typeof data.examScore === 'number' ? data.examScore : 0,
-                        total: (data.caScore || 0) + (data.examScore || 0)
-                    });
-                });
-                queryMethod = 'primary';
-            }
-        } catch (primaryError) {
-            console.warn('⚠️ Primary query failed (possibly missing index):', primaryError.code);
-            
-            // FALLBACK METHOD: Query without session filter
-            if (primaryError.code === 'failed-precondition') {
-                console.log('📋 Using fallback method: querying all pupil results and filtering manually');
-                
-                window.showToast?.(
-                    'Loading results using alternative method...',
-                    'info',
-                    3000
-                );
-            }
-        }
-        
-        // FALLBACK QUERY: If primary failed or returned empty
-        if (results.length === 0) {
-            console.log('🔄 Trying fallback method: manual filtering');
-            
-            const allResultsSnap = await db.collection('results')
-                .where('pupilId', '==', selectedPupil)
-                .get();
-            
-            console.log(`📊 Fallback query found ${allResultsSnap.size} total results for pupil`);
-            
-            // Filter manually by session
-            allResultsSnap.forEach(doc => {
-                const data = doc.data();
-                if (data.session === currentResultsSession) {
-                    results.push({
-                        term: data.term || 'Unknown',
-                        subject: data.subject || 'Unknown',
-                        caScore: typeof data.caScore === 'number' ? data.caScore : 0,
-                        examScore: typeof data.examScore === 'number' ? data.examScore : 0,
-                        total: (data.caScore || 0) + (data.examScore || 0)
-                    });
-                }
-            });
-            
-            console.log(`✓ Fallback filtered to ${results.length} results for session "${currentResultsSession}"`);
-            queryMethod = 'fallback';
-        }
-        
         if (run !== _vrRun) return;
+        vrFillInfoCard(pupilData);
 
         // Check if we found any results
         if (results.length === 0) {
@@ -3668,11 +3633,11 @@ async function loadPupilResults() {
         }
         
         // Success! Render results
-        console.log(`✅ Successfully loaded ${results.length} results using ${queryMethod} method`);
+        console.log(`✅ Successfully loaded ${results.length} results`);
         currentResultsData = results;
         // Built out of sight, then shown in one go
         const sheet = document.createElement('div');
-        await renderResultsDisplay(results, sheet);
+        await renderResultsDisplay(results, sheet, false, pupilData.admissionNo || null);
         if (run !== _vrRun) return;
         container.replaceChildren(...sheet.childNodes);
 
@@ -3716,7 +3681,31 @@ async function loadPupilResults() {
     }
 }
 
-async function renderResultsDisplay(results, container, placeholder = false) {
+// One query for the pupil's results in one session
+async function fetchPupilSessionResults(pupilId, session) {
+    const toRow = data => ({
+        term: data.term || 'Unknown',
+        subject: data.subject || 'Unknown',
+        caScore: typeof data.caScore === 'number' ? data.caScore : 0,
+        examScore: typeof data.examScore === 'number' ? data.examScore : 0,
+        total: (data.caScore || 0) + (data.examScore || 0)
+    });
+
+    try {
+        const snap = await db.collection('results')
+            .where('pupilId', '==', pupilId)
+            .where('session', '==', session)
+            .get();
+        return snap.docs.map(d => toRow(d.data()));
+    } catch (error) {
+        // Only if that query cannot run (for example a missing index): filter here instead
+        console.warn('⚠️ Results query failed, filtering manually:', error.code);
+        const all = await db.collection('results').where('pupilId', '==', pupilId).get();
+        return all.docs.map(d => d.data()).filter(d => d.session === session).map(toRow);
+    }
+}
+
+async function renderResultsDisplay(results, container, placeholder = false, admissionNo = null) {
     container.innerHTML = '';
     
     // Group by term
@@ -3856,14 +3845,6 @@ async function renderResultsDisplay(results, container, placeholder = false) {
 
     // Print / Full Report button (admin view)
     const printBtn = document.createElement('a');
-
-    let admissionNo = null;
-    try {
-        const pupilDoc = placeholder ? { exists: false } : await db.collection('pupils').doc(currentResultsPupilId).get();
-        admissionNo = pupilDoc.exists ? (pupilDoc.data().admissionNo || null) : null;
-    } catch (e) {
-        console.warn('Could not fetch admissionNo for print URL:', e.message);
-    }
 
     if (admissionNo) {
         printBtn.href = `print-results.html?admissionNo=${encodeURIComponent(admissionNo)}&session=${encodeURIComponent(currentResultsSession)}`;

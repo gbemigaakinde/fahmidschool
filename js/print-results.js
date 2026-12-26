@@ -279,6 +279,9 @@ async function initPrintResultsWrapper() {
         if (!user) { window.location.href = 'index.html'; return; }
 
         try {
+            // Who is signed in and what the school is on today, asked for together
+            const settingsRead = fetchSchoolSettings();
+            settingsRead.catch(() => {});   // handled where it is awaited
             const userDoc = await db.collection('users').doc(user.uid).get();
             if (!userDoc.exists) { window.location.href = 'index.html'; return; }
 
@@ -292,6 +295,7 @@ async function initPrintResultsWrapper() {
             isAdminUser     = isAdmin;
             const urlParams = new URLSearchParams(window.location.search);
             let   resolvedPupilId = null;
+            let   foundPupilDoc   = null;
 
             if (isAdmin) {
                 const urlAdmissionNo = urlParams.get('admissionNo');
@@ -302,7 +306,7 @@ async function initPrintResultsWrapper() {
                         const snap = await db.collection('pupils')
                             .where('admissionNo', '==', urlAdmissionNo)
                             .limit(1).get();
-                        if (!snap.empty) resolvedPupilId = snap.docs[0].id;
+                        if (!snap.empty) { foundPupilDoc = snap.docs[0]; resolvedPupilId = foundPupilDoc.id; }
                     } catch (e) {
                     }
                 } else if (urlPupilId) {
@@ -348,12 +352,14 @@ async function initPrintResultsWrapper() {
                 document.getElementById('btn-edit-resume').addEventListener('click', adminEditResumption);
             }
 
-            await fetchSchoolSettings();
+            const pupilRead = verifyPupil(currentPupilId, foundPupilDoc);
+            pupilRead.catch(() => {});
+            await settingsRead;
 
             const sessionOverride = getSessionFromUrl();
             if (sessionOverride) currentSettings.session = sessionOverride;
 
-            await verifyPupil(currentPupilId);
+            await pupilRead;
             await setupTermSelector();
             updateReportHeader();
             isInitialized = true;
@@ -388,8 +394,8 @@ async function fetchSchoolSettings() {
     }
 }
 
-async function verifyPupil(uid) {
-    const doc = await db.collection('pupils').doc(uid).get();
+async function verifyPupil(uid, known) {
+    const doc = known || await db.collection('pupils').doc(uid).get();
     if (!doc.exists) throw new Error('Pupil record not found');
     pupilProfile   = doc.data();
     currentPupilId = doc.id;
@@ -531,23 +537,24 @@ async function loadReportData() {
             }
         }
 
-        // 2. Otherwise build it from live data.
+        // 2. Past term that was never locked (older data): the first time an
+        //    admin opens it, lock it so it can never drift again. Locking builds
+        //    the report itself, so it is not built twice.
+        if (!model && !isCurrent && isAdminUser) {
+            try {
+                await ReportFreeze.freezePupil(currentPupilId, session, term, { force: false, source: 'first-view' });
+                const snap = await ReportFreeze.getSnapshot(currentPupilId, session, term);
+                if (snap) { model = snap; frozen = true; note = 'locked'; }
+            } catch (e) {
+                console.warn('Could not lock past report:', e && e.message);
+                note = 'lockfail';
+            }
+        }
+
+        // 3. Otherwise build it from live data.
         if (!model) {
             model = await ReportFreeze.buildModel(currentPupilId, session, term);
-            note = isCurrent ? 'live' : 'none';
-
-            // 3. Past term that was never locked (older data): the first time an
-            //    admin opens it, lock it so it can never drift again.
-            if (!isCurrent && isAdminUser && model.rows.length) {
-                try {
-                    await ReportFreeze.freezePupil(currentPupilId, session, term, { force: false, source: 'first-view' });
-                    const snap = await ReportFreeze.getSnapshot(currentPupilId, session, term);
-                    if (snap) { model = snap; frozen = true; note = 'locked'; }
-                } catch (e) {
-                    console.warn('Could not lock past report:', e && e.message);
-                    note = 'lockfail';
-                }
-            }
+            if (isCurrent) note = 'live';
         }
     } catch (err) {
         if (token !== reportToken) return;

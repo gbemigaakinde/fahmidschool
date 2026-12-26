@@ -32,7 +32,7 @@
 
     const TERMS        = ['First Term', 'Second Term', 'Third Term'];
     const ALUMNI       = '__alumni__';
-    const CONCURRENCY  = 4;          // pupils loaded at the same time
+    const CONCURRENCY  = 8;          // pupils loaded at the same time
     const MM           = 96 / 25.4;
     const PAGE_W_MM    = 284;        // keep in sync with --page-w / --page-h in print-results.html
     const PAGE_H_MM    = 196;
@@ -61,6 +61,7 @@
         orphans:   0,             // result records whose pupil is no longer on file
         tables:    new Map(),     // classId -> Promise<table> (class totals per subject)
         pupilClass: new Map(),    // pupilId -> classId their results were saved under
+        classCache: new Map(),    // classId -> class name and teacher, read once
         newlyLocked: 0,
         lockFailed:  0,
         busy:      true
@@ -277,7 +278,7 @@
             // Only pupils who graduated at the END of the selected session
             S.className = 'Alumni (Graduated ' + S.session + ')';
             const alumni = await window.db.collection('pupils').where('status', '==', 'alumni').get();
-            await pool(alumni.docs, 6, async d => {
+            await pool(alumni.docs, 12, async d => {
                 if (!(await graduatedThisSession(d))) return;
                 if (await hasApprovedResults(d.id)) addPupil(found, d.id, d.data());
             });
@@ -288,25 +289,26 @@
 
             // (a) everyone whose approved results for this term were saved in this class.
             //     The same query gives the class totals, so averages/positions cost nothing extra.
-            const snap = await approvedResults({ classId: S.classId }).get();
+            // All four lookups are sent together
+            const [snap, byName, active, alum] = await Promise.all([
+                approvedResults({ classId: S.classId }).get(),
+                S.className ? approvedResults({ className: S.className }).get() : null,
+                window.db.collection('pupils').where('class.id', '==', S.classId).get(),
+                S.className
+                    ? window.db.collection('pupils').where('status', '==', 'alumni').where('finalClass', '==', S.className).get()
+                    : Promise.resolve({ docs: [] })
+            ]);
             S.tables.set(S.classId, Promise.resolve(buildTable(snap.docs)));
             const ids = new Set();
             snap.forEach(d => { const pid = d.data().pupilId; if (pid) { ids.add(pid); S.pupilClass.set(pid, S.classId); } });
             // (a2) older results that stored only the class NAME (no class id)
-            if (S.className) {
-                const byName = await approvedResults({ className: S.className }).get();
+            if (byName) {
                 byName.forEach(d => { const x = d.data(); if (!x.classId && x.pupilId) ids.add(x.pupilId); });
             }
 
             // Current session only: today's pupils of the class with nothing to print are listed in a note.
             // (b) results that name no class at all (oldest data): use the pupil's current class,
             //     or, for a graduate, the final class of the session they left in.
-            const [active, alum] = await Promise.all([
-                window.db.collection('pupils').where('class.id', '==', S.classId).get(),
-                S.className
-                    ? window.db.collection('pupils').where('status', '==', 'alumni').where('finalClass', '==', S.className).get()
-                    : Promise.resolve({ docs: [] })
-            ]);
             const cand = active.docs.concat(alum.docs).filter(d => !ids.has(d.id));
             await pool(cand, 6, async d => {
                 if (d.data().status === 'alumni' && !(await graduatedThisSession(d))) return;
@@ -331,7 +333,7 @@
         S.skipped.sort(collator.compare);
         S.pupils = Array.from(found.values())
             .sort((a, b) => collator.compare(a.name, b.name))
-            .map((p, i) => ({ id: p.id, name: p.name, order: i, included: true, status: 'pending', sheets: [], error: '' }));
+            .map((p, i) => ({ id: p.id, data: p.data, name: p.name, order: i, included: true, status: 'pending', sheets: [], error: '' }));
     }
 
     /* ══════════════════════════════════════════════════════════════
@@ -349,7 +351,8 @@
             // Never locked before: lock it now (as the single page does on first view), then read
             // the locked copy back. Locking builds the report itself, so we do not build it twice.
             try {
-                const r = await RF.freezePupil(p.id, S.session, S.term, { force: false, source: 'bulk-print', statsFor });
+                const r = await RF.freezePupil(p.id, S.session, S.term,
+                    { force: false, source: 'bulk-print', statsFor, pupil: p.data, classCache: S.classCache });
                 const snap = await RF.getSnapshot(p.id, S.session, S.term);
                 if (snap) { model = snap; frozen = true; if (r.status === 'frozen') S.newlyLocked++; }
             } catch (e) {
@@ -357,7 +360,7 @@
                 S.lockFailed++;
             }
         }
-        if (!model) model = await RF.buildModel(p.id, S.session, S.term, { statsFor });   // live term, or locking not possible
+        if (!model) model = await RF.buildModel(p.id, S.session, S.term, { statsFor, pupil: p.data, classCache: S.classCache });   // live term, or locking not possible
         return { model, frozen };
     }
 
@@ -638,14 +641,18 @@
         if (!(await requireAdmin())) return;
 
         setStatus('Loading the report-card layout…', 8);
-        await readSchoolNow();
-        S.isCurrent = S.session === S.now.session && S.term === S.now.term;
-        await loadTemplate();
-        await bakeWatermark();
-        R.configure(S.now, S.session, S.term);
+        // The layout and the class list are fetched side by side
+        const layout = loadTemplate().then(bakeWatermark);
+        const roster = readSchoolNow().then(() => {
+            S.isCurrent = S.session === S.now.session && S.term === S.now.term;
+            return loadRoster();
+        });
+        roster.catch(() => {});   // handled when awaited below
+        await layout;
 
         setStatus('Finding the pupils in this class…', 15);
-        await loadRoster();
+        await roster;
+        R.configure(S.now, S.session, S.term);
 
         const safe = s => String(s || '').replace(/[\\/:*?"<>|]+/g, '-');
         document.title = `${safe(S.className)} ${safe(S.term)} ${safe(S.session)} Report Cards`;
