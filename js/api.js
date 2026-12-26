@@ -47,5 +47,27 @@
     return data;
   }
 
-  window.FahmidAPI = { baseUrl: API_BASE, post: post };
+  // Sends one file (used for test pictures).
+  async function upload(path, file) {
+    var user = window.auth && window.auth.currentUser;
+    if (!user) throw makeError('Please sign in again.', 401);
+    var res;
+    try {
+      res = await fetch(API_BASE + path, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type, 'Authorization': 'Bearer ' + (await user.getIdToken()) },
+        body: file
+      });
+    } catch (netErr) {
+      throw makeError('Could not reach the school server. Check your internet and try again.', 0);
+    }
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok || !data || data.ok === false) {
+      throw makeError((data && data.error) || 'The upload failed. Please try again.', res.status, data);
+    }
+    return data;
+  }
+
+  window.FahmidAPI = { baseUrl: API_BASE, post: post, upload: upload };
 })();

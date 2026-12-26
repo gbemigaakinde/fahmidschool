@@ -829,125 +829,96 @@ async function showCbtCreateForm(testId = null) {
     const scheduleValue = existingData?.scheduledDate || '';
     const expiryValue   = existingData?.expiryDate || '';
 
+    const opt = (list, val) => list.map(v => `<option value="${v}" ${v === val ? 'selected' : ''}>${v}</option>`).join('');
+    const sectionHtml = (key, hostId, title, hint, addLabel) => `
+        <section class="cb-section cb-section--${key}" data-section="${key}">
+            <header class="cb-section__head">
+                <div>
+                    <h4 class="cb-section__title">${title}</h4>
+                    <p class="cb-hint">${hint}</p>
+                </div>
+                <div class="cb-planner">
+                    <label for="cb-target-${key}">How many questions?</label>
+                    <input type="number" id="cb-target-${key}" min="1" max="100" inputmode="numeric" placeholder="e.g. ${key === 'a' ? 20 : 4}">
+                    <button type="button" class="cb-btn cb-btn--soft" data-cb="start" data-section="${key}">Set and start</button>
+                </div>
+            </header>
+            <div class="cb-progress"><span class="cb-progress__text"></span><span class="cb-progress__bar"><i></i></span></div>
+            <div id="${hostId}" class="cb-list"></div>
+            <button type="button" class="cb-add" data-cb="add" data-section="${key}" ${key === 'a' ? 'id="cbt-add-q-btn"' : ''}>
+                <i data-lucide="plus"></i> ${addLabel}
+            </button>
+        </section>`;
+
     container.innerHTML = `
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px;">
-            <button onclick="loadCbtSection()" class="btn-small btn-secondary">
-                <i data-lucide="arrow-left" style="width:13px;height:13px;"></i> Back
-            </button>
-            <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0;">
-                ${testId ? 'Edit Test' : 'Create New Test'}
-            </h3>
-        </div>
+    <div id="cbt-builder" class="cb">
+        <header class="cb-top">
+            <button type="button" class="cb-btn cb-btn--ghost" onclick="loadCbtSection()"><i data-lucide="arrow-left"></i> Back</button>
+            <h3>${testId ? 'Edit test' : 'Create new test'}</h3>
+        </header>
 
-        <!-- Test Settings -->
-        <div class="form-section" style="margin-bottom:20px;">
-            <h3 style="margin-top:0;">Test Details</h3>
-            <div class="form-row form-row-2">
-                <div class="form-group">
-                    <label for="cbt-class">Class <span class="required">*</span></label>
-                    <select id="cbt-class">
-                        <option value="">— Select Class —</option>
-                        ${classes.map(c => `<option value="${c.id}" data-name="${escHtml(c.name)}" ${existingData?.classId === c.id || classes.length === 1 ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="cbt-subject">Subject <span class="required">*</span></label>
-                    <select id="cbt-subject">
-                        <option value="">-- Select Class First --</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row form-row-2">
-                <div class="form-group">
-                    <label for="cbt-type">Type</label>
-                    <select id="cbt-type">
-                        <option value="Test" ${existingData?.type === 'Test' ? 'selected' : ''}>Test</option>
-                        <option value="Exam" ${existingData?.type === 'Exam' ? 'selected' : ''}>Exam</option>
-                        <option value="Quiz" ${existingData?.type === 'Quiz' ? 'selected' : ''}>Quiz</option>
-                        <option value="Practice" ${existingData?.type === 'Practice' ? 'selected' : ''}>Practice</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label for="cbt-term">Term</label>
-                    <select id="cbt-term">
-                        <option value="First Term" ${(existingData?.term || settings.term) === 'First Term' ? 'selected' : ''}>First Term</option>
-                        <option value="Second Term" ${(existingData?.term || settings.term) === 'Second Term' ? 'selected' : ''}>Second Term</option>
-                        <option value="Third Term" ${(existingData?.term || settings.term) === 'Third Term' ? 'selected' : ''}>Third Term</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label for="cbt-title">Test / Exam Title <span class="required">*</span></label>
-                    <input type="text" id="cbt-title" placeholder="Fills in when you choose a subject" value="${escHtml(existingData?.title || '')}">
-                </div>
-            </div>
-            <div class="form-row form-row-3">
-                <div class="form-group">
-                    <label for="cbt-timer">Timer (minutes, 0 = no limit)</label>
-                    <input type="number" id="cbt-timer" min="0" max="300" value="${existingData?.timerMinutes || 0}" placeholder="e.g. 30">
-                </div>
-                <div class="form-group">
-                    <label for="cbt-schedule">Scheduled Open Date &amp; Time (optional)</label>
-                    <input type="datetime-local" id="cbt-schedule" value="${scheduleValue}">
-                </div>
-                <div class="form-group">
-                    <label for="cbt-expiry">Expiry Date &amp; Time (optional)</label>
-                    <input type="datetime-local" id="cbt-expiry" value="${expiryValue}">
-                </div>
-            </div>
-            <div class="form-group">
-                <label for="cbt-instructions">Additional Instructions (optional)</label>
-                <textarea id="cbt-instructions" rows="2" placeholder="Any extra instructions pupils should see before starting…">${escHtml(existingData?.instructions || '')}</textarea>
+        <div class="cb-card">
+            <h4 class="cb-card__title">Test details</h4>
+            <div class="cb-grid">
+                <div class="cb-field"><label for="cbt-class">Class <b>*</b></label>
+                    <select id="cbt-class"><option value="">Select class</option>
+                    ${classes.map(c => `<option value="${c.id}" data-name="${escHtml(c.name)}" ${existingData?.classId === c.id || classes.length === 1 ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('')}
+                    </select></div>
+                <div class="cb-field"><label for="cbt-subject">Subject <b>*</b></label>
+                    <select id="cbt-subject"><option value="">Select class first</option></select></div>
+                <div class="cb-field"><label for="cbt-type">Type</label>
+                    <select id="cbt-type">${opt(['Test', 'Exam', 'Quiz', 'Practice'], existingData?.type || 'Test')}</select></div>
+                <div class="cb-field"><label for="cbt-term">Term</label>
+                    <select id="cbt-term">${opt(CBT_TERMS, existingData?.term || settings.term)}</select></div>
+                <div class="cb-field cb-wide"><label for="cbt-title">Title <b>*</b></label>
+                    <input type="text" id="cbt-title" placeholder="Fills in when you choose a subject" value="${escHtml(existingData?.title || '')}"></div>
             </div>
         </div>
 
-        ${testId ? '' : '<div id="cbt-reuse-box" class="form-section" style="margin-bottom:20px;display:none;"></div>'}
-
-        <!-- Passages / reading materials -->
-        <div class="form-section">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;gap:10px;flex-wrap:wrap;">
-                <h3 style="margin:0;">Passages &amp; Materials <span style="font-size:12px;font-weight:600;color:#94a3b8;">(optional)</span></h3>
-                <button type="button" class="btn btn-secondary" onclick="addCbtPassage()" style="padding:8px 16px;font-size:13px;color:#475569;">
-                    <i data-lucide="book-open" style="width:14px;height:14px;"></i>
-                    Add Passage
-                </button>
+        <div class="cb-card">
+            <h4 class="cb-card__title">Timing and instructions</h4>
+            <div class="cb-grid cb-grid--3">
+                <div class="cb-field"><label for="cbt-timer">Time limit (minutes)</label>
+                    <input type="number" id="cbt-timer" min="0" max="300" value="${existingData?.timerMinutes || 0}"><span class="cb-hint">0 means no limit</span></div>
+                <div class="cb-field"><label for="cbt-schedule">Opens (optional)</label>
+                    <input type="datetime-local" id="cbt-schedule" value="${scheduleValue}"></div>
+                <div class="cb-field"><label for="cbt-expiry">Closes (optional)</label>
+                    <input type="datetime-local" id="cbt-expiry" value="${expiryValue}"></div>
+                <div class="cb-field cb-wide"><label for="cbt-instructions">Instructions for pupils (optional)</label>
+                    <textarea id="cbt-instructions" rows="2" placeholder="Anything pupils should read before they start">${escHtml(existingData?.instructions || '')}</textarea></div>
             </div>
-            <p style="font-size:12.5px;color:#64748b;margin:0 0 12px;">Add a passage, poem, dialogue, data table or picture once, then attach it to as many questions as you like. Pupils see it above each attached question, and those questions always stay together.</p>
-            <div id="cbt-passages-container"></div>
         </div>
 
-        <!-- Question Builder -->
-        <div class="form-section">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-                <h3 style="margin:0;">Questions</h3>
-                <button type="button" class="btn btn-secondary" onclick="cbtClearAllQuestions()" id="cbt-clear-q-btn" style="padding:8px 14px;font-size:12.5px;color:#475569;margin-left:auto;margin-right:8px;display:none;">
-                    Clear all
-                </button>
-                <button class="btn tp-btn-primary" onclick="addCbtQuestion()" style="padding:8px 18px;font-size:13px;" id="cbt-add-q-btn">
-                    <i data-lucide="plus" style="width:14px;height:14px;"></i>
-                    Add Question
-                </button>
+        ${testId ? '' : '<div id="cbt-reuse-box" class="cb-card" style="display:none;"></div>'}
+
+        <div class="cb-card">
+            <div class="cb-card__row">
+                <div>
+                    <h4 class="cb-card__title">Materials <span class="cb-hint">optional</span></h4>
+                    <p class="cb-hint">A passage, poem, dialogue, table, picture or diagram. Add it once, then attach it to any question.</p>
+                </div>
+                <button type="button" class="cb-btn cb-btn--soft" onclick="addCbtPassage()"><i data-lucide="plus"></i> Add material</button>
             </div>
-            <div id="cbt-questions-container"></div>
-            <p id="cbt-no-q-msg" style="text-align:center;color:#94a3b8;padding:20px;font-size:13px;">No questions yet. Click "Add Question" to start.</p>
+            <div id="cbt-passages-container" class="cb-list"></div>
         </div>
 
-        <!-- Save Actions -->
-        <div style="display:flex;gap:12px;margin-top:20px;flex-wrap:wrap;">
-            <button class="btn btn-success" onclick="saveCbtTest(false)">
-                <i data-lucide="save" style="width:15px;height:15px;"></i>
-                Save as Draft
-            </button>
-            <button class="btn tp-btn-primary" onclick="saveCbtTest(true)">
-                <i data-lucide="send" style="width:15px;height:15px;"></i>
-                Save &amp; Publish
-            </button>
-            <button onclick="loadCbtSection()" class="btn btn-secondary" style="color:#475569;">
-                Cancel
-            </button>
+        <div class="cb-questions-head">
+            <h4>Questions</h4>
+            <button type="button" class="cb-btn cb-btn--ghost" onclick="cbtClearAllQuestions()" id="cbt-clear-q-btn" style="display:none;">Clear all</button>
         </div>
+        ${sectionHtml('a', 'cbt-questions-container', '<span class="cb-only-theory">Section A: </span>Objective questions', 'Multiple choice. Tap a letter to mark the correct answer.', 'Add question')}
+        ${sectionHtml('b', 'cbt-theory-container', 'Section B: Theory questions', 'Written answers. Adding one splits the test into Section A and Section B.', 'Add theory question')}
+        <p id="cbt-no-q-msg" hidden></p>
+
+        <footer class="cb-actions">
+            <span class="cb-summary" id="cb-summary"></span>
+            <button type="button" class="cb-btn cb-btn--ghost" onclick="loadCbtSection()">Cancel</button>
+            <button type="button" class="cb-btn cb-btn--outline" onclick="saveCbtTest(false)"><i data-lucide="save"></i> Save draft</button>
+            <button type="button" class="cb-btn cb-btn--primary" onclick="saveCbtTest(true)"><i data-lucide="send"></i> Save and publish</button>
+        </footer>
+    </div>
     `;
+    cbtSetupBuilder();
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -981,7 +952,7 @@ async function showCbtCreateForm(testId = null) {
     }
 
     cbtUpdateClearButton();
-    ['cbt-questions-container', 'cbt-passages-container'].forEach(id => {
+    ['cbt-questions-container', 'cbt-theory-container', 'cbt-passages-container'].forEach(id => {
         const el = document.getElementById(id);
         if (el) new MutationObserver(cbtUpdateClearButton).observe(el, { childList: true });
     });
@@ -1110,7 +1081,7 @@ async function cbtClearAllQuestions() {
     const n = document.querySelectorAll('.cbt-question-builder').length;
     const ok = await cbtShowConfirmDialog({
         icon: 'trash-2', title: 'Clear all questions?',
-        message: `This removes all ${n} question${n === 1 ? '' : 's'} and every passage from this form. The test details above stay as they are.`,
+        message: `This removes all ${n} question${n === 1 ? '' : 's'} and every material from this form. The test details above stay as they are.`,
         confirmLabel: 'Clear all', confirmColor: '#dc2626'
     });
     if (!ok) return;
@@ -1118,6 +1089,8 @@ async function cbtClearAllQuestions() {
     const noMsg = document.getElementById('cbt-no-q-msg');
     if (noMsg) noMsg.style.display = 'block';
     _cbtReused.clear();
+    ['a', 'b'].forEach(k => { const t = document.getElementById('cb-target-' + k); if (t) t.value = ''; });
+    cbtUpdateProgress();
     cbtUpdateClearButton();
     cbtScheduleAutosave();
     cbtRefreshReuseBox();
@@ -1198,7 +1171,7 @@ const CBT_PASSAGE_TYPES = [
     ['poem',     'Poem'],
     ['dialogue', 'Dialogue / play script'],
     ['table',    'Data table'],
-    ['image',    'Picture or diagram (image link)']
+    ['image',    'Picture or diagram']
 ];
 
 const CBT_QUESTION_TYPES = [
@@ -1215,7 +1188,7 @@ const CBT_PASSAGE_HINTS = {
     poem:     'Type the poem, one line per row.',
     dialogue: 'One line per speaker, like  Ada: Good morning!  Speaker names are shown in bold.',
     table:    'One row per line, columns separated by | . The first line is the header. Example:  Item | Price | Qty',
-    image:    'Paste a link to the picture (starts with https://). You can add a caption or note below it.'
+    image:    'Upload a photo or diagram. Pupils can tap it to see it full screen.'
 };
 
 function cbtOptsHtml(list, val) {
@@ -1231,36 +1204,91 @@ function addCbtPassage(existing = null) {
     const type = existing?.type || 'text';
 
     const div = document.createElement('div');
-    div.className = 'cbt-passage-builder';
+    div.className = 'cbt-passage-builder cb-item';
     div.dataset.pid = id;
     div.innerHTML = `
-        <button type="button" class="cbt-remove-q-btn" title="Remove passage" onclick="removeCbtPassage('${id}')">
-            <i data-lucide="x" style="width:14px;height:14px;"></i>
-        </button>
-        <div class="cbt-question-builder__num cbt-p-num">Passage</div>
-        <div class="cbt-builder-row">
-            <div class="form-group" style="margin:0;">
-                <label style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">Type</label>
-                <select class="cbt-p-type" onchange="cbtPassageTypeChanged(this)">${cbtOptsHtml(CBT_PASSAGE_TYPES, type)}</select>
-            </div>
-            <div class="form-group" style="margin:0;">
-                <label style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">Title</label>
-                <input type="text" class="cbt-p-title" placeholder="e.g. Read the passage and answer questions 1 to 5" value="${escHtml(existing?.title || '')}">
-            </div>
+        <div class="cb-item__head">
+            <span class="cbt-p-num cb-item__num">Material</span><span class="cb-spacer"></span>
+            <button type="button" class="cb-icon" title="Remove material" aria-label="Remove material" onclick="removeCbtPassage('${id}')"><i data-lucide="trash-2"></i></button>
         </div>
-        <div class="form-group cbt-p-imgrow" style="margin:10px 0 0;${type === 'image' ? '' : 'display:none;'}">
-            <label style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;">Picture link</label>
-            <input type="url" class="cbt-p-img" placeholder="https://…" value="${escHtml(existing?.imageUrl || '')}">
-        </div>
-        <div class="form-group" style="margin:10px 0 0;">
-            <label style="font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;"><span class="cbt-p-textlabel">${type === 'image' ? 'Caption or note (optional)' : 'Text'}</span></label>
-            <textarea class="cbt-p-text" rows="6" style="resize:vertical;" placeholder="">${escHtml(existing?.text || '')}</textarea>
-            <div class="cbt-p-hint">${escHtml(CBT_PASSAGE_HINTS[type])}</div>
+        <div class="cb-grid">
+            <div class="cb-field"><label>Kind</label>
+                <select class="cbt-p-type" onchange="cbtPassageTypeChanged(this)">${cbtOptsHtml(CBT_PASSAGE_TYPES, type)}</select></div>
+            <div class="cb-field"><label>Title</label>
+                <input type="text" class="cbt-p-title" placeholder="e.g. Study the diagram below" value="${escHtml(existing?.title || '')}"></div>
+            <div class="cb-field cb-wide cbt-p-imgrow" style="${type === 'image' ? '' : 'display:none;'}">
+                <label class="cb-drop">
+                    <input type="file" accept="image/jpeg,image/png,image/webp" onchange="cbtUploadImage(this)">
+                    <img alt="Selected picture" hidden>
+                    <span class="cb-drop__text"><i data-lucide="image-up"></i><strong>Upload picture</strong><em>Tap to choose, or drop it here</em></span>
+                </label>
+                <details class="cb-link"><summary>Use a web link instead</summary>
+                    <input type="url" class="cbt-p-img" placeholder="https://…" value="${escHtml(existing?.imageUrl || '')}" oninput="cbtShowPreview(this.closest('.cbt-passage-builder'))"></details>
+            </div>
+            <div class="cb-field cb-wide"><label class="cbt-p-textlabel">${type === 'image' ? 'Caption or note (optional)' : 'Text'}</label>
+                <textarea class="cbt-p-text" rows="${type === 'image' ? 2 : 6}">${escHtml(existing?.text || '')}</textarea>
+                <span class="cb-hint cbt-p-hint">${escHtml(CBT_PASSAGE_HINTS[type])}</span></div>
         </div>`;
     container.appendChild(div);
+    cbtShowPreview(div);
+    const drop = div.querySelector('.cb-drop');
+    ['dragover', 'drop'].forEach(ev => drop.addEventListener(ev, e => {
+        e.preventDefault();
+        if (ev === 'drop' && e.dataTransfer.files[0]) cbtUploadImage(drop.querySelector('input'), e.dataTransfer.files[0]);
+    }));
     if (typeof lucide !== 'undefined') lucide.createIcons();
     cbtRefreshPassageSelects();
     if (existing === null) cbtScheduleAutosave();
+}
+
+function cbtShowPreview(block) {
+    const url = block.querySelector('.cbt-p-img').value.trim();
+    const img = block.querySelector('.cb-drop img');
+    const has = /^https?:\/\//i.test(url);
+    img.hidden = !has;
+    if (has) img.src = url; else img.removeAttribute('src');
+    block.querySelector('.cb-drop strong').textContent = has ? 'Change picture' : 'Upload picture';
+}
+
+// Shrinks large phone photos before upload, so pupils on slow networks can load them.
+async function cbtShrinkImage(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size < 600 * 1024) return file;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise(res => c.toBlob(res, 'image/jpeg', 0.86));
+}
+
+let _cbtUploading = 0;
+async function cbtUploadImage(input, dropped) {
+    const file = dropped || input.files[0];
+    if (!file) return;
+    const block = input.closest('.cbt-passage-builder');
+    const text = block.querySelector('.cb-drop strong');
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+        window.showToast?.('Please choose a JPG, PNG or WEBP picture.', 'warning'); return;
+    }
+    _cbtUploading++;
+    text.textContent = 'Uploading…';
+    try {
+        const res = await window.FahmidAPI.upload('/storage/cbt/upload', await cbtShrinkImage(file));
+        block.querySelector('.cbt-p-img').value = res.url;
+        cbtShowPreview(block);
+        cbtScheduleAutosave();
+        window.showToast?.('Picture uploaded.', 'success');
+    } catch (e) {
+        cbtShowPreview(block);
+        window.showToast?.(e.message || 'The picture could not be uploaded.', 'danger', 6000);
+    } finally {
+        _cbtUploading--;
+        input.value = '';
+    }
 }
 
 function cbtPassageTypeChanged(sel) {
@@ -1268,6 +1296,7 @@ function cbtPassageTypeChanged(sel) {
     const type = sel.value;
     block.querySelector('.cbt-p-imgrow').style.display = type === 'image' ? '' : 'none';
     block.querySelector('.cbt-p-textlabel').textContent = type === 'image' ? 'Caption or note (optional)' : 'Text';
+    block.querySelector('.cbt-p-text').rows = type === 'image' ? 2 : 6;
     block.querySelector('.cbt-p-hint').textContent = CBT_PASSAGE_HINTS[type] || '';
     cbtRefreshPassageSelects();
 }
@@ -1276,7 +1305,7 @@ function removeCbtPassage(id) {
     const el = document.querySelector(`.cbt-passage-builder[data-pid="${id}"]`);
     if (!el) return;
     const used = Array.from(document.querySelectorAll('.cbt-q-passage')).filter(sel => sel.value === id).length;
-    if (used && !confirm(`This passage is attached to ${used} question(s). They will be detached (nothing else is deleted). Remove it?`)) return;
+    if (used && !confirm(`This material is attached to ${used} question(s). They will be detached (nothing else is deleted). Remove it?`)) return;
     el.remove();
     cbtRefreshPassageSelects();
     cbtScheduleAutosave();
@@ -1297,13 +1326,13 @@ function cbtRefreshPassageSelects() {
     const passages = cbtReadPassages();
     document.querySelectorAll('#cbt-passages-container .cbt-passage-builder').forEach((b, i) => {
         const lbl = b.querySelector('.cbt-p-num');
-        if (lbl) lbl.textContent = `Passage ${i + 1}`;
+        if (lbl) lbl.textContent = `Material ${i + 1}`;
     });
     document.querySelectorAll('.cbt-q-passage').forEach(sel => {
         const keep = sel.value || sel.dataset.want || '';
-        sel.innerHTML = '<option value="">No passage</option>' + passages.map((p, i) => {
+        sel.innerHTML = '<option value="">No material</option>' + passages.map((p, i) => {
             const typeLabel = (CBT_PASSAGE_TYPES.find(t => t[0] === p.type) || [,''])[1].split(' (')[0];
-            const label = `Passage ${i + 1}: ${p.title || typeLabel}`;
+            const label = `Material ${i + 1}: ${p.title || typeLabel}`;
             return `<option value="${escHtml(p.id)}">${escHtml(label.length > 70 ? label.slice(0, 67) + '…' : label)}</option>`;
         }).join('');
         sel.value = passages.some(p => p.id === keep) ? keep : '';
@@ -1348,107 +1377,81 @@ function cbtDocToModel(d) {
 }
 
 function addCbtQuestion(existing = null) {
-    const container = document.getElementById('cbt-questions-container');
-    const noMsg     = document.getElementById('cbt-no-q-msg');
-    if (!container) return;
-
-    if (noMsg) noMsg.style.display = 'none';
+    const m = cbtDocToModel(existing);
+    const qType = m.qType || 'mcq';
+    const isMcq = qType === 'mcq';
+    const container = document.getElementById(isMcq ? 'cbt-questions-container' : 'cbt-theory-container');
+    if (!container) return null;
 
     cbtQuestionCount++;
     const n = cbtQuestionCount;
-    const m = cbtDocToModel(existing);
-    const qType = m.qType || 'mcq';
 
     const div = document.createElement('div');
-    div.className   = 'cbt-question-builder';
+    div.className   = 'cbt-question-builder cb-item';
     div.id          = `cbt-q-${n}`;
     div.dataset.qid = m.id || existing?.id || '';
 
-    const opts = ['A','B','C','D'];
-    let optionsHTML = '';
-    opts.forEach(letter => {
-        const val = m['option' + letter] || '';
-        const isCorrect = m.correctAnswer === letter;
-        optionsHTML += `
-            <div class="cbt-option-input-row">
-                <span class="cbt-option-letter-badge">${letter}</span>
-                <input type="text" placeholder="Option ${letter}" value="${escHtml(val)}"
-                       id="cbt-q${n}-opt${letter}" style="flex:1;min-width:0;">
-                <input type="radio" name="cbt-q${n}-correct" value="${letter}"
-                       id="cbt-q${n}-correct${letter}" class="cbt-correct-radio"
-                       ${isCorrect ? 'checked' : ''}>
-                <label for="cbt-q${n}-correct${letter}" class="cbt-correct-label">Correct</label>
-            </div>`;
-    });
+    const optionsHTML = ['A', 'B', 'C', 'D'].map(letter => `
+        <div class="cb-option">
+            <input type="radio" name="cbt-q${n}-correct" value="${letter}" id="cbt-q${n}-correct${letter}" ${m.correctAnswer === letter ? 'checked' : ''}>
+            <label for="cbt-q${n}-correct${letter}" title="Mark ${letter} as correct">${letter}</label>
+            <input type="text" id="cbt-q${n}-opt${letter}" aria-label="Option ${letter}" placeholder="Option ${letter}${letter > 'B' ? ' (optional)' : ''}" value="${escHtml(m['option' + letter] || '')}">
+        </div>`).join('');
 
-    const labelStyle = 'font-size:12px;font-weight:600;color:#374151;margin-bottom:4px;';
+    const typeControl = isMcq
+        ? `<input type="hidden" id="cbt-q${n}-type" value="mcq">`
+        : `<div class="cb-field"><label for="cbt-q${n}-type">Answer style</label>
+             <select id="cbt-q${n}-type" onchange="cbtSwitchQType(${n})">${cbtOptsHtml(CBT_QUESTION_TYPES.filter(t => t[0] !== 'mcq'), qType)}</select></div>`;
+
     div.innerHTML = `
-        <button type="button" class="cbt-remove-q-btn" onclick="removeCbtQuestion(${n})" title="Remove question">
-            <i data-lucide="x" style="width:14px;height:14px;"></i>
-        </button>
-        <div class="cbt-question-builder__num">Question ${n}</div>
+        <div class="cb-item__head">
+            <button type="button" class="cb-toggle" data-cb="toggle" aria-label="Open or close this question"><i data-lucide="chevron-down"></i></button>
+            <span class="cbt-question-builder__num cb-item__num">Question ${n}</span>
+            <span class="cb-preview"></span><span class="cb-spacer"></span>
+            <span class="cb-done">Complete</span>
+            <button type="button" class="cb-icon" onclick="removeCbtQuestion(${n})" title="Remove question" aria-label="Remove question"><i data-lucide="trash-2"></i></button>
+        </div>
+        <div class="cb-item__body">
+            <div class="cb-grid">
+                ${typeControl}
+                <div class="cb-field ${isMcq ? 'cb-wide' : ''}"><label for="cbt-q${n}-passage">Attach material</label>
+                    <select id="cbt-q${n}-passage" class="cbt-q-passage" data-want="${escHtml(m.passageId || '')}"><option value="">No material</option></select></div>
+                <div class="cb-field cb-wide"><label for="cbt-q${n}-text" id="cbt-q${n}-textlabel">Question</label>
+                    <textarea id="cbt-q${n}-text" class="cb-qtext" rows="2" placeholder="Type the question">${escHtml(m.questionText || '')}</textarea></div>
 
-        <div class="cbt-builder-row">
-            <div class="form-group" style="margin:0;">
-                <label for="cbt-q${n}-type" style="${labelStyle}">Question type</label>
-                <select id="cbt-q${n}-type" onchange="cbtSwitchQType(${n})">${cbtOptsHtml(CBT_QUESTION_TYPES, qType)}</select>
+                <div class="cbt-qpanel cb-wide cb-options" data-for="mcq">${optionsHTML}</div>
+
+                <div class="cbt-qpanel cb-field cb-wide" data-for="short">
+                    <label for="cbt-q${n}-accepted">Accepted answers (optional, one per line)</label>
+                    <textarea id="cbt-q${n}-accepted" rows="2" placeholder="Leave empty to mark by hand">${escHtml(m.acceptedText || '')}</textarea></div>
+
+                <div class="cbt-qpanel cb-field cb-wide" data-for="essay">
+                    <label for="cbt-q${n}-guide">Marking guide (optional)</label>
+                    <textarea id="cbt-q${n}-guide" rows="3" placeholder="Shown to you when marking, and to the pupil after they submit">${escHtml(m.guide || '')}</textarea></div>
+
+                <div class="cbt-qpanel cb-field cb-wide" data-for="gap">
+                    <label for="cbt-q${n}-gap">Sentence with gaps</label>
+                    <textarea id="cbt-q${n}-gap" rows="3" oninput="cbtUpdateGapCount(${n})" placeholder="The [[cat]] sat on the [[mat|rug]].">${escHtml(m.gapSource || '')}</textarea>
+                    <span class="cb-hint" id="cbt-q${n}-gapcount"></span>
+                    <label for="cbt-q${n}-bank">Word bank (optional, separate with commas)</label>
+                    <input type="text" id="cbt-q${n}-bank" placeholder="cat, mat, dog, rug" value="${escHtml(m.wordBank || '')}"></div>
+
+                <div class="cbt-qpanel cb-wide" data-for="parts">
+                    <div id="cbt-q${n}-parts"></div>
+                    <button type="button" class="cb-btn cb-btn--soft" onclick="cbtAddPart(${n})"><i data-lucide="plus"></i> Add part</button></div>
             </div>
-            <div class="form-group" style="margin:0;">
-                <label for="cbt-q${n}-passage" style="${labelStyle}">Attach passage</label>
-                <select id="cbt-q${n}-passage" class="cbt-q-passage" data-want="${escHtml(m.passageId || '')}"><option value="">No passage</option></select>
+            <div class="cb-item__foot">
+                <div class="cbt-marks-row cb-marks" id="cbt-q${n}-marksrow">
+                    <label for="cbt-q${n}-marks" id="cbt-q${n}-markslabel">Marks</label>
+                    <input type="number" id="cbt-q${n}-marks" min="1" max="100" value="${Number(m.marks) || 1}"></div>
+                <span class="cb-spacer"></span>
+                <button type="button" class="cb-btn cb-btn--primary" data-cb="next">Next question <i data-lucide="arrow-right"></i></button>
             </div>
-        </div>
-
-        <div class="form-group" style="margin:12px 0;">
-            <label for="cbt-q${n}-text" style="${labelStyle}"><span id="cbt-q${n}-textlabel">Question Text</span> <span class="required">*</span></label>
-            <textarea id="cbt-q${n}-text" rows="2" style="resize:vertical;" placeholder="Type the question here…">${escHtml(m.questionText || '')}</textarea>
-        </div>
-
-        <div class="cbt-qpanel" data-for="mcq">
-            <div style="margin-bottom:6px;font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.07em;">
-                Options &nbsp;·&nbsp; <span style="color:#16a34a;">Select the correct answer</span>
-            </div>
-            ${optionsHTML}
-        </div>
-
-        <div class="cbt-qpanel" data-for="short">
-            <label for="cbt-q${n}-accepted" style="${labelStyle}">Accepted answers (optional, one per line)</label>
-            <textarea id="cbt-q${n}-accepted" rows="2" style="resize:vertical;" placeholder="Leave empty to mark by hand. Add answers to mark automatically (spelling must match, capital letters ignored).">${escHtml(m.acceptedText || '')}</textarea>
-        </div>
-
-        <div class="cbt-qpanel" data-for="essay">
-            <label for="cbt-q${n}-guide" style="${labelStyle}">Marking guide / model answer (optional)</label>
-            <textarea id="cbt-q${n}-guide" rows="3" style="resize:vertical;" placeholder="Shown to you when marking, and to the pupil after they submit.">${escHtml(m.guide || '')}</textarea>
-        </div>
-
-        <div class="cbt-qpanel" data-for="gap">
-            <label for="cbt-q${n}-gap" style="${labelStyle}">Sentence with gaps</label>
-            <textarea id="cbt-q${n}-gap" rows="3" style="resize:vertical;" oninput="cbtUpdateGapCount(${n})" placeholder="The [[cat]] sat on the [[mat|rug]]. (put each correct answer in [[double brackets]]; separate other accepted answers with | )">${escHtml(m.gapSource || '')}</textarea>
-            <div class="cbt-p-hint" id="cbt-q${n}-gapcount"></div>
-            <label for="cbt-q${n}-bank" style="${labelStyle};margin-top:10px;display:block;">Word bank (optional, separate words with commas)</label>
-            <input type="text" id="cbt-q${n}-bank" placeholder="cat, mat, dog, rug" value="${escHtml(m.wordBank || '')}">
-        </div>
-
-        <div class="cbt-qpanel" data-for="parts">
-            <div style="${labelStyle}">Parts</div>
-            <div id="cbt-q${n}-parts"></div>
-            <button type="button" class="btn btn-secondary" onclick="cbtAddPart(${n})" style="padding:6px 14px;font-size:12.5px;color:#475569;margin-top:6px;">
-                <i data-lucide="plus" style="width:13px;height:13px;"></i> Add part
-            </button>
-        </div>
-
-        <div class="cbt-marks-row" id="cbt-q${n}-marksrow">
-            <label for="cbt-q${n}-marks" id="cbt-q${n}-markslabel" style="${labelStyle};margin:0;">Marks</label>
-            <input type="number" id="cbt-q${n}-marks" min="1" max="100" step="1" value="${Number(m.marks) || 1}">
-        </div>
-    `;
+        </div>`;
 
     container.appendChild(div);
 
-    // Gap marks live in the same input slot as marks (marks per gap)
-    const marksInput = div.querySelector(`#cbt-q${n}-marks`);
-    if (qType === 'gap') marksInput.value = Number(m.gapMarks) || 1;
-
+    if (qType === 'gap') div.querySelector(`#cbt-q${n}-marks`).value = Number(m.gapMarks) || 1;
     (m.parts && m.parts.length ? m.parts : (qType === 'parts' ? [{}, {}] : [])).forEach(pt => cbtAddPart(n, pt, true));
 
     cbtRefreshPassageSelects();
@@ -1458,6 +1461,111 @@ function addCbtQuestion(existing = null) {
 
     cbtRenumberQuestions();
     cbtScheduleAutosave();
+    return div;
+}
+
+// ── Sections, progress and "next question" ─────────────────────────────────
+function cbtIsBlank(m) {
+    return ![m.questionText, m.optionA, m.optionB, m.optionC, m.optionD, m.acceptedText, m.guide, m.gapSource,
+             ...(m.parts || []).map(p => p.prompt)].some(v => String(v || '').trim());
+}
+const cbtBlocks = key => Array.from(document.querySelectorAll(`#cbt-builder .cb-section--${key} .cbt-question-builder`));
+const cbtTarget = key => parseInt(document.getElementById('cb-target-' + key)?.value, 10) || 0;
+const cbtComplete = block => !cbtValidateQuestion(cbtReadQuestionBlock(block));
+
+function cbtAddToSection(key) {
+    return addCbtQuestion({ qType: key === 'a' ? 'mcq' : 'short' });
+}
+
+function cbtUpdateProgress() {
+    const root = document.getElementById('cbt-builder');
+    if (!root) return;
+    const totals = {};
+    ['a', 'b'].forEach(key => {
+        const blocks = cbtBlocks(key);
+        const done = blocks.filter(b => { const ok = cbtComplete(b); b.classList.toggle('is-complete', ok); return ok; }).length;
+        const goal = Math.max(cbtTarget(key), blocks.length);
+        totals[key] = blocks.length;
+        const sec = root.querySelector('.cb-section--' + key);
+        sec.querySelector('.cb-progress').hidden = !goal;
+        sec.querySelector('.cb-progress__text').textContent = `${done} of ${goal} complete`;
+        sec.querySelector('.cb-progress__bar i').style.width = (goal ? done / goal * 100 : 0) + '%';
+        blocks.forEach((b, i) => {
+            const text = b.querySelector('.cb-qtext').value.trim();
+            b.querySelector('.cb-preview').textContent = text;
+            const next = b.querySelector('[data-cb="next"]');
+            const last = i === blocks.length - 1 && cbtTarget(key) && blocks.length >= cbtTarget(key);
+            next.innerHTML = last ? 'Done' : 'Next question';
+        });
+    });
+    root.classList.toggle('has-theory', totals.b > 0);
+    document.getElementById('cb-summary').textContent = totals.b
+        ? `Section A: ${totals.a} objective · Section B: ${totals.b} theory`
+        : `${totals.a} question${totals.a === 1 ? '' : 's'}`;
+}
+
+// Opens the next blank question as soon as the last one is finished, until the set number is reached.
+function cbtAutoNext(block) {
+    const key = block.closest('.cb-section').dataset.section;
+    const blocks = cbtBlocks(key);
+    if (blocks[blocks.length - 1] !== block || blocks.length >= cbtTarget(key) || !cbtComplete(block)) return;
+    cbtAddToSection(key);
+    cbtUpdateProgress();
+}
+
+function cbtFocusQuestion(block) {
+    block.classList.remove('is-closed');
+    block.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    block.querySelector('.cb-qtext').focus({ preventScroll: true });
+}
+
+function cbtSetupBuilder() {
+    const root = document.getElementById('cbt-builder');
+    root.addEventListener('input', cbtUpdateProgress);
+    root.addEventListener('change', e => {
+        cbtUpdateProgress();
+        const block = e.target.closest('.cbt-question-builder');
+        if (block && e.target.type === 'radio') cbtAutoNext(block);
+    });
+    root.addEventListener('focusout', e => {
+        const block = e.target.closest('.cbt-question-builder');
+        // Only when the teacher moves out of the whole question, never between its own boxes
+        if (block && e.relatedTarget && !block.contains(e.relatedTarget)) cbtAutoNext(block);
+    });
+    root.addEventListener('keydown', e => {
+        const block = e.target.closest('.cbt-question-builder');
+        if (block && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) block.querySelector('[data-cb="next"]').click();
+        else if (e.key === 'Enter' && e.target.id.startsWith('cb-target-')) { e.preventDefault(); e.target.nextElementSibling.click(); }
+    });
+    root.addEventListener('click', e => {
+        const btn = e.target.closest('[data-cb]');
+        if (!btn) return;
+        const act = btn.dataset.cb;
+        const block = btn.closest('.cbt-question-builder');
+        const key = btn.closest('.cb-section').dataset.section;
+        if (act === 'toggle') block.classList.toggle('is-closed');
+        if (act === 'add') cbtFocusQuestion(cbtAddToSection(key));
+        if (act === 'start') {
+            if (cbtTarget(key) < 1 || cbtTarget(key) > 100) { window.showToast?.('Enter a number from 1 to 100.', 'warning'); return; }
+            const blocks = cbtBlocks(key);
+            let open = blocks.find(b => !cbtComplete(b));
+            if (!open && blocks.length < cbtTarget(key)) open = cbtAddToSection(key);
+            if (open) cbtFocusQuestion(open);
+        }
+        if (act === 'next') {
+            const problem = cbtValidateQuestion(cbtReadQuestionBlock(block));
+            if (problem) { window.showToast?.(problem, 'warning'); return; }
+            const blocks = cbtBlocks(key);
+            let next = blocks[blocks.indexOf(block) + 1];
+            const target = cbtTarget(key);
+            if (!next && (!target || blocks.length < target)) next = cbtAddToSection(key);
+            block.classList.add('is-closed');
+            if (next) cbtFocusQuestion(next);
+            else window.showToast?.('All the questions you set are written.', 'success');
+        }
+        cbtUpdateProgress();
+    });
+    cbtUpdateProgress();
 }
 
 function cbtSwitchQType(n, silent) {
@@ -1469,7 +1577,7 @@ function cbtSwitchQType(n, silent) {
     marksRow.style.display = (type === 'mcq' || type === 'parts') ? 'none' : '';
     document.getElementById(`cbt-q${n}-markslabel`).textContent = type === 'gap' ? 'Marks per gap' : 'Marks';
     const tl = document.getElementById(`cbt-q${n}-textlabel`);
-    tl.textContent = type === 'gap' ? 'Instruction (for example: Fill in the gaps)' : type === 'parts' ? 'Question stem' : 'Question Text';
+    tl.textContent = type === 'gap' ? 'Instruction (for example: Fill in the gaps)' : type === 'parts' ? 'Main question' : 'Question';
     if (type === 'parts' && !block.querySelector('.cbt-part-row')) { cbtAddPart(n, {}, true); cbtAddPart(n, {}, true); }
     if (!silent) cbtScheduleAutosave();
 }
@@ -1605,31 +1713,17 @@ function cbtModelToDoc(m, order, passageIds) {
 
 // ── Remove question ────────────────────────────────────────────────────────
 function removeCbtQuestion(n) {
-    const el = document.getElementById(`cbt-q-${n}`);
-    if (el) el.remove();
-
-    const container = document.getElementById('cbt-questions-container');
-    const noMsg     = document.getElementById('cbt-no-q-msg');
-    if (container && !container.children.length && noMsg) noMsg.style.display = 'block';
-
-    // Close the gap left behind: renumber the remaining questions so they
-    // always read 1, 2, 3… with no skipped numbers, regardless of which
-    // question was deleted or how many were added/removed before it.
+    document.getElementById(`cbt-q-${n}`)?.remove();
     cbtRenumberQuestions();
-
-    // Removing a question doesn't fire an input/change event on the
-    // container, so persist the new state explicitly.
     cbtScheduleAutosave();
 }
 
-// Recalculates the visible "Question N" label for every question block
-// based on its current position in the DOM. Internal element IDs (used for
-// input/radio uniqueness) are left untouched — only the label text changes.
+// Numbers restart in each section, the same way pupils see them.
 function cbtRenumberQuestions() {
-    document.querySelectorAll('#cbt-questions-container .cbt-question-builder').forEach((block, idx) => {
-        const label = block.querySelector('.cbt-question-builder__num');
-        if (label) label.textContent = `Question ${idx + 1}`;
+    ['cbt-questions-container', 'cbt-theory-container'].forEach(id => {
+        document.querySelectorAll(`#${id} .cbt-question-builder__num`).forEach((label, i) => { label.textContent = `Question ${i + 1}`; });
     });
+    cbtUpdateProgress();
 }
 
 // ── Save Test ──────────────────────────────────────────────────────────────
@@ -1652,7 +1746,9 @@ async function saveCbtTest(publish = false) {
     if (!classId) { window.showToast?.('Please select a class.', 'warning'); return; }
 
     // Collect questions
-    const questionBlocks = document.querySelectorAll('.cbt-question-builder');
+    if (_cbtUploading) { window.showToast?.('A picture is still uploading. Please wait a moment.', 'warning'); return; }
+    const questionBlocks = Array.from(document.querySelectorAll('.cbt-question-builder'))
+        .filter(b => !cbtIsBlank(cbtReadQuestionBlock(b)));
 
     // Only require at least one question when actually PUBLISHING.
     // A draft can be saved with zero questions — that's the point of a draft.
@@ -1665,10 +1761,10 @@ async function saveCbtTest(publish = false) {
         for (let i = 0; i < passages.length; i++) {
             const pp = passages[i];
             if (!pp.text.trim() && !(pp.type === 'image' && pp.imageUrl)) {
-                window.showToast?.(`Passage ${i + 1} is empty. Add its text (or picture link) or remove it.`, 'warning'); return;
+                window.showToast?.(`Material ${i + 1} is empty. Add its text (or picture) or remove it.`, 'warning'); return;
             }
             if (pp.type === 'image' && pp.imageUrl && !/^https?:\/\//i.test(pp.imageUrl)) {
-                window.showToast?.(`Passage ${i + 1}: the picture link must start with http:// or https://`, 'warning'); return;
+                window.showToast?.(`Material ${i + 1}: the picture link must start with http:// or https://`, 'warning'); return;
             }
         }
     }
@@ -1681,7 +1777,9 @@ async function saveCbtTest(publish = false) {
         if (hasError) return;
         const m = cbtReadQuestionBlock(block);
         const err = publish ? cbtValidateQuestion(m) : null;
-        if (err) { window.showToast?.(`Question ${idx + 1}: ${err}`, 'warning'); hasError = true; return; }
+        if (err) { const where = block.querySelector('.cbt-question-builder__num').textContent;
+            const sec = document.querySelector('#cbt-theory-container .cbt-question-builder') ? (block.closest('.cb-section--b') ? 'Section B, ' : 'Section A, ') : '';
+            window.showToast?.(`${sec}${where}: ${err}`, 'warning'); block.classList.remove('is-closed'); block.scrollIntoView({ block: 'center' }); hasError = true; return; }
         questions.push(cbtModelToDoc(m, idx, passageIds));
     });
 
@@ -2220,7 +2318,7 @@ function cbtPupilOrder(reviewData, resultMeta) {
             const shownLetter = original => Object.keys(q._map).find(l => q._map[l] === original) || null;
             return { ...q, pupilAnswer: shownLetter(item.pupilAnswer), correctAnswer: shownLetter(item.correctAnswer) };
         });
-    return { list: shown, asSeen: true };
+    return { list: resultMeta.sectioned ? cbtSectionOrder(shown) : shown, asSeen: true };
 }
 
 // ── View a pupil's full attempt ──────────────────────────────────────────
@@ -2350,7 +2448,10 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                 const hasTheory = reviewData.some(it => it.type === 'theory');
 
                 const { list, asSeen } = cbtPupilOrder(reviewData, resultMeta);
-                const flaggedNos = list.map((it, i) => it.flagged ? i + 1 : 0).filter(Boolean);
+                const split = list.some(it => it.type === 'theory') && list.some(it => it.type !== 'theory');
+                const secOf = it => it.type === 'theory' ? 'B' : 'A';
+                const numbers = list.map((it, i) => split ? list.slice(0, i + 1).filter(x => secOf(x) === secOf(it)).length : i + 1);
+                const flaggedNos = list.map((it, i) => it.flagged ? (split ? secOf(it) : '') + numbers[i] : 0).filter(Boolean);
                 const flagNote = flaggedNos.length
                     ? `<div style="font-size:12.5px;font-weight:700;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">Flagged by pupil: Question${flaggedNos.length > 1 ? 's' : ''} ${flaggedNos.join(', ')}</div>`
                     : '';
@@ -2360,7 +2461,9 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
 
                 bodyEl.innerHTML = orderNote + flagNote + list.map((item, i) => {
                     const isFlagged = !!item.flagged;
-                    const wrapStart = `
+                    const heading = split && numbers[i] === 1
+                        ? `<h4 style="margin:18px 0 10px;font-size:14px;color:#0f172a;">Section ${secOf(item)}: ${secOf(item) === 'A' ? 'Objective' : 'Theory'}</h4>` : '';
+                    const wrapStart = `${heading}
                         <div class="${isFlagged ? 'cbt-attempt-flagged' : ''}"
                              style="border:1px solid ${isFlagged ? '#fde68a' : '#e2e8f0'};background:${isFlagged ? '#fffbeb' : '#ffffff'};border-radius:12px;padding:16px;margin-bottom:14px;">`;
                     const flagBadge = isFlagged ? '<span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:#fef3c7;color:#92400e;"><i data-lucide="flag" style="width:10px;height:10px;vertical-align:-1px;"></i> Flagged</span>' : '';
@@ -2382,7 +2485,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                             </div>`).join('');
                         return `${wrapStart}
                             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${i + 1}</span>
+                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${numbers[i]}</span>
                                 <span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:#ede9fe;color:#5b21b6;">Written · ${item.marks} mark${item.marks === 1 ? '' : 's'}</span>
                                 ${flagBadge}
                             </div>
@@ -2416,7 +2519,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
 
                     return `${wrapStart}
                             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${i + 1}</span>
+                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${numbers[i]}</span>
                                 <span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:${statusColor}1a;color:${statusColor};">${statusLabel}</span>
                                 ${flagBadge}
                             </div>
@@ -3205,6 +3308,8 @@ function toDatetimeLocalString(date) {
 window.loadCbtSection      = loadCbtSection;
 window.showCbtCreateForm   = showCbtCreateForm;
 window.addCbtQuestion      = addCbtQuestion;
+window.cbtUploadImage      = cbtUploadImage;
+window.cbtShowPreview      = cbtShowPreview;
 window.removeCbtQuestion   = removeCbtQuestion;
 window.saveCbtTest         = saveCbtTest;
 window.editCbtTest         = editCbtTest;

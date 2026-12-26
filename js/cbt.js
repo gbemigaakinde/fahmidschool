@@ -95,7 +95,7 @@ async function loadTestData() {
         // A retake gets a fresh question order, so the pupil cannot just replay the same order from memory.
         // (Number 0 adds nothing, so a first attempt keeps exactly the order it always had.)
         const seedTail = resitCount > 0 ? '_r' + resitCount : '';
-        questions = groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder' + seedTail);
+        questions = cbtSectionOrder(groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder' + seedTail));
 
         questions = questions.map(q =>
             shuffleQuestionOptions(q, currentUser.uid + '_' + testId + '_' + q.id + seedTail)
@@ -149,6 +149,15 @@ function populateStartScreen(alreadyDone, resitGranted) {
     document.getElementById('sc-class').textContent   = testData.className || '—';
     document.getElementById('sc-term').textContent    = testData.term || '—';
 
+    if (hasSections() && !document.getElementById('sc-sections')) {
+        const box = document.createElement('p');
+        box.id = 'sc-sections';
+        box.className = 'cbt-start-sections';
+        box.innerHTML = ['A', 'B'].map(s => `<span><strong>Section ${s}</strong>${secIndexes(s).length} ${SECTION_NAME[s].toLowerCase()} question${secIndexes(s).length === 1 ? '' : 's'}</span>`).join('') +
+            '<em>Start with Section A. You can switch sections at any time.</em>';
+        document.querySelector('.start-card__info').after(box);
+    }
+
     if (resitGranted && !document.getElementById('sc-resit-note')) {
         const note = document.createElement('p');
         note.id = 'sc-resit-note';
@@ -198,7 +207,7 @@ async function startTest() {
             startBtn.disabled = false;
             startBtn.style.opacity = '';
             startBtn.style.cursor = '';
-            startBtn.textContent = 'Begin Test →';
+            startBtn.textContent = 'Begin test';
         }
         window.showToast?.(err.message || 'Could not start the test. Please check your internet and try again.', 'danger', 6000);
         return;
@@ -395,12 +404,73 @@ function updateTimerDisplay() {
     else if (secondsLeft <= 5 * 60) timerEl.classList.add('cbt-timer--warning');
 }
 
+// ── Sections: A = objective, B = theory (only when a test has both) ─────────
+const hasSections = () => questions.some(q => q.type === 'theory') && questions.some(q => q.type !== 'theory');
+const secOf = i => questions[i].type === 'theory' ? 'B' : 'A';
+const secIndexes = s => questions.map((_, i) => i).filter(i => secOf(i) === s);
+const qNum = i => hasSections() ? secIndexes(secOf(i)).indexOf(i) + 1 : i + 1;
+const qRef = i => hasSections() ? secOf(i) + qNum(i) : String(i + 1);
+const SECTION_NAME = { A: 'Objective', B: 'Theory' };
+const lastSeen = {};
+
+// A segmented switch whose highlight slides to the chosen button.
+function setGlide(bar, index) {
+    bar.style.setProperty('--n', bar.querySelectorAll('button').length);
+    bar.style.setProperty('--i', index);
+    bar.querySelectorAll('button').forEach((b, i) => {
+        b.classList.toggle('is-active', i === index);
+        b.setAttribute('aria-pressed', String(i === index));
+    });
+}
+const calmMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function slideIn(el, direction) {
+    if (!el || !el.animate || calmMotion()) return;
+    el.animate([{ opacity: 0, transform: `translateX(${direction * 36}px)` }, { opacity: 1, transform: 'translateX(0)' }],
+        { duration: 420, easing: 'cubic-bezier(.22,.8,.24,1)' });
+}
+
+function goToSection(s) {
+    if (secOf(currentQ) === s) return;
+    const list = secIndexes(s);
+    const target = list.includes(lastSeen[s]) ? lastSeen[s] : (list.find(i => !hasAnswer(i)) ?? list[0]);
+    renderQuestion(target);
+    window.scrollTo(0, 0);
+}
+
+
+function updateSectionTabs() {
+    let bar = document.getElementById('cbt-sections');
+    if (!hasSections()) { bar?.remove(); return; }
+    if (!bar) {
+        bar = document.createElement('nav');
+        bar.id = 'cbt-sections';
+        bar.className = 'cbt-sections glide';
+        bar.setAttribute('aria-label', 'Test sections');
+        bar.innerHTML = '<i class="glide__thumb" aria-hidden="true"></i>' + ['A', 'B'].map(s => `<button type="button" data-sec="${s}"><strong>Section ${s}</strong><span></span></button>`).join('');
+        bar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) goToSection(b.dataset.sec); });
+        const shell = document.querySelector('.cbt-shell');
+        shell.parentNode.insertBefore(bar, shell);
+    }
+    bar.querySelectorAll('button').forEach(b => {
+        const s = b.dataset.sec, list = secIndexes(s);
+        b.querySelector('span').textContent = `${SECTION_NAME[s]} · ${list.filter(hasAnswer).length}/${list.length}`;
+    });
+    const index = secOf(currentQ) === 'A' ? 0 : 1;
+    const changed = bar.dataset.at !== undefined && bar.dataset.at !== String(index);
+    bar.dataset.at = index;
+    setGlide(bar, index);
+    // The question slides in from the side of the section being opened
+    if (changed) slideIn(document.querySelector('.cbt-question-card'), index ? 1 : -1);
+}
+
 function renderQuestion(index) {
     currentQ = index;
     const q  = questions[index];
 
     const isTheory = q.type === 'theory';
-    document.getElementById('q-number').textContent = 'Question ' + (index + 1) + ' of ' + questions.length +
+    lastSeen[secOf(index)] = index;
+    document.getElementById('q-number').textContent = (hasSections() ? 'Section ' + secOf(index) + ' · ' : '') +
+        'Question ' + qNum(index) + ' of ' + (hasSections() ? secIndexes(secOf(index)).length : questions.length) +
         (isTheory ? ' · ' + (q.marks || 1) + (Number(q.marks || 1) === 1 ? ' mark' : ' marks') : '');
     document.getElementById('q-text').textContent   = q.questionText;
     renderPassageFor(q, index);
@@ -430,15 +500,20 @@ function renderQuestion(index) {
     document.querySelector('.cbt-nav-btn--prev').disabled = (index === 0);
 
     const nextBtn = document.getElementById('next-btn');
-    if (index === questions.length - 1) {
-        nextBtn.innerHTML = 'Submit <i data-lucide="send" style="width:14px;height:14px;"></i>';
+    const isLast = index === questions.length - 1;
+    const endOfA = hasSections() && secOf(index) === 'A' && index === secIndexes('A').length - 1;
+    if (isLast) {
+        nextBtn.innerHTML = 'Submit test <i data-lucide="send" style="width:14px;height:14px;"></i>';
         nextBtn.className = 'cbt-nav-btn cbt-nav-btn--submit';
         nextBtn.onclick   = confirmSubmit;
     } else {
-        nextBtn.innerHTML = 'Next <i data-lucide="arrow-right" style="width:14px;height:14px;"></i>';
+        nextBtn.innerHTML = (endOfA ? 'Go to Section B' : 'Next') + ' <i data-lucide="arrow-right" style="width:14px;height:14px;"></i>';
         nextBtn.className = 'cbt-nav-btn cbt-nav-btn--next';
-        nextBtn.onclick   = nextQuestion;
+        nextBtn.onclick   = () => { nextQuestion(); if (endOfA) window.scrollTo(0, 0); };
     }
+    // Only one Submit button on screen at a time
+    const topSubmit = document.querySelector('.cbt-topbar__actions .cbt-nav-btn--submit');
+    if (topSubmit) topSubmit.style.setProperty('visibility', isLast ? 'hidden' : 'visible', 'important');
 
     refreshProgress();
     lucide.createIcons();
@@ -452,6 +527,7 @@ function refreshProgress() {
     updateProgressStats();
     updateNavToggleCount();
     updateProgressBar();
+    updateSectionTabs();
 }
 
 // ── Passages (several question types share one passage) ─────────────────────
@@ -486,7 +562,7 @@ function passageBodyHtml(p) {
     }
     if (p.type === 'image') {
         const url = /^https?:\/\//i.test(p.imageUrl || '') ? p.imageUrl : '';
-        return (url ? '<img class="cbt-passage__img" src="' + cbtEsc(url) + '" alt="' + cbtEsc(p.title || 'Passage picture') + '">' : '') +
+        return (url ? '<button type="button" class="cbt-zoom" aria-label="View picture full screen"><img class="cbt-passage__img" src="' + cbtEsc(url) + '" alt="' + cbtEsc(p.title || 'Picture') + '"><span>Tap to enlarge</span></button>' : '') +
                (text ? '<div class="cbt-passage__text">' + cbtEsc(text) + '</div>' : '');
     }
     if (p.type === 'dialogue') {
@@ -516,7 +592,7 @@ function renderPassageFor(q, index) {
     if (!p) { host.innerHTML = ''; host.dataset.pid = ''; return; }
 
     let pos = 0, tot = 0;
-    questions.forEach((x, i) => { if (x.passageId === q.passageId) { tot++; if (i <= index) pos++; } });
+    questions.forEach((x, i) => { if (x.passageId === q.passageId && x.type === q.type) { tot++; if (i <= index) pos++; } });
 
     if (host.dataset.pid === p.id) {
         // Same passage as the previous question: keep it (and the reader's scroll position) as is.
@@ -527,7 +603,7 @@ function renderPassageFor(q, index) {
     host.dataset.pid = p.id;
     const meta = PASSAGE_META[p.type] || PASSAGE_META.text;
     host.innerHTML =
-        '<section class="cbt-passage">' +
+        '<section class="cbt-passage cbt-passage--' + cbtEsc(p.type || 'text') + '">' +
           '<div class="cbt-passage__head">' +
             '<span class="cbt-passage__icon"><i data-lucide="' + meta.icon + '" style="width:14px;height:14px;"></i></span>' +
             '<span class="cbt-passage__title">' + cbtEsc(p.title || meta.label) + '</span>' +
@@ -543,6 +619,37 @@ function renderPassageFor(q, index) {
     requestAnimationFrame(() => syncPassageMore(body));
     setTimeout(() => syncPassageMore(body), 300);
 }
+
+// ── Full-screen picture viewer ──────────────────────────────────────────────
+function openPictureViewer(img) {
+    const opener = img.closest('button');
+    const view = document.createElement('div');
+    view.className = 'cbt-viewer';
+    view.setAttribute('role', 'dialog');
+    view.setAttribute('aria-modal', 'true');
+    view.setAttribute('aria-label', 'Picture');
+    view.innerHTML = '<div class="cbt-viewer__bar"><button type="button" data-v="zoom">Zoom in</button><button type="button" data-v="close">Close</button></div>' +
+        '<div class="cbt-viewer__stage"><img alt=""></div>';
+    const big = view.querySelector('img');
+    big.src = img.src;
+    big.alt = img.alt;
+    const close = () => { view.remove(); document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; opener?.focus(); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    view.addEventListener('click', e => {
+        if (e.target.dataset.v === 'zoom') {
+            const on = view.classList.toggle('is-zoomed');
+            e.target.textContent = on ? 'Fit to screen' : 'Zoom in';
+        } else close();       // tapping the picture or the dark area goes back
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(view);
+    document.body.style.overflow = 'hidden';
+    view.querySelector('[data-v="close"]').focus();
+}
+document.addEventListener('click', e => {
+    const zoom = e.target.closest && e.target.closest('.cbt-zoom');
+    if (zoom) openPictureViewer(zoom.querySelector('img'));
+});
 
 // ── Theory questions ────────────────────────────────────────────────────────
 function normAns(s) {
@@ -724,9 +831,15 @@ function buildPalette() {
     const grid = document.getElementById('palette-grid');
     grid.innerHTML = '';
     questions.forEach((_, i) => {
+        if (hasSections() && qNum(i) === 1) {
+            const head = document.createElement('div');
+            head.className = 'cbt-palette-section';
+            head.textContent = 'Section ' + secOf(i) + ': ' + SECTION_NAME[secOf(i)];
+            grid.appendChild(head);
+        }
         const btn = document.createElement('button');
         btn.className    = 'cbt-palette-btn';
-        btn.textContent  = i + 1;
+        btn.textContent  = qNum(i);
         btn.addEventListener('click', () => {
             renderQuestion(i);
             closeNavDrawer();
@@ -746,7 +859,7 @@ function updatePalette() {
         // The flag is a corner marker on top of the current / answered colour.
         const isFlagged = flagged.has(i);
         btn.classList.toggle('cbt-palette-btn--flagged', isFlagged);
-        btn.setAttribute('aria-label', 'Go to question ' + (i + 1) +
+        btn.setAttribute('aria-label', 'Go to question ' + qRef(i) +
             (hasAnswer(i) ? ', answered' : ', not answered') + (isFlagged ? ', flagged' : ''));
     });
 }
@@ -809,7 +922,8 @@ function confirmSubmit() {
     const unanswered = questions.length - answeredCount();
     let desc = 'Are you sure you want to submit your answers?';
     if (unanswered > 0) {
-        desc = `You have ${unanswered} unanswered question${unanswered > 1 ? 's' : ''}. Are you sure you want to submit?`;
+        const per = hasSections() ? ' (' + ['A', 'B'].map(s => `Section ${s}: ${secIndexes(s).filter(i => !hasAnswer(i)).length}`).join(', ') + ')' : '';
+        desc = `You have ${unanswered} unanswered question${unanswered > 1 ? 's' : ''}${per}. Are you sure you want to submit?`;
     }
     document.getElementById('confirm-desc').textContent = desc;
     renderConfirmFlags();
@@ -836,8 +950,8 @@ function renderConfirmFlags() {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cbt-confirm-flags__btn';
-        btn.textContent = i + 1;
-        btn.setAttribute('aria-label', 'Review flagged question ' + (i + 1));
+        btn.textContent = qRef(i);
+        btn.setAttribute('aria-label', 'Review flagged question ' + qRef(i));
         btn.addEventListener('click', () => {
             document.getElementById('confirm-overlay').style.display = 'none';
             renderQuestion(i);
@@ -901,7 +1015,7 @@ async function submitTest() {
     for (let attempt = 0; attempt < 4 && !res; attempt++) {
         try {
             res = await FahmidAPI.post('/cbt/submit', {
-                testId, answers: payloadAnswers, flaggedIds, tabSwitchCount, resitCount
+                testId, answers: payloadAnswers, flaggedIds, sectioned: true, tabSwitchCount, resitCount
             });
         } catch (e) {
             lastErr = e;
@@ -958,102 +1072,125 @@ function showResultScreen({ correct, wrong, skipped, total, pct, grade, reviewDa
 
     document.getElementById('score-pct').textContent   = pct + '%';
 
-    const titleEl = document.getElementById('result-title');
-    if (pendingMarks > 0) {
-        titleEl.innerHTML = '<i data-lucide="clock" style="width:20px;height:20px;vertical-align:-4px;margin-right:6px;color:#d97706;"></i>Test Submitted';
-    } else if (pct >= 50) {
-        titleEl.innerHTML = '<i data-lucide="check-circle" style="width:20px;height:20px;vertical-align:-4px;margin-right:6px;color:#16a34a;"></i>Well done';
-    } else {
-        titleEl.textContent = 'Test Complete';
-    }
-
+    const waiting = (reviewData || []).filter(r => r.pending).length;
+    document.getElementById('result-title').textContent =
+        pendingMarks > 0 ? 'Test submitted' : pct >= 50 ? 'Well done' : 'Test complete';
     document.getElementById('result-subtitle').textContent = pendingMarks > 0
-        ? `You have ${earnedMarks} out of ${total} marks so far. ${pendingMarks} mark${pendingMarks === 1 ? '' : 's'} of written answers will be marked by your teacher, so your final score may go up.`
-        : `You scored ${earnedMarks} out of ${total} (${grade})`;
+        ? `${earnedMarks} of ${total} marks so far. Your teacher still has ${pendingMarks} mark${pendingMarks === 1 ? '' : 's'} to award, so your score may go up.`
+        : `You scored ${earnedMarks} out of ${total}. Grade ${grade}.`;
     document.getElementById('r-correct').textContent  = correct;
     document.getElementById('r-wrong').textContent    = wrong;
     document.getElementById('r-skipped').textContent  = skipped;
+    document.getElementById('r-waiting').textContent  = waiting;
+    document.getElementById('r-waiting-row').hidden   = !waiting;
 
     const ring = document.getElementById('score-ring');
     ring.classList.remove('cbt-score-ring--pass', 'cbt-score-ring--fail');
-    ring.classList.add(pendingMarks > 0 ? 'cbt-score-ring--pass' : (pct >= 50 ? 'cbt-score-ring--pass' : 'cbt-score-ring--fail'));
+    if (!(pendingMarks > 0)) ring.classList.add(pct >= 50 ? 'cbt-score-ring--pass' : 'cbt-score-ring--fail');
 
     window._cbtReviewData = reviewData;
-
+    showReview();
     lucide.createIcons();
     window.scrollTo(0, 0);
 }
 
-function showReview() {
-    const container = document.getElementById('review-container');
-    const list      = document.getElementById('review-list');
-    const data      = window._cbtReviewData || [];
+// What happened with one answer: used for the label and for the filter.
+function reviewState(item) {
+    if (item.pending) return ['wait', 'Waiting for teacher'];
+    if (item.type === 'theory') {
+        if (item.earned >= item.marks) return ['ok', `${item.earned} of ${item.marks} mark${item.marks === 1 ? '' : 's'}`];
+        if (!item.pupilAnswer) return ['bad', 'Not answered'];
+        return [item.earned > 0 ? 'part' : 'bad', `${item.earned} of ${item.marks} mark${item.marks === 1 ? '' : 's'}`];
+    }
+    if (item.isCorrect) return ['ok', 'Correct'];
+    return ['bad', item.pupilAnswer ? 'Wrong' : 'Not answered'];
+}
 
-    list.innerHTML = '';
-    const letters = ['A','B','C','D'];
-    const keys    = ['optionA','optionB','optionC','optionD'];
+function reviewOptions(item) {
+    return ['A', 'B', 'C', 'D'].map(letter => {
+        const text = item['option' + letter];
+        if (!text) return '';
+        const mine = item.pupilAnswer === letter, right = item.correctAnswer === letter;
+        const note = mine && right ? 'Your answer, correct' : mine ? 'Your answer' : right ? 'Correct answer' : '';
+        return `<li class="${right ? 'is-right' : mine ? 'is-wrong' : ''}"><b>${letter}</b><span>${cbtEsc(text)}</span>${note ? `<em>${note}</em>` : ''}</li>`;
+    }).join('');
+}
+
+function reviewWritten(item) {
+    let html = '';
+    if (item.gapTemplate) {
+        html += '<p class="rv__sentence">' + String(item.gapTemplate).split(/\{\{(\d+)\}\}/).map((seg, i) => {
+            if (i % 2 === 0) return cbtEsc(seg);
+            const gap = (item.items || [])[Number(seg)] || {};
+            return `<u class="${gap.earned ? 'is-right' : 'is-wrong'}">(${Number(seg) + 1}) ${cbtEsc(gap.answer || 'blank')}</u>`;
+        }).join('') + '</p>';
+    }
+    // A gap already shows in the sentence; list it again only to give the correct word
+    const rows = (item.items || []).filter(it => !item.gapTemplate || it.earned < it.max);
+    html += rows.map(it =>
+        '<div class="rv__written">' +
+            (it.label ? `<div class="rv__label">${cbtEsc(it.label)}</div>` : '') +
+            `<div class="rv__ans">${it.answer ? cbtEsc(it.answer) : '<em>No answer</em>'}</div>` +
+            (it.auto && it.earned < it.max && (it.accepted || []).length ? `<div class="rv__key">Correct answer: ${cbtEsc(it.accepted[0])}</div>` : '') +
+            (it.label ? `<div class="rv__marks">${it.pending ? 'Waiting for teacher' : it.earned + ' of ' + it.max}</div>` : '') +
+        '</div>').join('');
+    if (item.modelAnswer) html += `<div class="rv__guide"><strong>Marking guide</strong>${cbtEsc(item.modelAnswer)}</div>`;
+    return html;
+}
+
+function showReview() {
+    const list = document.getElementById('review-list');
+    const data = window._cbtReviewData || [];
+    let html = '', section = '';
+    const shownMaterial = new Set();
 
     data.forEach((item, i) => {
-        const div = document.createElement('div');
-        div.className = 'review-item';
-
-        if (item.type === 'theory') {
-            const pTitle = item.passageId && getPassage(item.passageId) ? (getPassage(item.passageId).title || PASSAGE_META[getPassage(item.passageId).type]?.label || 'Passage') : '';
-            const badge = item.pending
-                ? '<span class="cbt-rv-badge cbt-rv-badge--pending">Awaiting marking</span>'
-                : '<span class="cbt-rv-badge ' + (item.earned === item.marks ? 'cbt-rv-badge--ok' : item.earned > 0 ? 'cbt-rv-badge--part' : 'cbt-rv-badge--bad') + '">' + item.earned + '/' + item.marks + ' marks</span>';
-            const itemsHtml = (item.items || []).map(it =>
-                '<div class="cbt-rv-item">' +
-                  (it.label ? '<div class="cbt-rv-item__label">' + cbtEsc(it.label) + '</div>' : '') +
-                  '<div class="cbt-rv-item__ans">' + (it.answer ? cbtEsc(it.answer) : '<em>No answer</em>') + '</div>' +
-                  (it.auto && it.earned < it.max && (it.accepted || []).length ? '<div class="cbt-rv-item__acc">Correct answer: ' + cbtEsc(it.accepted[0]) + '</div>' : '') +
-                  (it.pending ? '<div class="cbt-rv-item__acc">Waiting for your teacher</div>' : '<div class="cbt-rv-item__acc">' + it.earned + '/' + it.max + '</div>') +
-                '</div>').join('');
-            div.innerHTML =
-                '<div class="review-item__q-num">Question ' + (i + 1) + ' ' + badge +
-                (item.flagged ? '<span style="margin-left:6px;font-size:11px;padding:2px 8px;border-radius:9999px;font-weight:700;background:#fef3c7;color:#92400e;">Flagged</span>' : '') + '</div>' +
-                (pTitle ? '<div class="cbt-rv-passage">Passage: ' + cbtEsc(pTitle) + '</div>' : '') +
-                '<div class="review-item__q">' + cbtEsc(item.questionText) + '</div>' + itemsHtml +
-                (item.modelAnswer ? '<div class="cbt-rv-model"><strong>Marking guide:</strong> ' + cbtEsc(item.modelAnswer) + '</div>' : '');
-            list.appendChild(div);
-            return;
+        if (hasSections() && secOf(i) !== section) {
+            if (section) html += '</section>';
+            section = secOf(i);
+            html += `<section class="rv-group"><h4>Section ${section}: ${SECTION_NAME[section]}</h4>`;
         }
-
-        let optionsHTML = '';
-        keys.forEach((key, ki) => {
-            if (!item[key]) return;
-            const letter = letters[ki];
-            const isPupil   = item.pupilAnswer === letter;
-            const isCorrect = item.correctAnswer === letter;
-            let cls = '';
-            if (isCorrect)                        cls = 'cbt-option--correct';
-            else if (isPupil && !isCorrect)       cls = 'cbt-option--incorrect';
-            optionsHTML += `
-                <div class="cbt-option ${cls}" style="cursor:default;pointer-events:none;margin-bottom:8px;">
-                    <span class="cbt-option-letter">${letter}</span>
-                    <span>${item[key]}</span>
-                    ${isCorrect ? '<span style="margin-left:auto;font-size:11px;font-weight:700;color:#16a34a;">Correct</span>' : ''}
-                    ${isPupil && !isCorrect ? '<span style="margin-left:auto;font-size:11px;font-weight:700;color:#dc2626;">Your answer</span>' : ''}
-                </div>`;
-        });
-
-        div.innerHTML = `
-            <div class="review-item__q-num">Question ${i + 1}
-                <span style="margin-left:8px;font-size:11px;padding:2px 8px;border-radius:9999px;font-weight:700;
-                    background:${item.isCorrect ? '#dcfce7' : '#fee2e2'};
-                    color:${item.isCorrect ? '#14532d' : '#7f1d1d'}">
-                    ${item.isCorrect ? 'Correct' : item.pupilAnswer ? 'Incorrect' : 'Skipped'}
-                </span>
-                ${item.flagged ? '<span style="margin-left:6px;font-size:11px;padding:2px 8px;border-radius:9999px;font-weight:700;background:#fef3c7;color:#92400e;">Flagged</span>' : ''}
-            </div>
-            <div class="review-item__q">${item.questionText}</div>
-            <div class="cbt-options">${optionsHTML}</div>
-        `;
-        list.appendChild(div);
+        const [state, label] = reviewState(item);
+        const passage = item.passageId ? getPassage(item.passageId) : null;
+        let material = '';
+        if (passage) {
+            const name = passage.title || PASSAGE_META[passage.type]?.label || 'Material';
+            material = `<details class="rv__material" ${shownMaterial.has(passage.id) ? '' : 'open'}><summary>${cbtEsc(name)}</summary><div>${passageBodyHtml(passage)}</div></details>`;
+            shownMaterial.add(passage.id);
+        }
+        html += `<article class="rv" data-state="${state}" data-flag="${item.flagged ? 1 : 0}">
+            <header><span class="rv__num">Question ${qNum(i)}</span>${item.flagged ? '<span class="rv__tag">Flagged</span>' : ''}<span class="rv__tag rv__tag--${state}">${label}</span></header>
+            ${material}
+            <p class="rv__q">${cbtEsc(item.questionText)}</p>
+            ${item.type === 'theory' ? reviewWritten(item) : `<ul class="rv__opts">${reviewOptions(item)}</ul>`}
+        </article>`;
     });
+    if (section) html += '</section>';
+    list.innerHTML = html + '<p class="rv-empty" hidden></p>';
 
-    container.style.display = 'block';
-    container.scrollIntoView({ behavior: 'smooth' });
+    const filters = [
+        ['all', 'All', () => true, ''],
+        ['missed', 'Missed', el => el.dataset.state === 'bad' || el.dataset.state === 'part', 'You did not miss any marked question.'],
+        ['flagged', 'Flagged', el => el.dataset.flag === '1', 'You did not flag any question.']
+    ];
+    const bar = document.getElementById('review-filter');
+    bar.innerHTML = '<i class="glide__thumb" aria-hidden="true"></i>' +
+        filters.map(f => `<button type="button" data-f="${f[0]}">${f[1]}</button>`).join('');
+    setGlide(bar, 0);
+    bar.onclick = e => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const index = filters.findIndex(f => f[0] === btn.dataset.f);
+        const [, , keep, emptyText] = filters[index];
+        setGlide(bar, index);
+        list.querySelectorAll('.rv').forEach(el => { el.hidden = !keep(el); });
+        list.querySelectorAll('.rv-group').forEach(g => { g.hidden = !g.querySelector('.rv:not([hidden])'); });
+        const empty = list.querySelector('.rv-empty');
+        empty.hidden = !!list.querySelector('.rv:not([hidden])');
+        empty.textContent = emptyText;
+        slideIn(list, 1);
+    };
+    document.getElementById('review-container').style.display = 'block';
 }
 
 function getGradeFromPct(pct) {
@@ -1086,6 +1223,7 @@ function showError(msg) {
 }
 
 window.startTest      = startTest;
+window.goToSection    = goToSection;
 window.nextQuestion   = nextQuestion;
 window.prevQuestion   = prevQuestion;
 window.toggleFlag     = toggleFlag;

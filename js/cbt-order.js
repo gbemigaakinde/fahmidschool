@@ -45,6 +45,11 @@ function groupedSeededShuffle(list, seedStr) {
     return seededShuffle(units, seedStr).reduce((a, u) => a.concat(u), []);
 }
 
+// Objective questions first (Section A), then theory questions (Section B). Order inside each is kept.
+function cbtSectionOrder(list) {
+    return list.filter(q => q.type !== 'theory').concat(list.filter(q => q.type === 'theory'));
+}
+
 function shuffleQuestionOptions(q, seedStr) {
     if (q.type === 'theory') return q;
     const letters = ['A', 'B', 'C', 'D'];
