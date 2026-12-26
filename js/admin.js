@@ -7657,6 +7657,18 @@ async function loadDashboardStats() {
 /* ======================================== 
    TEACHERS MANAGEMENT 
 ======================================== */
+/**
+ * Hides a section's list while its form is open, then returns the admin to the
+ * same place in the list when the form closes.
+ */
+function setFormOpen(sectionId, open) {
+  const section = document.getElementById(sectionId);
+  if (!section || section.classList.contains('is-form-open') === open) return;
+  if (open) section.dataset.listScroll = window.scrollY;
+  section.classList.toggle('is-form-open', open);
+  window.scrollTo(0, open ? 0 : Number(section.dataset.listScroll) || 0);
+}
+
 function showTeacherForm() {
   const form = document.getElementById('teacher-form');
   if (!form) return;
@@ -7696,6 +7708,7 @@ function showTeacherForm() {
   const editNote = document.getElementById('teacher-credentials-edit-note');
   if (editNote) editNote.style.display = 'none';
 
+  setFormOpen('teachers', true);
   form.style.display = 'block';
   document.getElementById('teacher-name')?.focus();
 
@@ -7704,6 +7717,7 @@ function showTeacherForm() {
 
 function cancelTeacherForm() {
   document.getElementById('teacher-form').style.display = 'none';
+  setFormOpen('teachers', false);
   document.getElementById('add-teacher-form').reset();
   document.getElementById('teacher-id').value = '';
   document.getElementById('teacher-form-title').innerHTML = '<i data-lucide="user-plus" style="width:16px;height:16px;"></i> Add New Teacher';
@@ -7859,6 +7873,7 @@ document.addEventListener('DOMContentLoaded', () => {
       freshForm.reset();
       document.getElementById('teacher-id').value = '';
       document.getElementById('teacher-form').style.display = 'none';
+      setFormOpen('teachers', false);
 
       await loadTeachers();
       await loadDashboardStats();
@@ -8150,6 +8165,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Reset form and hide
       freshForm.reset();
       document.getElementById('pupil-form').style.display = 'none';
+      setFormOpen('pupils', false);
       
       // Reload data
       await loadPupils();
@@ -8414,6 +8430,7 @@ async function editTeacher(uid) {
     document.getElementById('teacher-form-title').innerHTML = `<i data-lucide="pencil" style="width:16px;height:16px;"></i> Edit Teacher: ${data.name}`;
     document.getElementById('save-teacher-btn').textContent = 'Update Teacher';
 
+    setFormOpen('teachers', true);
     document.getElementById('teacher-form').style.display = 'block';
     document.getElementById('teacher-name')?.focus();
 
@@ -8883,12 +8900,14 @@ async function showPupilForm(isEditing = false) {
   }
   // If isEditing=true, credentials state is already set by editPupil() before this call
 
+  setFormOpen('pupils', true);
   form.style.display = 'block';
   document.getElementById('pupil-first-name')?.focus();
 }
 
 function cancelPupilForm() {
   document.getElementById('pupil-form').style.display = 'none';
+  setFormOpen('pupils', false);
   document.getElementById('add-pupil-form').reset();
   document.getElementById('pupil-id').value = '';
 
