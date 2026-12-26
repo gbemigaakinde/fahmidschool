@@ -14,8 +14,14 @@
  * message is waiting, unless the admin typed a short phone message of their own.
  * Some alerts greet the person by name (pupil: first name, teacher: full name).
  *
+ * Timing:
+ *   "Send now"  the first batch of phone alerts goes at once.
+ *   Scheduled   the letter's createdAt is the chosen time, so portals do not show it
+ *               (or even read it) before then.
  * Phone alerts are sent in small batches (to stay inside Cloudflare's free limits).
- * The first batch goes at once; the every-minute cron job sends the rest.
+ * An alarm (AnnouncementScheduler in index.js) wakes the server at the exact time
+ * something is due and until the queue is empty. The cron job runs only once a day,
+ * at 7:00 AM Nigerian time, to remove expired letters and catch anything left over.
  *
  * Firestore collections written only by this server:
  *   push_subscriptions, push_jobs, announcement_reads
@@ -32,6 +38,10 @@ const MAX_TRIES = 3;
 const LEASE_MS = 2 * 60 * 1000;
 const JOB_MAX_AGE_MS = 24 * 3600 * 1000;
 const PEOPLE = ['teacher', 'pupil'];
+const FEED_SIZE = 40;
+const FEED_CACHE_MS = 60 * 1000;            // one database read of the letters serves everyone for a minute
+const CLASS_CACHE_MS = 10 * 60 * 1000;
+const MAX_SCHEDULE_MS = 366 * 24 * 3600 * 1000;
 
 // Wording for "there is a letter on your portal". Some carry the person's name, some do not.
 const NOTICES = [
@@ -81,37 +91,51 @@ const fields = names => ({ fields: names.map(f => ({ fieldPath: f })) });
 
 /* ───────────── who receives it ───────────── */
 
+// Reads exactly the listed records in one request (missing ones are skipped).
+async function getMany(env, d, paths, mask) {
+  if (!paths.length) return [];
+  const req = { documents: paths.map(p => d.wDelete(env, p).delete) };
+  if (mask) req.mask = { fieldPaths: mask };
+  const rows = await d.fsFetch(env, d.docBase(env) + ':batchGet', { method: 'POST', body: JSON.stringify(req) });
+  return rows.filter(r => r.found).map(r => {
+    const parts = r.found.name.split('/');
+    return { id: parts.pop(), collection: parts.pop(), data: d.fromFields(r.found.fields || {}) };
+  });
+}
+const where = (field, op, value) => ({ where: { fieldFilter: { field: { fieldPath: field }, op, value } } });
+const str = v => ({ stringValue: v });
+
 // Device ids (push_subscriptions) for an audience, and the names used to greet their owners.
-// People who have left the school are skipped.
+// People who have left the school are skipped. Only the records of the people concerned are
+// read, never the whole pupil or teacher list.
 async function targetsFor(env, d, audience) {
   const select = fields(['uid', 'role']);
-  const names = {};
-  if (audience.startsWith('user:')) {
-    const uid = audience.slice(5);
-    const [subs, pupil, teacher] = await Promise.all([
-      d.fsQuery(env, 'push_subscriptions', [['uid', uid]], 50, ['uid', 'role']),
-      d.fsGet(env, 'pupils/' + uid), d.fsGet(env, 'teachers/' + uid)
-    ]);
-    const active = teacher || (pupil && !departed(pupil.data));
-    if (!active || !subs.length) return { ids: [], names };
-    names[uid] = teacher ? teacherName(teacher.data) : pupilName(pupil.data);
-    return { ids: subs.map(s => s.id), names };
-  }
-  const role = audience === 'teachers' ? 'teacher'
-    : (audience === 'pupils' || audience.startsWith('class:')) ? 'pupil' : null;
-  const where = role ? { where: { fieldFilter: { field: { fieldPath: 'role' }, op: 'EQUAL', value: { stringValue: role } } } } : {};
-  const subs = await query(env, d, 'push_subscriptions', Object.assign({ select }, where));
-  if (!subs.length) return { ids: [], names };
+  const nameFields = ['class', 'status', 'isActive', 'name', 'firstName'];
+  let subs, people;
 
-  const [pupils, teachers] = await Promise.all([
-    role === 'teacher' ? [] : query(env, d, 'pupils', { select: fields(['class', 'status', 'isActive', 'name', 'firstName']) }),
-    role === 'pupil' ? [] : query(env, d, 'teachers', { select: fields(['name']) })
-  ]);
-  const classId = audience.startsWith('class:') ? audience.slice(6) : null;
-  const allowed = new Map(teachers.map(t => [t.id, teacherName(t.data)]));
-  pupils.forEach(p => {
-    if (!departed(p.data) && (!classId || classIdOf(p.data) === classId)) allowed.set(p.id, pupilName(p.data));
+  if (audience.startsWith('class:')) {
+    people = (await query(env, d, 'pupils', Object.assign({ select: fields(nameFields) },
+      where('class.id', 'EQUAL', str(audience.slice(6)))))).map(p => Object.assign({ collection: 'pupils' }, p));
+    const uids = people.filter(p => !departed(p.data)).map(p => p.id);
+    const chunks = [];
+    for (let i = 0; i < uids.length; i += 30) chunks.push(uids.slice(i, i + 30));   // the database takes 30 at most
+    subs = (await Promise.all(chunks.map(c => query(env, d, 'push_subscriptions',
+      Object.assign({ select }, where('uid', 'IN', { arrayValue: { values: c.map(str) } })))))).flat();
+  } else {
+    const uid = audience.startsWith('user:') ? audience.slice(5) : null;
+    const role = audience === 'teachers' ? 'teacher' : audience === 'pupils' ? 'pupil' : null;
+    subs = await query(env, d, 'push_subscriptions', Object.assign({ select },
+      uid ? where('uid', 'EQUAL', str(uid)) : role ? where('role', 'EQUAL', str(role)) : {}));
+    const owners = new Set(subs.map(s => (s.data.role === 'teacher' ? 'teachers/' : 'pupils/') + s.data.uid));
+    people = await getMany(env, d, Array.from(owners), nameFields);
+  }
+
+  const allowed = new Map();
+  people.forEach(p => {
+    if (p.collection === 'teachers') allowed.set(p.id, teacherName(p.data));
+    else if (!departed(p.data)) allowed.set(p.id, pupilName(p.data));
   });
+  const names = {};
   const mine = subs.filter(s => allowed.has(s.data.uid));
   mine.forEach(s => { names[s.data.uid] = allowed.get(s.data.uid); });
   return { ids: mine.map(s => s.id), names };
@@ -121,13 +145,14 @@ async function targetsFor(env, d, audience) {
 
 async function processJob(env, d, jobId, budget) {
   const job = await d.fsGet(env, 'push_jobs/' + jobId);
-  if (!job) return 0;
+  if (!job) return { used: 0, more: false };
   const j = job.data;
-  if (j.leaseUntil && j.leaseUntil > new Date()) return 0;           // another run is busy with it
+  if (j.createdAt > Date.now()) return { used: 0, more: true };                        // scheduled: not due yet
+  if (j.leaseUntil && j.leaseUntil > new Date()) return { used: 0, more: true };       // another run is busy with it
   try {
     await d.fsCommit(env, [d.wUpdate(env, 'push_jobs/' + jobId,
       { leaseUntil: new Date(Date.now() + LEASE_MS) }, job.updateTime)]);
-  } catch (e) { return 0; }                                           // someone else got there first
+  } catch (e) { return { used: 0, more: true }; }                                      // someone else got there first
 
   const ann = await d.fsGet(env, 'announcements/' + jobId);
   const now = Date.now();
@@ -136,16 +161,23 @@ async function processJob(env, d, jobId, budget) {
     if (ann) writes.push(d.wUpdate(env, 'announcements/' + jobId,
       { push: { status: 'stopped', total: j.total, sent: j.sent, failed: j.total - j.sent } }));
     await d.fsCommit(env, writes);
-    return 0;
+    return { used: 0, more: false };
+  }
+
+  // A scheduled message picks its phones now, at sending time, not when it was written.
+  if (!j.pending) {
+    const t = await targetsFor(env, d, j.audience);
+    Object.assign(j, { pending: t.ids, names: t.names, total: t.ids.length, sent: 0, failed: 0, tries: {} });
+    if (!t.ids.length) {
+      await d.fsCommit(env, [d.wDelete(env, 'push_jobs/' + jobId),
+        d.wUpdate(env, 'announcements/' + jobId, { push: { status: 'done', total: 0, sent: 0, failed: 0 } })]);
+      return { used: 0, more: false };
+    }
+    await d.fsCommit(env, [d.wUpdate(env, 'push_jobs/' + jobId, { pending: j.pending, names: j.names, total: j.total })]);
   }
 
   const ids = j.pending.slice(0, budget);
-  const rows = await d.fsFetch(env, d.docBase(env) + ':batchGet', {
-    method: 'POST',
-    body: JSON.stringify({ documents: ids.map(id => d.wDelete(env, 'push_subscriptions/' + id).delete) })
-  });
-  const subs = new Map(rows.filter(r => r.found).map(r =>
-    [r.found.name.split('/').pop(), d.fromFields(r.found.fields || {})]));
+  const subs = new Map((await getMany(env, d, ids.map(id => 'push_subscriptions/' + id))).map(r => [r.id, r.data]));
 
   const ttl = Math.max(60, Math.min(3 * 86400,
     j.expiresAt ? Math.floor((j.expiresAt - now) / 1000) : 3 * 86400));
@@ -174,28 +206,55 @@ async function processJob(env, d, jobId, budget) {
   writes.push(d.wUpdate(env, 'announcements/' + jobId,
     { push: { status: pending.length ? 'sending' : 'done', total: j.total, sent, failed } }));
   await d.fsCommit(env, writes);
-  return ids.length;
+  return { used: ids.length, more: pending.length > 0 };
 }
 
-/** Runs from the cron job: sends waiting alerts, and once an hour removes expired announcements. */
-export async function runAnnouncementCron(env, d, scheduledTime) {
-  if (pushConfigured(env)) {
-    let budget = Number(env.PUSH_BATCH) || DEFAULT_BATCH;
-    const jobs = await query(env, d, 'push_jobs',
-      { select: fields(['createdAt']), orderBy: [{ field: { fieldPath: 'createdAt' } }], limit: 3 });
-    for (const job of jobs) {
-      if (budget <= 0) break;
-      budget -= await processJob(env, d, job.id, budget);
-    }
+/**
+ * Sends everything that is due. A job's createdAt is the time it is due.
+ * Returns when to wake up next (milliseconds), or null when nothing is waiting.
+ */
+export async function runQueue(env, d) {
+  if (!pushConfigured(env)) return null;
+  const next = () => query(env, d, 'push_jobs',
+    { select: fields(['createdAt', 'leaseUntil']), orderBy: [{ field: { fieldPath: 'createdAt' } }], limit: 3 });
+  const jobs = await next();
+  if (!jobs.length) return null;
+
+  let budget = Number(env.PUSH_BATCH) || DEFAULT_BATCH;
+  for (const job of jobs) {
+    if (budget <= 0 || job.data.createdAt > Date.now()) break;
+    budget -= (await processJob(env, d, job.id, budget)).used;
   }
-  if (new Date(scheduledTime || Date.now()).getUTCMinutes() === 0) {
-    const old = await query(env, d, 'announcements', {
-      where: { fieldFilter: { field: { fieldPath: 'expiresAt' }, op: 'LESS_THAN_OR_EQUAL', value: { timestampValue: new Date().toISOString() } } },
-      select: fields(['expiresAt']), limit: 100
-    });
-    if (old.length) await d.fsCommit(env, old.flatMap(a =>
+  const left = await next();
+  if (!left.length) return null;
+  const soon = Date.now() + 2000;
+  return Math.min(...left.map(j => Math.max(soon, +j.data.createdAt, +(j.data.leaseUntil || 0))));
+}
+
+// Asks the alarm to wake the server at a given time (it keeps the earliest one).
+async function wake(env, at) {
+  if (!env.SCHEDULER) return false;
+  try {
+    const stub = env.SCHEDULER.get(env.SCHEDULER.idFromName('announcements'));
+    const res = await stub.fetch('https://scheduler/wake', { method: 'POST', body: JSON.stringify({ at }) });
+    return res.ok;
+  } catch (e) {
+    console.warn('Could not set the alarm:', e.message);
+    return false;
+  }
+}
+
+/** Runs once a day (7:00 AM Nigerian time): removes expired letters and restarts any waiting work. */
+export async function runAnnouncementCron(env, d) {
+  const old = await query(env, d, 'announcements', Object.assign({ select: fields(['expiresAt']), limit: 200 },
+    where('expiresAt', 'LESS_THAN_OR_EQUAL', { timestampValue: new Date().toISOString() })));
+  if (old.length) {
+    await d.fsCommit(env, old.flatMap(a =>
       [d.wDelete(env, 'announcements/' + a.id), d.wDelete(env, 'push_jobs/' + a.id)]));
+    clearCaches();
   }
+  const at = await runQueue(env, d);
+  if (at) await wake(env, at);
 }
 
 /* ───────────── routes ───────────── */
@@ -225,11 +284,20 @@ async function publish(env, request, body, d, ctx) {
   const configured = pushConfigured(env);
   if (channel !== 'portal' && !configured) bad('Phone alerts are not set up on the server yet (VAPID keys are missing).');
 
+  let sendAt = null;                          // null = send now
+  if (body.sendAt) {
+    sendAt = new Date(body.sendAt);
+    if (isNaN(sendAt) || sendAt <= new Date()) bad('The scheduled time must be in the future.');
+    if (sendAt - Date.now() > MAX_SCHEDULE_MS) bad('Schedule within one year from today.');
+  }
+
   let expiresAt = null;
   if (body.expiresAt) {
     expiresAt = new Date(body.expiresAt);
     if (isNaN(expiresAt) || expiresAt <= new Date()) bad('The expiry date must be in the future.');
+    if (sendAt && expiresAt <= sendAt) bad('The expiry date must be after the scheduled time.');
   }
+  if (sendAt && configured && !env.SCHEDULER) bad('Scheduling is not set up on the server yet. Please redeploy the server.');
 
   // The same form sent twice (double tap, weak network) must not create two announcements.
   const id = /^[A-Za-z0-9]{16,40}$/.test(body.requestId || '') ? body.requestId : bad('Please reload the page and try again.');
@@ -241,49 +309,93 @@ async function publish(env, request, body, d, ctx) {
     throw new d.HttpError(409, 'Nobody in this group has turned on phone alerts yet, so nothing was sent. Choose "Portal" or "Portal and phone".');
   }
 
-  const now = new Date();
-  const record = { title, content, targetAudience: audience, priority, channel, createdAt: now, createdBy: user.uid };
+  const due = sendAt || new Date();
+  // createdAt is when the letter goes out, so a scheduled one stays out of the portals until then.
+  const record = { title, content, targetAudience: audience, priority, channel, createdAt: due, createdBy: user.uid };
+  if (sendAt) record.scheduled = true;
   if (expiresAt) record.expiresAt = expiresAt;
   if (phoneText) record.phoneText = phoneText;
   if (configured) {
-    record.push = { status: targets.length ? 'sending' : 'done', total: targets.length, sent: 0, failed: 0 };
+    record.push = { status: sendAt ? 'scheduled' : targets.length ? 'sending' : 'done', total: targets.length, sent: 0, failed: 0 };
   }
   const writes = [d.wSet(env, 'announcements/' + id, record, { mustNotExist: true })];
-  if (targets.length) {
-    writes.push(d.wSet(env, 'push_jobs/' + id, {
-      pending: targets, tries: {}, total: targets.length, sent: 0, failed: 0, leaseUntil: new Date(0),
-      createdAt: now, expiresAt, names, title: (priority === 'urgent' ? 'URGENT: ' : '') + (ownWords ? title : 'Fahmid School'),
+  const queued = configured && (sendAt || targets.length);
+  if (queued) {
+    const job = {
+      createdAt: due, expiresAt, audience, leaseUntil: new Date(0), tries: {}, total: targets.length, sent: 0, failed: 0,
+      title: (priority === 'urgent' ? 'URGENT: ' : '') + (ownWords ? title : 'Fahmid School'),
       body: phoneText, priority
-    }));
+    };
+    if (!sendAt) Object.assign(job, { pending: targets, names });      // a scheduled job picks its phones later
+    writes.push(d.wSet(env, 'push_jobs/' + id, job));
   }
   await d.fsCommit(env, writes);
+  clearCaches();
 
-  if (targets.length) {
+  if (queued && sendAt) {
+    // If the alarm cannot be set, the daily cron still sends it, but late: tell the admin.
+    const alarm = await wake(env, +sendAt);
+    return { ok: true, id, devices: targets.length, scheduledFor: sendAt.toISOString(), alarm };
+  }
+  if (queued) {
     const first = processJob(env, d, id, Number(env.PUSH_BATCH) || DEFAULT_BATCH)
-      .catch(e => console.warn('First push batch failed (the cron will retry):', e.message));
+      .then(r => r.more && wake(env, Date.now() + 2000))
+      .catch(e => { console.warn('First push batch failed (will retry):', e.message); return wake(env, Date.now() + LEASE_MS + 1000); });
     if (ctx && ctx.waitUntil) ctx.waitUntil(first); else await first;
   }
-  return { ok: true, id, devices: targets.length };
+  return { ok: true, id, devices: targets.length, scheduledFor: sendAt ? sendAt.toISOString() : null };
+}
+
+/* ───────────── portal letters (cached) ───────────── */
+
+let feedCache = null;
+const classCache = new Map();
+export function clearCaches() { feedCache = null; classCache.clear(); }
+
+async function recentLetters(env, d) {
+  if (feedCache && feedCache.exp > Date.now()) return feedCache.rows;
+  const rows = await query(env, d, 'announcements', Object.assign({
+    orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }], limit: FEED_SIZE
+  }, where('createdAt', 'LESS_THAN_OR_EQUAL', { timestampValue: new Date().toISOString() })));
+  feedCache = { rows, exp: Date.now() + FEED_CACHE_MS };
+  return rows;
+}
+
+async function classOf(env, d, uid) {
+  const hit = classCache.get(uid);
+  if (hit && hit.exp > Date.now()) return hit.id;
+  const pupil = await d.fsGet(env, 'pupils/' + uid);
+  const id = pupil ? classIdOf(pupil.data) : null;
+  if (classCache.size > 2000) classCache.clear();
+  classCache.set(uid, { id, exp: Date.now() + CLASS_CACHE_MS });
+  return id;
 }
 
 async function feed(env, request, body, d) {
   const user = await d.requireUser(env, request, PEOPLE);
   const keys = new Set(['all', user.role === 'teacher' ? 'teachers' : 'pupils', 'user:' + user.uid]);
-  const [rows, reads, pupil] = await Promise.all([
-    query(env, d, 'announcements', { orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }], limit: 60 }),
+  const openId = typeof body.openId === 'string' && isId(body.openId) ? body.openId : null;
+  const [recent, reads, classId] = await Promise.all([
+    recentLetters(env, d),
     d.fsGet(env, 'announcement_reads/' + user.uid),
-    user.role === 'pupil' ? d.fsGet(env, 'pupils/' + user.uid) : null
+    user.role === 'pupil' ? classOf(env, d, user.uid) : null
   ]);
-  const classId = pupil && classIdOf(pupil.data);
   if (classId) keys.add('class:' + classId);
   const read = new Set((reads && reads.data.ids) || []);
   const now = new Date();
+
+  // A tapped alert may be newer than the cached list (a scheduled letter that just went out).
+  let rows = recent;
+  if (openId && !recent.some(r => r.id === openId)) {
+    const one = await d.fsGet(env, 'announcements/' + openId);
+    if (one && one.data.createdAt <= now) rows = [{ id: openId, data: one.data }, ...recent];
+  }
 
   const items = rows.filter(r => {
     const a = r.data;
     if (!keys.has(a.targetAudience || 'all')) return false;
     if (a.expiresAt && a.expiresAt <= now) return false;
-    return a.channel !== 'phone' || r.id === body.openId;   // phone-only shows only when its alert is tapped
+    return a.channel !== 'phone' || r.id === openId;   // phone-only shows only when its alert is tapped
   }).map(r => ({
     id: r.id, title: r.data.title || '', content: r.data.content || '', priority: r.data.priority || 'normal',
     audience: String(r.data.targetAudience || 'all').split(':')[0],

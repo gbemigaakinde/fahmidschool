@@ -34,7 +34,7 @@
 
 import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
 import { handleStorage, archiveHelpers } from './storage.js';
-import { handleAnnouncements, runAnnouncementCron } from './announcements.js';
+import { handleAnnouncements, runAnnouncementCron, runQueue } from './announcements.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -55,10 +55,38 @@ class HttpError extends Error {
 const announceDeps = () => ({ requireUser, HttpError, rateLimit, fsGet, fsQuery, fsCommit, fsFetch, docBase,
   wSet, wUpdate, wDelete, fromFields });
 
+// One small alarm clock (a Cloudflare Durable Object). It wakes at the exact time a scheduled
+// message is due, and again every few seconds while phone alerts are still waiting to be sent.
+export class AnnouncementScheduler {
+  constructor(state, env) { this.state = state; this.env = env; }
+
+  async setEarliest(at) {
+    const current = await this.state.storage.getAlarm();
+    if (current === null || at < current) await this.state.storage.setAlarm(at);
+  }
+
+  async fetch(request) {
+    const { at } = await request.json();
+    await this.setEarliest(Number(at) || Date.now());
+    return new Response('ok');
+  }
+
+  async alarm() {
+    let next;
+    try {
+      next = await runQueue(this.env, announceDeps());
+    } catch (e) {
+      console.error('Scheduled send error:', e && e.stack ? e.stack : e);
+      next = Date.now() + 60 * 1000;           // try again in a minute
+    }
+    if (next) await this.setEarliest(next);
+  }
+}
+
 export default {
-  // Cron job (see "triggers" in wrangler.jsonc): sends waiting phone alerts.
+  // Cron job (see "triggers" in wrangler.jsonc): once a day at 7:00 AM Nigerian time.
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runAnnouncementCron(env, announceDeps(), event.scheduledTime)
+    ctx.waitUntil(runAnnouncementCron(env, announceDeps())
       .catch(e => console.error('Announcement cron error:', e && e.stack ? e.stack : e)));
   },
 
