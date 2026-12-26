@@ -363,10 +363,9 @@ async function gatherFinancialData() {
     // Get payment transactions for timing analysis
     const encodedSession = session.replace(/\//g, '-');
     
-    const transactionsSnap = await db.collection('payment_transactions')
+    const transactionsSnap = await window.finance._fromServer(db.collection('payment_transactions')
       .where('session', '==', session)
-      .where('term', '==', term)
-      .get();
+      .where('term', '==', term));
     
     const transactions = [];
     const paymentMethods = {};

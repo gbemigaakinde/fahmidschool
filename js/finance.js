@@ -1,8 +1,8 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Finance Management Module
- * @version 6.1.0
- * @date 2026-12-24
+ * @version 6.2.0
+ * @date 2026-12-26
  *
  * This file is the ONE place where fees, arrears, balances and payments are
  * calculated. The admin portal, the pupil portal and the receipt page all
@@ -524,7 +524,7 @@ const finance = {
   async getCashReceived(session, term = null) {
     let query = db.collection('payment_transactions').where('session', '==', session);
     if (term) query = query.where('term', '==', term);
-    const snap = await query.get();
+    const snap = await this._fromServer(query);
     return snap.docs.map(d => d.data()).filter(t => !t.reversed)
       .reduce((a, t) => a + Math.max(0, Math.round(Number(t.amountPaid) || 0)), 0);
   },
@@ -653,39 +653,25 @@ const finance = {
    * Works out every pupil for one term. Pupils, payments, fees and settings are read ONCE, together,
    * and the normal calculation above then runs on that copy, so there is no second set of fee rules.
    * The copy lives only for this call: the next report reads fresh data again.
-   * A failed bulk read throws, so a report is never built from half the records.
+   * A failed bulk read, or one answered offline, throws, so a report is never built from missing records.
    */
   async calculateAll(session, term, classId = null) {
     let pupilQuery = db.collection('pupils');
     if (classId) pupilQuery = pupilQuery.where('class.id', '==', classId);
     const [pupilsSnap, paymentsSnap, feesSnap, settings] = await Promise.all([
-      pupilQuery.get(),
-      db.collection('payments').get(),
-      db.collection('fee_structures').get(),
+      this._fromServer(pupilQuery),
+      this._fromServer(db.collection('payments')),
+      this._fromServer(db.collection('fee_structures')),
       this._read('settings', 'current')
     ]);
 
     const pupils = new Map(pupilsSnap.docs.map(d => [d.id, d.data()]));
     const fees = new Map(feesSnap.docs.map(d => [d.id, d.data()]));
-    const payments = new Map(), byPupil = new Map();
-    paymentsSnap.docs.forEach(d => {
-      const data = d.data();
-      payments.set(d.id, data);
-      if (!byPupil.has(data.pupilId)) byPupil.set(data.pupilId, []);
-      byPupil.get(data.pupilId).push(data);
-    });
-    const period = settings && this.sessionStartYear(settings.session) && FINANCE_TERMS[settings.term]
-      ? { session: settings.session, term: settings.term } : null;
+    const payments = new Map(paymentsSnap.docs.map(d => [d.id, d.data()]));
 
-    const calc = Object.assign(Object.create(this), {
-      _pupil: async id => pupils.get(id) || null,
-      _paymentsOf: async id => byPupil.get(id) || [],
-      _read: async (collection, id) => {
-        if (collection !== 'payments') throw new Error(`${collection} is not loaded for reports`);
-        return payments.get(id) || null;
-      },
-      _feeData: async id => fees.get(`fee_${id}`) || null,
-      _currentPeriod: async () => period
+    const calc = this._onCopy({
+      pupils, payments, fees, settings,
+      readMissing: async () => null        // every record was loaded, so "not here" means "no record"
     });
 
     return await this._mapLimit(pupilsSnap.docs, 25, async (d) => {
@@ -697,6 +683,116 @@ const finance = {
         return { id: d.id, data, result: null, error };
       }
     });
+  },
+
+  /**
+   * The normal calculation, running on records that were loaded beforehand instead of reading them
+   * one at a time. `readMissing(id)` answers for a payment record that is not among them.
+   */
+  _onCopy({ pupils, payments, fees, settings, readMissing }) {
+    const byPupil = new Map();
+    payments.forEach(data => {
+      if (!data) return;
+      if (!byPupil.has(data.pupilId)) byPupil.set(data.pupilId, []);
+      byPupil.get(data.pupilId).push(data);
+    });
+    const period = settings && this.sessionStartYear(settings.session) && FINANCE_TERMS[settings.term]
+      ? { session: settings.session, term: settings.term } : null;
+
+    return Object.assign(Object.create(this), {
+      _pupil: async id => pupils.get(id) || null,
+      _paymentsOf: async id => byPupil.get(id) || [],
+      _read: async (collection, id) => {
+        if (collection !== 'payments') throw new Error(`${collection} is not loaded for this calculation`);
+        if (!payments.has(id)) payments.set(id, await readMissing(id));
+        return payments.get(id);
+      },
+      _feeData: async id => fees.get(`fee_${id}`) || null,
+      _currentPeriod: async () => period
+    });
+  },
+
+  // Offline, a query answers from an empty local cache instead of failing. That must never be
+  // taken to mean "no payments", so anything that did not come from the server is refused.
+  async _fromServer(query) {
+    const snap = await query.get();
+    if (snap.metadata && snap.metadata.fromCache) {
+      throw new Error('Could not reach the database. Check your internet and try again.');
+    }
+    return snap;
+  },
+
+  /**
+   * One pupil for one term, the same answer as calculateCurrentOutstanding, but with the records
+   * asked for together instead of one after another. Nothing is kept: every call reads afresh.
+   * Returns { pupil, result }.
+   */
+  async calculatePupil(pupilId, session, term) {
+    const previous = this.termNumber(term) === 1
+      ? { session: this.getPreviousSessionName(session), term: 'Third Term' }
+      : { session, term: FINANCE_TERM_NAMES[this.termNumber(term) - 2] };
+    const likely = [this.paymentDocId(pupilId, session, term)];
+    if (previous.session) likely.push(this.paymentDocId(pupilId, previous.session, previous.term));
+
+    const [pupil, paymentsSnap, feesSnap, settings, ...direct] = await Promise.all([
+      this._pupil(pupilId),
+      this._fromServer(db.collection('payments').where('pupilId', '==', pupilId)),
+      this._fromServer(db.collection('fee_structures')),
+      this._read('settings', 'current'),
+      ...likely.map(id => this._read('payments', id))
+    ]);
+    if (!pupil) throw new Error('Pupil record not found');
+
+    // This term's and last term's records are also read by name, in case an old one has no pupilId.
+    const payments = new Map(likely.map((id, i) => [id, direct[i]]));
+    paymentsSnap.docs.forEach(d => payments.set(d.id, d.data()));
+
+    const calc = this._onCopy({
+      pupils: new Map([[pupilId, pupil]]),
+      payments,
+      fees: new Map(feesSnap.docs.map(d => [d.id, d.data()])),
+      settings,
+      readMissing: id => this._read('payments', id)
+    });
+    return { pupil, result: await calc.calculateCurrentOutstanding(pupilId, session, term) };
+  },
+
+  /**
+   * Every graduate who still owes. Their pupil records and payment records are read in a few
+   * large requests (30 pupils per request), not pupil by pupil.
+   * Returns { owing, failed }.
+   */
+  async calculateFormer(session, term) {
+    const [pupilsSnap, settings] = await Promise.all([
+      this._fromServer(db.collection('pupils').where('status', '==', 'alumni')),
+      this._read('settings', 'current')
+    ]);
+    const ids = pupilsSnap.docs.map(d => d.id);
+    const groups = [];
+    for (let i = 0; i < ids.length; i += 30) groups.push(ids.slice(i, i + 30));
+    const snaps = await this._mapLimit(groups, 6,
+      group => this._fromServer(db.collection('payments').where('pupilId', 'in', group)));
+
+    const payments = new Map();
+    snaps.forEach(snap => snap.docs.forEach(d => payments.set(d.id, d.data())));
+    const calc = this._onCopy({
+      pupils: new Map(pupilsSnap.docs.map(d => [d.id, d.data()])),
+      payments, fees: new Map(), settings,   // a graduate's debt comes only from their own records
+      readMissing: async () => null
+    });
+
+    const owing = [];
+    let failed = 0;
+    await this._mapLimit(ids, 25, async id => {
+      try {
+        const r = await calc.calculateCurrentOutstanding(id, session, term);
+        if (!r.reason && r.balance > 0) owing.push(r);
+      } catch (error) {
+        console.error('Could not check former pupil:', id, error);
+        failed++;
+      }
+    });
+    return { owing, failed };
   },
 
   async getOutstandingFeesReport(classId = null, session, term = null) {

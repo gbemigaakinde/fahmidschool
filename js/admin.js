@@ -4272,33 +4272,42 @@ console.log('✓ Missing section loaders restored');
    FINANCIAL MANAGEMENT SECTION LOADERS
 ======================================== */
 
+/** Fills a <select> with the classes, keeping the one already chosen. */
+function fillClassSelect(select, snapshot, extra = []) {
+  const chosen = select.value;
+  select.innerHTML = '';
+  select.add(new Option('-- Select Class --', ''));
+  snapshot.forEach(doc => {
+    const opt = new Option(doc.data().name, doc.id);
+    opt.dataset.className = doc.data().name;
+    select.add(opt);
+  });
+  extra.forEach(([value, label]) => select.add(new Option(label, value)));
+  select.value = [...select.options].some(o => o.value === chosen) ? chosen : '';
+}
+
 /**
  * Load Fee Management Section
  */
 async function loadFeeManagementSection() {
-  console.log('💰 Loading fee management section...');
-
   try {
-    // Target the section directly, not a non-existent nested .admin-card
     const feeSection = document.getElementById('fee-management');
+    if (feeSection) feeSection.style.display = 'block';
 
-    if (feeSection) {
-      feeSection.style.display = 'block';
-      console.log('✓ Fee management section forced visible');
-    } else {
-      console.error('❌ fee-management section not found in DOM');
-    }
+    // Classes, fees and settings are asked for together, and each is read only once.
+    const classes = db.collection('classes').orderBy('name').get();
+    const settings = window.getCurrentSettings().then(current => {
+      const sessionDisplay = document.getElementById('fee-session-display');
+      const termDisplay = document.getElementById('fee-term-display');
+      if (sessionDisplay) sessionDisplay.textContent = current.session;
+      if (termDisplay) termDisplay.textContent = current.term;
+      return current;
+    });
 
-    await populateFeeClassSelector();
-    const settings = await window.getCurrentSettings();
-
-    const sessionDisplay = document.getElementById('fee-session-display');
-    const termDisplay = document.getElementById('fee-term-display');
-    if (sessionDisplay) sessionDisplay.textContent = settings.session;
-    if (termDisplay) termDisplay.textContent = settings.term;
-
-    await loadFeeStructures();
-    console.log('✓ Fee management section loaded successfully');
+    await Promise.all([
+      populateFeeClassSelector(classes),
+      loadFeeStructures({ classes, settings })
+    ]);
 
   } catch (error) {
     console.error('❌ Error loading fee management:', error);
@@ -4309,26 +4318,15 @@ async function loadFeeManagementSection() {
 /**
  * Populate class selector for fee configuration
  */
-async function populateFeeClassSelector() {
+async function populateFeeClassSelector(classes) {
   const select = document.getElementById('fee-config-class');
   if (!select) return;
-  
+
   try {
-    const snapshot = await db.collection('classes').orderBy('name').get();
-    
-    select.innerHTML = '<option value="">-- Select Class --</option>';
-    
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      const opt = document.createElement('option');
-      opt.value = doc.id;
-      opt.textContent = data.name;
-      opt.dataset.className = data.name;
-      select.appendChild(opt);
-    });
-    
+    fillClassSelect(select, await (classes || db.collection('classes').orderBy('name').get()));
   } catch (error) {
     console.error('Error populating class selector:', error);
+    window.showToast?.('Failed to load classes', 'danger');
   }
 }
 
@@ -4356,17 +4354,22 @@ function feeTermsOf(data) {
 const sameFee = (a, b) => !!a && !!b && a.total === b.total &&
   FEE_FIELDS.every(([key]) => Number(a.fees[key] || 0) === Number(b.fees[key] || 0));
 
-/** Names of classes that have no fee for this term. */
-async function classesMissingFee(term) {
-  const [classes, fees] = await Promise.all([
-    db.collection('classes').get(), db.collection('fee_structures').get()
-  ]);
+/** Names of the classes that have no fee for this term, from records already read. */
+function unpricedClasses(classes, fees, term) {
   const byClass = {};
   fees.forEach(d => { byClass[d.id] = d.data(); });
   return classes.docs
     .filter(c => window.finance.feeForTerm(byClass[`fee_${c.id}`], term) === null)
     .map(c => c.data().name || c.id)
     .sort();
+}
+
+/** Names of classes that have no fee for this term. */
+async function classesMissingFee(term) {
+  const [classes, fees] = await Promise.all([
+    window.finance._fromServer(db.collection('classes')), window.finance._fromServer(db.collection('fee_structures'))
+  ]);
+  return unpricedClasses(classes, fees, term);
 }
 window.classesMissingFee = classesMissingFee;
 
@@ -4375,19 +4378,14 @@ function missingFeeText(names, term) {
   return `No ${term} fee is set for: ${list}.`;
 }
 
-async function renderFeeMissingNotice() {
+function renderFeeMissingNotice(classes, fees, term) {
   const box = document.getElementById('fee-missing-notice');
   if (!box) return;
-  box.hidden = true;
-  try {
-    const settings = await window.getCurrentSettings();
-    const names = await classesMissingFee(settings.term);
-    if (!names.length) return;
-    box.textContent = `${missingFeeText(names, settings.term)} Pupils in these classes cannot pay this term's fee until it is set. Old debts are still counted.`;
-    box.hidden = false;
-  } catch (e) {
-    console.warn('Could not check for missing fees:', e.message);
-  }
+  const names = unpricedClasses(classes, fees, term);
+  box.textContent = names.length
+    ? `${missingFeeText(names, term)} Pupils in these classes cannot pay this term's fee until it is set. Old debts are still counted.`
+    : '';
+  box.hidden = !names.length;
 }
 
 function feeTermBlock(data, term, entry, currentTerm) {
@@ -4415,19 +4413,37 @@ function feeTermBlock(data, term, entry, currentTerm) {
 /**
  *  Load Fee Structures (one card per class, three terms each)
  */
-async function loadFeeStructures() {
+let feeListRequest = 0;
+async function loadFeeStructures(preloaded = {}) {
   const container = document.getElementById('fee-structures-list');
   if (!container) return;
+  const request = ++feeListRequest;
 
-  container.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading fee structures…</p></div>';
-  renderFeeMissingNotice();
+  // On a return visit the cards already on screen stay while fresh figures are fetched.
+  // Every button on them reads the fee again before changing anything.
+  const refreshing = !!container.querySelector('.fee-structure-card');
+  if (refreshing) {
+    container.setAttribute('aria-busy', 'true');
+  } else {
+    container.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading fee structures…</p></div>';
+  }
 
   try {
+    const classes = preloaded.classes || db.collection('classes').get();
+    classes.catch(() => {});          // only the notice needs it, and it is awaited below
     const [snapshot, settings] = await Promise.all([
-      db.collection('fee_structures').get(), window.getCurrentSettings()
+      // Offline, this fails instead of answering "no fees yet" from an empty cache.
+      window.finance._fromServer(db.collection('fee_structures')), preloaded.settings || window.getCurrentSettings()
     ]);
+    if (request !== feeListRequest) return;   // a newer load has taken over
+
+    classes.then(list => {
+      if (request === feeListRequest) renderFeeMissingNotice(list, snapshot, settings.term);
+    }).catch(e => console.warn('Could not check for missing fees:', e.message));
+    container.removeAttribute('aria-busy');
 
     if (snapshot.empty) {
+      AdminUI.clearPagination(container);
       AdminUI.showEmpty(container, {
         art: 'coins',
         title: 'No fee structures yet',
@@ -4449,6 +4465,7 @@ async function loadFeeStructures() {
       items: Array.from(feesByClass.entries()),
       pageSize: 6,
       label: 'classes',
+      keepPage: refreshing,
       render: ([classId, fees]) => {
         // The record the money is calculated from is always fee_<classId>.
         const data = fees.find(f => f.id === `fee_${classId}`) || fees[0];
@@ -4483,7 +4500,10 @@ async function loadFeeStructures() {
     });
 
   } catch (error) {
+    if (request !== feeListRequest) return;
     console.error('❌ Error loading fee structures:', error);
+    container.removeAttribute('aria-busy');
+    AdminUI.clearPagination(container);
     AdminUI.showError(container, {
       title: 'Could not load fee structures',
       action: { label: 'Try again', onclick: 'loadFeeStructures()', secondary: true }
@@ -4630,18 +4650,19 @@ async function loadPaymentRecordingSection() {
   try {
     refreshPaymentPlaceholder();
 
-    // Populate class filter
-    await populatePaymentClassFilter();
-    
-    // Load current settings
-    const settings = await window.getCurrentSettings();
-    
-    const sessionDisplay = document.getElementById('payment-session-display');
-    const termDisplay = document.getElementById('payment-term-display');
-    
-    if (sessionDisplay) sessionDisplay.textContent = settings.session;
-    if (termDisplay) termDisplay.textContent = settings.term;
-    
+    const settings = window.getCurrentSettings().then(current => {
+      const sessionDisplay = document.getElementById('payment-session-display');
+      const termDisplay = document.getElementById('payment-term-display');
+      if (sessionDisplay) sessionDisplay.textContent = current.session;
+      if (termDisplay) termDisplay.textContent = current.term;
+    });
+
+    await Promise.all([populatePaymentClassFilter(), settings]);
+
+    // Coming back with a pupil still open: their figures are read again, never left as they were.
+    const open = document.getElementById('payment-form-container')?.style.display !== 'none';
+    if (open) await loadPupilPaymentStatus();
+
   } catch (error) {
     console.error('Error loading payment section:', error);
     window.showToast?.('Failed to load payment section', 'danger');
@@ -4654,73 +4675,62 @@ async function loadPaymentRecordingSection() {
 async function populatePaymentClassFilter() {
   const select = document.getElementById('payment-class-filter');
   if (!select) return;
-  
+
   try {
     const snapshot = await db.collection('classes').orderBy('name').get();
-    
-    select.innerHTML = '<option value="">-- Select Class --</option>';
-    
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      const opt = document.createElement('option');
-      opt.value = doc.id;
-      opt.textContent = data.name;
-      select.appendChild(opt);
-    });
-
     // Graduates and other former pupils have no class, but may still owe fees.
-    const former = document.createElement('option');
-    former.value = FORMER_PUPILS;
-    former.textContent = 'Former pupils who still owe';
-    select.appendChild(former);
-    
+    fillClassSelect(select, snapshot, [[FORMER_PUPILS, 'Former pupils who still owe']]);
   } catch (error) {
     console.error('Error populating class filter:', error);
+    window.showToast?.('Failed to load classes', 'danger');
   }
 }
 
 const FORMER_PUPILS = '__former__';
 
+// Each new choice gets a number. A slower answer to an earlier choice is thrown away, so one
+// pupil's money can never appear under another pupil's name.
+let pupilListRequest = 0;
+let paymentStatusRequest = 0;
+let paymentHistoryRequest = 0;
+
+/** Removes whatever is on screen for the pupil opened before. */
+function clearOpenPupil() {
+  paymentStatusRequest++;
+  paymentHistoryRequest++;
+  const inputs = document.getElementById('payment-input-section');
+  if (inputs) inputs.style.display = 'none';
+  const status = document.getElementById('payment-status-display');
+  if (status) status.innerHTML = '';
+  const history = document.getElementById('payment-history-list');
+  if (history) {
+    AdminUI.clearPagination(history);
+    history.innerHTML = '';
+  }
+}
+
 /** Fills the pupil list with graduates / former pupils who have an unpaid balance. */
-async function loadFormerPupilsForPayment(pupilSelect) {
-  const stillWanted = () => document.getElementById('payment-class-filter')?.value === FORMER_PUPILS;
+async function loadFormerPupilsForPayment(pupilSelect, request) {
   pupilSelect.innerHTML = '<option value="">Checking balances…</option>';
   try {
     const settings = await window.getCurrentSettings();
-    const snapshot = await db.collection('pupils').where('status', '==', 'alumni').get();
-    const owing = [];
-    let failed = 0;
-    for (let i = 0; i < snapshot.docs.length; i += 8) {
-      await Promise.all(snapshot.docs.slice(i, i + 8).map(async doc => {
-        try {
-          const r = await window.finance.calculateCurrentOutstanding(doc.id, settings.session, settings.term);
-          if (!r.reason && r.balance > 0) owing.push(r);
-        } catch (error) {
-          console.error('Could not check former pupil:', doc.id, error);
-          failed++;
-        }
-      }));
-      if (!stillWanted()) return;
-    }
+    const { owing, failed } = await window.finance.calculateFormer(settings.session, settings.term);
+    if (request !== pupilListRequest) return;
     owing.sort((a, b) => String(a.pupilName).localeCompare(String(b.pupilName)));
 
     pupilSelect.innerHTML = '';
-    const first = document.createElement('option');
-    first.value = '';
-    first.textContent = owing.length ? '-- Select Pupil --' : 'No former pupil owes anything';
-    pupilSelect.appendChild(first);
+    pupilSelect.add(new Option(owing.length ? '-- Select Pupil --' : 'No former pupil owes anything', ''));
     pupilSelect.dataset.empty = owing.length ? '' : '1';
     owing.forEach(r => {
-      const opt = document.createElement('option');
-      opt.value = r.pupilId;
-      opt.textContent = `${r.pupilName} (owes ₦${r.balance.toLocaleString()})`;
+      const opt = new Option(`${r.pupilName} (owes ₦${r.balance.toLocaleString()})`, r.pupilId);
       opt.dataset.pupilName = r.pupilName;
       opt.dataset.className = r.className;
-      pupilSelect.appendChild(opt);
+      pupilSelect.add(opt);
     });
     if (failed) window.showToast?.(`${failed} former pupil(s) could not be checked. Please try again.`, 'warning', 8000);
     refreshPaymentPlaceholder();
   } catch (error) {
+    if (request !== pupilListRequest) return;
     console.error('Error loading former pupils:', error);
     pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
     window.showToast?.('Failed to load former pupils', 'danger');
@@ -4733,39 +4743,44 @@ async function loadFormerPupilsForPayment(pupilSelect) {
 async function loadPupilsForPayment() {
   const classId = document.getElementById('payment-class-filter')?.value;
   const pupilSelect = document.getElementById('payment-pupil-select');
-  
+
   if (!pupilSelect) return;
-  
+  const request = ++pupilListRequest;
+
   pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
   pupilSelect.dataset.empty = '';
 
   // The pupil list was just reset, so close any pupil that was open
+  clearOpenPupil();
   document.getElementById('payment-form-container').style.display = 'none';
   refreshPaymentPlaceholder();
-  
+
   if (!classId) {
     return;
   }
 
   if (classId === FORMER_PUPILS) {
-    await loadFormerPupilsForPayment(pupilSelect);
+    await loadFormerPupilsForPayment(pupilSelect, request);
     return;
   }
-  
+
   try {
+    pupilSelect.innerHTML = '<option value="">Loading pupils…</option>';
     const snapshot = await db.collection('pupils')
       .where('class.id', '==', classId)
       .orderBy('name')
       .get();
-    
+    if (request !== pupilListRequest) return;
+
+    pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
+
     if (snapshot.empty) {
       pupilSelect.innerHTML = '<option value="">No pupils in this class</option>';
       pupilSelect.dataset.empty = '1';
-      document.getElementById('payment-form-container').style.display = 'none';
       refreshPaymentPlaceholder();
       return;
     }
-    
+
     snapshot.forEach(doc => {
       const data = doc.data();
       if (data.status === 'alumni' || data.isActive === false) return;
@@ -4776,9 +4791,11 @@ async function loadPupilsForPayment() {
       opt.dataset.className = data.class?.name || 'Unknown';
       pupilSelect.appendChild(opt);
     });
-    
+
   } catch (error) {
+    if (request !== pupilListRequest) return;
     console.error('Error loading pupils:', error);
+    pupilSelect.innerHTML = '<option value="">-- Select Pupil --</option>';
     window.showToast?.('Failed to load pupils', 'danger');
   }
 }
@@ -4790,13 +4807,17 @@ async function loadPupilPaymentStatus() {
   const pupilSelect = document.getElementById('payment-pupil-select');
   const pupilId = pupilSelect?.value;
 
+  // Hide the last pupil's form and figures at once, so nothing can be recorded against them
+  // while the new ones are on the way.
+  clearOpenPupil();
+  const request = paymentStatusRequest;
+
   if (!pupilId) {
     document.getElementById('payment-form-container').style.display = 'none';
     refreshPaymentPlaceholder();
     return;
   }
 
-  const classId = document.getElementById('payment-class-filter')?.value;
   const pupilName = pupilSelect.selectedOptions[0]?.dataset.pupilName;
   const className = pupilSelect.selectedOptions[0]?.dataset.className;
 
@@ -4812,15 +4833,13 @@ async function loadPupilPaymentStatus() {
     const session = settings.session;
     const term = settings.term;
 
+    // The history does not depend on the calculation, so both are fetched at the same time.
+    const history = loadPaymentHistory(pupilId, session, term);
+
     // One live calculation, shared with the pupil portal (js/finance.js).
     // Nothing is created or saved here, so what you see is always current.
-    const result = await window.finance.calculateCurrentOutstanding(pupilId, session, term);
-
-    const pupilDoc = await db.collection('pupils').doc(pupilId).get();
-    if (!pupilDoc.exists) {
-      throw new Error('Pupil record not found');
-    }
-    const pupilData = pupilDoc.data();
+    const { pupil: pupilData, result } = await window.finance.calculatePupil(pupilId, session, term);
+    if (request !== paymentStatusRequest) return;
 
     if (result.reason) {
       statusContainer.innerHTML = `
@@ -4831,7 +4850,7 @@ async function loadPupilPaymentStatus() {
           <p>No payment can be recorded here.</p>
         </div>
       `;
-      document.getElementById('payment-input-section').style.display = 'none';
+      await history;
       return;
     }
 
@@ -4863,15 +4882,15 @@ async function loadPupilPaymentStatus() {
 
     let statusBadge = '';
     if (feeMissing && balance <= 0) {
-      statusBadge = '<span class="status-badge" style="background:#64748b;">Fee not set</span>';
+      statusBadge = '<span class="status-badge">Fee not set</span>';
     } else if (balance <= 0) {
-      statusBadge = '<span class="status-badge" style="background:#4CAF50;">Paid in Full</span>';
+      statusBadge = '<span class="status-badge fee-paid">Paid in Full</span>';
     } else if (totalPaid > 0) {
-      statusBadge = '<span class="status-badge" style="background:#ff9800;">Partial Payment</span>';
+      statusBadge = '<span class="status-badge fee-partial">Partial Payment</span>';
     } else if (arrears > 0) {
-      statusBadge = '<span class="status-badge" style="background:#dc3545;">Owing (with Arrears)</span>';
+      statusBadge = '<span class="status-badge fee-arrears">Owing (with Arrears)</span>';
     } else {
-      statusBadge = '<span class="status-badge" style="background:#f44336;">Owing</span>';
+      statusBadge = '<span class="status-badge fee-owing">Owing</span>';
     }
 
     // Build adjustment info
@@ -5012,12 +5031,10 @@ const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
       amountInput.placeholder = `Enter amount (max: ₦${balance.toLocaleString()})`;
     }
 
-    // Load payment history
-    await loadPaymentHistory(pupilId, session, term);
-    
-    console.log('✅ Payment status loaded successfully');
+    await history;
 
   } catch (error) {
+    if (request !== paymentStatusRequest) return;
     console.error('❌ Error loading payment status:', error);
     statusContainer.innerHTML = `
       <div style="padding:var(--space-lg); text-align:center; color:var(--color-danger);">
@@ -5045,6 +5062,8 @@ async function loadPaymentHistory(pupilId, session, term) {
     return;
   }
 
+  const request = ++paymentHistoryRequest;
+  AdminUI.clearPagination(container);
   container.innerHTML = '<div style="text-align:center; padding:var(--space-md);"><div class="spinner"></div></div>';
 
   try {
@@ -5054,6 +5073,7 @@ async function loadPaymentHistory(pupilId, session, term) {
       .where('session', '==', session)
       .orderBy('paymentDate', 'desc')
       .get();
+    if (request !== paymentHistoryRequest) return;
 
     if (snapshot.empty) {
       AdminUI.showEmpty(container, {
@@ -5122,6 +5142,7 @@ async function loadPaymentHistory(pupilId, session, term) {
     console.log(`✓ Loaded ${transactions.length} payment transactions for ${session}`);
 
   } catch (error) {
+    if (request !== paymentHistoryRequest) return;
     console.error('❌ Error loading payment history:', error);
     AdminUI.showError(container, {
       title: 'Could not load payment history',
@@ -5469,6 +5490,8 @@ async function loadFinancialReports() {
     cash.catch(() => {});
 
     const rows = await window.finance.calculateAll(session, currentTerm);
+    // Waited for before anything is shown: either every figure appears or none does.
+    const [cashTerm, cashSession] = await cash;
 
     if (!rows.length) {
       updateFinancialDisplays(0, 0, 0, 0, 0, 0, 0, session, currentTerm);
@@ -5557,7 +5580,6 @@ async function loadFinancialReports() {
       currentTerm
     );
 
-    const [cashTerm, cashSession] = await cash;
     const setCash = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = `₦${v.toLocaleString()}`; };
     setCash('report-cash-term', cashTerm);
     setCash('report-cash-session', cashSession);
@@ -5581,7 +5603,7 @@ async function loadFinancialReports() {
       const el = document.getElementById(id);
       if (el && el.textContent === '…') el.textContent = '—';
     });
-    window.showToast?.('Failed to load financial reports', 'danger');
+    window.showToast?.(`Failed to load financial reports. ${error.message || ''}`, 'danger', 8000);
   }
 }
 
@@ -6401,7 +6423,7 @@ async function exportFinancialCSV(session, term) {
 
     } catch (error) {
         console.error('❌ Error exporting CSV:', error);
-        window.showToast?.('Failed to export CSV', 'danger');
+        window.showToast?.(`Failed to export CSV. ${error.message || ''}`, 'danger', 8000);
     }
 }
 
