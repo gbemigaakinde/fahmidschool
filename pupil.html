@@ -1495,7 +1495,7 @@ button.btn-small.btn-secondary:disabled {
 <script src="js/archive-client.js?v=20261221"></script>
 <script src="js/timetable-core.js?v=20261225"></script>
 <script src="js/timetable-portal.js?v=20261225"></script>
-<script src="js/pupil.js?v=20270101"></script>
+<script src="js/pupil.js?v=20270121"></script>
 <script src="js/announcements.js?v=20261213"></script>
 
 <script>
@@ -1690,7 +1690,8 @@ async function loadPupilTests() {
 
     const pupilId = user.uid;
 
-    const pupilDoc = await db.collection('pupils').doc(pupilId).get();
+    const firstDoc = await window.PupilData.pupil(pupilId);
+    const pupilDoc = window.PupilData.doc('pupils', pupilId).latest || firstDoc;
     if (!pupilDoc.exists) {
       container.innerHTML = '<p style="text-align:center;color:#94a3b8;padding:24px;font-size:13px;">Pupil profile not found. Contact admin.</p>';
       return;
@@ -1836,6 +1837,14 @@ async function loadPupilTests() {
   }
 }
 
+// A submitted score does not change during a visit, so each one is read once
+const cbtScoreFor = window.PupilData.memo(async key => {
+  const [testId, pupilId] = key.split('|');
+  const snap = await db.collection('cbt_results')
+    .where('testId', '==', testId).where('pupilId', '==', pupilId).limit(1).get();
+  return snap.empty ? null : snap.docs[0].data();
+}, 300000);
+
 // Renders however many tests are currently "visible" (cbtVisibleCount),
 // plus a Load More button if there are more tests beyond that.
 async function renderPupilTestsPage() {
@@ -1850,6 +1859,10 @@ async function renderPupilTestsPage() {
 
   let cardsHTML = '<div style="display:flex;flex-direction:column;gap:12px;">';
 
+  const scores = new Map(await Promise.all(visibleTests
+    .filter(t => pupilId && cbtCompletedTestIds.has(t.id) && !cbtResitTestIds.has(t.id))
+    .map(async t => [t.id, await cbtScoreFor(`${t.id}|${pupilId}`).catch(() => null)])));
+
   for (const t of visibleTests) {
     const resit = cbtResitTestIds.has(t.id);
     const done = cbtCompletedTestIds.has(t.id) && !resit;
@@ -1861,22 +1874,13 @@ async function renderPupilTestsPage() {
     if (resit) windowStatus = 'open';   // a teacher-approved retake ignores the closing date
 
     let scoreDisplay = '';
-    if (done && pupilId) {
-      try {
-        const resultSnap = await db.collection('cbt_results')
-          .where('testId', '==', t.id)
-          .where('pupilId', '==', pupilId)
-          .limit(1)
-          .get();
-        if (!resultSnap.empty) {
-          const r = resultSnap.docs[0].data();
-          scoreDisplay = `
+    const r = scores.get(t.id);
+    if (done && r) {
+      scoreDisplay = `
             <div class="cbt-test-card__score">
               <i data-lucide="check-circle"></i>
               Your score: ${r.score}/${r.total} · ${r.percentage}% · Grade ${r.grade}
             </div>`;
-        }
-      } catch(e) { /* score display is non-critical */ }
     }
 
     const statusPill = resit
@@ -1973,8 +1977,7 @@ window.loadMorePupilTests = loadMorePupilTests;
 // Wait for Firebase Auth to be ready, then load tests
 firebase.auth().onAuthStateChanged(user => {
   if (user) {
-    // Small delay to let pupil.js finish its own setup first
-    setTimeout(loadPupilTests, 800);
+    loadPupilTests();
   }
 });
 </script>
