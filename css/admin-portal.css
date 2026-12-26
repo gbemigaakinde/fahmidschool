@@ -1226,3 +1226,27 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 .fee-group-name small { font-weight: 500; color: var(--text-3); }
 .fee-group-sum { color: var(--text-2); font-size: .875rem; }
 .fee-group-row p { margin: .25rem 0 0; font-size: .8125rem; color: var(--text-2); }
+
+/* Alumni: rows open the pupil's record ------------------------------------------- */
+#alumni .alum-row { cursor: pointer; transition: background-color .15s; }
+#alumni .alum-row:hover { background: var(--brand-soft); }
+#alumni .alum-open {
+  display: inline-flex; align-items: center; gap: .625rem; min-height: 32px; padding: 0; cursor: pointer;
+  font: inherit; font-weight: 700; text-align: left; color: var(--brand); background: none; border: 0;
+}
+#alumni .alum-open:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: 4px; }
+.alum-chevron {
+  flex: none; width: .45rem; height: .45rem; border: solid currentColor; border-width: 2px 2px 0 0;
+  transform: rotate(45deg); opacity: .55; transition: transform .15s, opacity .15s;
+}
+#alumni .alum-row:hover .alum-chevron { opacity: 1; transform: translateX(3px) rotate(45deg); }
+.alum-record .modal-sub { margin: -.5rem 0 1.5rem; }
+.alum-record section + section { margin-top: 1.25rem; }
+.alum-record h3 { margin: 0; padding-bottom: .5rem; font-size: 1rem; border-bottom: 1px solid var(--line); }
+.alum-record dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem 1.25rem; margin: .875rem 0 0; }
+.alum-record dl .is-wide { grid-column: 1 / -1; }
+.alum-record dt { font-size: .8125rem; color: var(--text-3); }
+.alum-record dd { margin: .125rem 0 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.alum-record dd a { color: var(--brand); text-decoration: underline; text-underline-offset: 3px; }
+.alum-record dd.is-empty { font-weight: 400; color: var(--text-3); }
+@media (max-width: 480px) { .alum-record dl { grid-template-columns: minmax(0, 1fr); } }

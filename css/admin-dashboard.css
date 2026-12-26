@@ -35,11 +35,11 @@
 .dx-hero-art { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; color: rgba(255, 255, 255, .08); pointer-events: none; }
 .dx-hero-main { min-width: 0; }
 .dx-eyebrow {
-  display: flex; width: fit-content; max-width: 100%; align-items: center; gap: .5rem; margin: 0 0 1rem; padding: .3125rem .875rem .3125rem .625rem;
-  font-size: .8125rem; font-weight: 650; letter-spacing: .01em; color: rgba(255, 255, 255, .92);
-  background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .22); border-radius: var(--r-pill, 999px);
+  display: flex; width: fit-content; max-width: 100%; align-items: center; gap: .3125rem; margin: 0 0 .5rem; padding: .0625rem .5rem .0625rem .4375rem;
+  font-size: .6875rem; font-weight: 600; line-height: 1.6; letter-spacing: .02em; color: rgba(255, 255, 255, .72);
+  background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .14); border-radius: var(--r-pill, 999px);
 }
-.dx-eyebrow svg { width: 15px; height: 15px; }
+.dx-eyebrow svg { width: 11px; height: 11px; }
 .dx-hero h1 {
   margin: 0; font-family: var(--font-display); font-size: clamp(1.75rem, 3.6vw, 2.5rem); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; color: #fff;
 }
@@ -73,11 +73,16 @@
   font-variant-numeric: lining-nums tabular-nums; color: var(--ink, #15173a);
 }
 .dx-daynum { font-size: clamp(2.75rem, 5vw, 3.75rem); }
-.dx-time { display: inline-flex; align-items: baseline; gap: .375rem; font-size: clamp(2.25rem, 4.2vw, 3rem); }
+.dx-time { display: inline-flex; align-items: baseline; gap: .375rem; white-space: nowrap; font-size: clamp(2.25rem, 4.2vw, 3rem); }
+/* Size the time from the tile it sits in, so four digits and AM/PM always fit on one line */
+.dx-tile--time { container-type: inline-size; }
+@supports (width: 1cqi) { .dx-time { font-size: min(3rem, calc((100cqi - 2.25rem) / 2.8)); } }
 .dx-time .clock-time { display: inline-flex; align-items: baseline; }
+/* Every digit gets the same box, wide enough for the widest numeral */
+.dx-digit { display: inline-block; width: .62em; font-style: normal; text-align: center; letter-spacing: 0; }
 .dx-time .clock-colon { margin: 0 1px; color: var(--brand); }
-.dx-ampm { font-size: .9375rem; font-weight: 700; letter-spacing: .04em; color: var(--text-3); }
-.dx-tile-text { margin-top: .25rem; font-size: .9375rem; font-weight: 600; line-height: 1.35; color: var(--text-2); overflow-wrap: anywhere; }
+.dx-ampm { min-width: 1.9em; font-size: .9375rem; font-weight: 700; letter-spacing: .04em; color: var(--text-3); }
+.dx-tile-text { margin-top: .25rem; font-size: .9375rem; font-weight: 600; line-height: 1.35; min-height: 2.7em; color: var(--text-2); overflow-wrap: anywhere; }
 .dx-tile-cta {
   display: inline-flex; align-items: center; gap: .25rem; margin-top: auto; padding-top: .625rem;
   font-size: .875rem; font-weight: 700; color: var(--brand);
