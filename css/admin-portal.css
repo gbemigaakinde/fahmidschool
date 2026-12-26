@@ -1171,16 +1171,18 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 .vr-field[data-state="ready"] { animation: vr-ready .9s ease-out; }
 .vr-field[data-state="busy"] + small { color: var(--brand); }
 .vr-field[data-state="error"] + small { color: var(--bad); }
-.vr-sheet { border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--surface); overflow: hidden; }
-.vr-sheet-head { padding: 1.125rem 1.25rem; background: var(--surface-2); }
-.vr-line { display: grid; grid-template-columns: 2.4fr 1fr 1fr 1fr 1fr; gap: 1.5rem; padding: 1.05rem 1.25rem; border-top: 1px solid var(--line); }
-.vr-bone { display: block; height: .7rem; border-radius: 99px; background: linear-gradient(100deg, #eaecf4 35%, #f6f7fb 50%, #eaecf4 65%); background-size: 250% 100%; background-attachment: fixed; animation: vr-sweep 1.5s linear infinite; }
-.vr-skeleton { animation: vr-appear .2s ease-out; }
+/* The placeholder keeps the real layout; only values turn into grey bars */
+.vr-skeleton { pointer-events: none; user-select: none; animation: vr-appear .2s ease-out; }
+.vr-bone, .vr-bone *, .vr-skeleton .vr-bone-btn { color: transparent !important; }
+.vr-bone, .vr-skeleton .vr-bone-btn { background: linear-gradient(100deg, #e6e8f2 35%, #f4f5fa 50%, #e6e8f2 65%) !important; background-size: 250% 100% !important; animation: vr-sweep 1.5s linear infinite; }
+.vr-bone { border-radius: 5px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.vr-skeleton .vr-bone-btn { border-color: transparent !important; box-shadow: none !important; }
+/* coloured panels keep their colours; their bars are a lighter wash of the same */
+.vr-skeleton .vr-summary .vr-bone, .vr-skeleton div[style*="#00B2FF 0%"] .vr-bone { background: rgba(255, 255, 255, .32) !important; animation: none; }
 @keyframes vr-sweep { from { background-position: 150% 0; } to { background-position: -100% 0; } }
 @keyframes vr-glide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @keyframes vr-ready { 0%, 40% { box-shadow: 0 0 0 3px rgba(58, 61, 160, .28); } 100% { box-shadow: 0 0 0 3px transparent; } }
 @keyframes vr-appear { from { opacity: 0; } }
-@media (max-width: 640px) { .vr-line { gap: .75rem; padding-left: .875rem; padding-right: .875rem; } }
 @media (prefers-reduced-motion: reduce) {
   .vr-field::after, .vr-field .vr-track > span, .vr-bone, .vr-field[data-state="ready"], .vr-skeleton { animation: none !important; transition: none; }
 }
