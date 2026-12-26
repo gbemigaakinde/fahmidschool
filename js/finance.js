@@ -507,9 +507,10 @@ const finance = {
       forget();
       return result;
     } catch (error) {
-      // A clear refusal means nothing was saved. No answer, or a server fault, means it might
-      // have been, so the id is kept for the retry.
-      if (error.status >= 400 && error.status < 500) forget();
+      // Only a refusal of the payment itself (400, 404, 409) proves nothing was saved. No answer,
+      // a server fault, an expired sign-in or "too many requests" say nothing about an earlier
+      // try with this id, so it is kept and the retry cannot record the money twice.
+      if ([400, 404, 409].includes(error.status)) forget();
       throw error;
     }
   },
