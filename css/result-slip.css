@@ -585,6 +585,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     margin-bottom: -0.8mm;   /* ink touches the line, like a real signature */
 }
 .sig-img--hidden { display: none; }
+
+/* Signatures and the stamp cannot be long-pressed, right-clicked or dragged out to be saved.
+   The touch passes through the picture to the box behind it. Screen and print look the same. */
+.sig-img {
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+.remark-blk__sig {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
 /* Head teacher's signature carries the school stamp: larger, with ink pressed into the page */
 /* Head teacher's signature carries the school stamp: full size, pressed on by hand, so it
    is tilted a little, overlaps the signature line the way a real stamp does, and sits
