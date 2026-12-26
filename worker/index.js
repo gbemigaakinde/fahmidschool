@@ -372,6 +372,11 @@ async function runTransaction(env, fn) {
       await fsCommit(env, result.writes, txn);
       return result.value;
     } catch (e) {
+      // Let go of the records this attempt was holding. Without this, a refused payment keeps them
+      // locked (the day's receipt counter included) until Firestore gives up on the transaction.
+      try {
+        await fsFetch(env, docBase(env) + ':rollback', { method: 'POST', body: JSON.stringify({ transaction: txn }) });
+      } catch (ignored) { /* already closed; Firestore also expires it by itself */ }
       if (e && e.aborted && !e.alreadyExists) { lastErr = e; continue; }
       throw e;
     }
@@ -1415,8 +1420,13 @@ async function financeReverse(env, request, body) {
     const amountDue = usableNumber(x.amountDue) ? naira(x.amountDue) : naira(x.totalDue - x.arrears);
     const pos = position(amountDue, naira(x.arrears) - naira(x.creditIn), totalPaid);
     const now = new Date();
+    // A former pupil's later records are corrected in this same save, so it is all or nothing.
+    const later = pupilDoc && isDeparted(pupilDoc.data)
+      ? laterDebtWrites(env, await fsQuery(env, 'payments', [['pupilId', pupilId]], undefined, undefined, txn), session, term, amount)
+      : [];
     return {
       writes: [
+        ...later,
         wUpdate(env, 'payment_transactions/' + receiptNo, {
           reversed: true, reversedAt: now, reversedBy: user.uid, reversedByEmail: user.email, reversalReason: reason
         }),
@@ -1431,10 +1441,9 @@ async function financeReverse(env, request, body) {
 
   // Carry the change into any later term already on file.
   try {
-    if (pupilDoc) {
+    if (pupilDoc && !isDeparted(pupilDoc.data)) {
       env.pays.clear(); env.loaded.clear(); env.dirty.clear();
-      if (isDeparted(pupilDoc.data)) await addToLaterDebt(env, pupilId, session, term, done.amount);
-      else await refreshLaterTerms(env, pupilId, pupilDoc.data, session, term);
+      await refreshLaterTerms(env, pupilId, pupilDoc.data, session, term);
     }
   } catch (e) {
     console.error('could not refresh later terms', pupilId, e && e.message);
@@ -1444,9 +1453,9 @@ async function financeReverse(env, request, body) {
 }
 
 // Former pupils are not re-priced, so the cancelled amount is simply added back to each later record.
-async function addToLaterDebt(env, pupilId, session, term, amount) {
+function laterDebtWrites(env, records, session, term, amount) {
   const from = periodIndex(session, term);
-  const later = (await fsQuery(env, 'payments', [['pupilId', pupilId]]))
+  const later = records
     .filter(r => sessionStartYear(r.data.session) && periodIndex(r.data.session, r.data.term) > from)
     .sort((a, b) => periodIndex(a.data.session, a.data.term) - periodIndex(b.data.session, b.data.term));
   let extra = amount;
@@ -1462,7 +1471,7 @@ async function addToLaterDebt(env, pupilId, session, term, amount) {
     writes.push(wUpdate(env, 'payments/' + r.id, { ...pos, status: computeStatus(pos.totalDue, totalPaid, pos.arrears), updatedAt: new Date() }));
     extra = (after.balance - after.credit) - (before.balance - before.credit);
   }
-  if (writes.length) await fsCommit(env, writes);
+  return writes;
 }
 
 /* ───────────────────────── Term payment records (bulk, a few pupils at a time) ───────────────────────── */
