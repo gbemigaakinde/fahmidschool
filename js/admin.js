@@ -98,6 +98,7 @@ window.deleteItem = async function(collection, docId) {
           loadSubjects();
           break;
         case 'announcements':
+          _annForget(docId);            // no need to read the list again
           loadAdminAnnouncements();
           break;
       }
@@ -10476,71 +10477,125 @@ async function unassignTeacher(classId) {
 ANNOUNCEMENTS
 ======================================== */
 
-async function showAnnounceForm() {
+function showAnnounceForm() {
   const form = document.getElementById('announce-form');
   if (!form) return;
-
-  // Populate teacher dropdown if not already done
-  const teacherSel = document.getElementById('announce-target-teacher');
-  if (teacherSel && teacherSel.options.length <= 1) {
-    try {
-      const snap = await db.collection('teachers').orderBy('name').get();
-      teacherSel.innerHTML = '<option value="">-- Select Teacher --</option>';
-      snap.forEach(doc => {
-        const opt = document.createElement('option');
-        opt.value = 'user:' + doc.id;
-        opt.textContent = doc.data().name || doc.data().email || doc.id;
-        teacherSel.appendChild(opt);
-      });
-    } catch (e) {
-      console.error('Could not load teachers for announcement form:', e);
-    }
-  }
-
-  // Populate class dropdown if not already done
-  const classSel = document.getElementById('announce-target-class');
-  if (classSel && classSel.options.length <= 1) {
-    try {
-      const snap = await db.collection('classes').orderBy('name').get();
-      classSel.innerHTML = '<option value="">-- Select Class --</option>';
-      snap.forEach(doc => {
-        const opt = document.createElement('option');
-        opt.value = 'class:' + doc.id;
-        opt.textContent = doc.data().name || doc.id;
-        classSel.appendChild(opt);
-      });
-    } catch (e) {
-      console.error('Could not load classes for announcement form:', e);
-    }
-  }
-
-  // Populate individual pupil dropdown if not already done
-  const pupilSel = document.getElementById('announce-target-pupil');
-  if (pupilSel && pupilSel.options.length <= 1) {
-    try {
-      const snap = await getOnRollPupils();
-      pupilSel.innerHTML = '<option value="">-- Select Pupil --</option>';
-      snap.forEach(doc => {
-        const data = doc.data();
-        if (data.status === 'alumni') return;
-        const opt = document.createElement('option');
-        opt.value = 'user:' + doc.id;
-        const cls = typeof data.class === 'object' && data.class
-          ? ' (' + (data.class.name || '') + ')'
-          : '';
-        opt.textContent = (data.name || doc.id) + cls;
-        pupilSel.appendChild(opt);
-      });
-    } catch (e) {
-      console.error('Could not load pupils for announcement form:', e);
-    }
-  }
-
+  setFormOpen('announcements', true);        // only the heading and the form show
   form.style.display = 'block';
+  toggleAudienceFields();                    // loads a picker only if one is showing
   updateAnnounceForm();
-  updateAnnounceReach();
-  document.getElementById('announce-title')?.focus();
+  document.getElementById('announce-title')?.focus({ preventScroll: true });
 }
+
+function cancelAnnounceForm() {
+  document.getElementById('announce-form').style.display = 'none';
+  setFormOpen('announcements', false);
+  document.getElementById('add-announcement-form')?.reset();
+  _announceRequestId = null;
+  toggleAudienceFields();
+  updateAnnounceForm();
+}
+window.cancelAnnounceForm = cancelAnnounceForm;
+
+// Teacher, class and pupil lists are read only when the admin asks for them,
+// and remembered for five minutes. Pupils are read one class at a time.
+const _annLists = new Map();
+function _annList(key, load) {
+  const hit = _annLists.get(key);
+  if (hit && hit.exp > Date.now()) return hit.promise;
+  const promise = load().catch(e => { _annLists.delete(key); throw e; });
+  _annLists.set(key, { promise, exp: Date.now() + 5 * 60 * 1000 });
+  return promise;
+}
+
+function _annFill(select, placeholder, rows) {
+  const keep = select.value;
+  select.innerHTML = '';
+  select.add(new Option(placeholder, ''));
+  rows.forEach(([value, label]) => select.add(new Option(label, value)));
+  if (rows.some(r => r[0] === keep)) select.value = keep;
+}
+
+async function _annLoadPicker(selectId, key, placeholder, load) {
+  const select = document.getElementById(selectId);
+  if (!select) return;
+  if (select.options.length <= 1) _annFill(select, 'Loading...', []);
+  try {
+    _annFill(select, placeholder, await _annList(key, load));
+  } catch (e) {
+    console.error('Could not load ' + key + ' for the announcement form:', e);
+    _annFill(select, 'Could not load. Choose "Send To" again.', []);
+  }
+}
+
+const _annByName = rows => rows.sort((a, b) => a[1].localeCompare(b[1]));
+const _annLoadTeachers = () => _annLoadPicker('announce-target-teacher', 'teachers', '-- Select Teacher --', async () => {
+  const snap = await db.collection('teachers').orderBy('name').get();
+  return snap.docs.map(d => ['user:' + d.id, d.data().name || d.data().email || d.id]);
+});
+const _annLoadClasses = () => _annLoadPicker('announce-target-class', 'classes', '-- Select Class --', async () => {
+  const snap = await db.collection('classes').orderBy('name').get();
+  return snap.docs.map(d => ['class:' + d.id, d.data().name || d.id]);
+});
+
+let _annPupilTicket = 0;
+async function _annLoadPupils() {
+  const select = document.getElementById('announce-target-pupil');
+  if (!select) return;
+  const ticket = ++_annPupilTicket;
+  const classId = _annValue('announce-target-class').slice('class:'.length);
+  select.value = '';
+  select.disabled = true;
+  _annFill(select, classId ? 'Loading pupils...' : 'Select a class first', []);
+  if (!classId) return;
+  try {
+    const rows = await _annList('pupils:' + classId, async () => {
+      const snap = await db.collection('pupils').where('class.id', '==', classId).get();
+      return _annByName(snap.docs
+        .filter(d => d.data().status !== 'alumni' && d.data().isActive !== false)
+        .map(d => ['user:' + d.id, d.data().name || d.id]));
+    });
+    if (ticket !== _annPupilTicket) return;          // another class was chosen meanwhile
+    _annFill(select, rows.length ? '-- Select Pupil --' : 'No pupils in this class', rows);
+    select.disabled = !rows.length;
+  } catch (e) {
+    if (ticket !== _annPupilTicket) return;
+    console.error('Could not load pupils for the announcement form:', e);
+    _annFill(select, 'Could not load. Choose the class again.', []);
+    select.disabled = false;
+  }
+}
+
+function announceClassChanged() {
+  if (_annValue('announce-audience') === 'specific-pupil') _annLoadPupils();
+  updateAnnounceReach();
+}
+window.announceClassChanged = announceClassChanged;
+
+/* Times typed in the form are Nigerian time, whatever the device is set to. */
+const _annFromWAT = value => new Date(value + ':00+01:00');
+const _annToWAT = date => new Date(date.getTime() + 3600000).toISOString().slice(0, 16);
+const _annWhen = date => date.toLocaleString('en-GB', {
+  timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+});
+const _annScheduled = () => document.querySelector('input[name="announce-when"]:checked')?.value === 'later';
+
+function announceWhenChanged() {
+  const later = _annScheduled();
+  const row = document.getElementById('announce-send-at-row');
+  const input = document.getElementById('announce-send-at');
+  row.style.display = later ? '' : 'none';
+  if (later) {
+    input.min = _annToWAT(new Date());
+    if (!input.value) {                              // suggest the next 7:00 AM
+      const now = _annToWAT(new Date());
+      const day = now.slice(11) < '07:00' ? new Date() : new Date(Date.now() + 86400000);
+      input.value = _annToWAT(day).slice(0, 10) + 'T07:00';
+    }
+  }
+  updateAnnounceForm();
+}
+window.announceWhenChanged = announceWhenChanged;
 
 // Keep these numbers the same as LIMITS in worker/announcements.js
 const ANNOUNCE_LIMITS = {
@@ -10550,6 +10605,7 @@ const ANNOUNCE_LIMITS = {
 let _announceRequestId = null;
 let _announceReach = null;
 let _announceReachTicket = 0;
+const _annReachCache = new Map();
 
 const _annWords = t => (String(t || '').trim().match(/\S+/g) || []).length;
 const _annValue = id => (document.getElementById(id)?.value || '').trim();
@@ -10568,14 +10624,13 @@ function _announceAudience() {
 
 function toggleAudienceFields() {
   const type = document.getElementById('announce-audience')?.value;
-  const rows = {
-    'specific-teacher': document.getElementById('announce-teacher-row'),
-    'specific-class':   document.getElementById('announce-class-row'),
-    'specific-pupil':   document.getElementById('announce-pupil-row')
-  };
-  Object.keys(rows).forEach(key => {
-    if (rows[key]) rows[key].style.display = (type === key) ? '' : 'none';
-  });
+  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
+  show('announce-teacher-row', type === 'specific-teacher');
+  show('announce-class-row', type === 'specific-class' || type === 'specific-pupil');
+  show('announce-pupil-row', type === 'specific-pupil');
+  if (type === 'specific-teacher') _annLoadTeachers();
+  if (type === 'specific-class') _annLoadClasses();
+  if (type === 'specific-pupil') _annLoadClasses().then(_annLoadPupils);
   updateAnnounceReach();
 }
 window.toggleAudienceFields = toggleAudienceFields;
@@ -10636,7 +10691,22 @@ function updateAnnounceForm() {
 
   if (channel === 'phone' && _announceReach === 0) problem = problem || 'Nobody in this group has phone alerts on.';
 
+  const later = _annScheduled();
+  const sendAtValue = _annValue('announce-send-at');
+  const note = document.getElementById('announce-send-at-note');
+  if (later) {
+    const at = sendAtValue ? _annFromWAT(sendAtValue) : null;
+    const bad = !at ? 'Choose the date and time to send it.' : at <= new Date() ? 'That time has already passed.' : '';
+    if (note) {
+      note.textContent = bad || 'Goes out ' + _annWhen(at) + ', Nigerian time.';
+      note.classList.toggle('is-over', !!bad);
+    }
+    problem = problem || bad;
+  }
+
   const btn = document.getElementById('save-announcement-btn');
+  const label = document.getElementById('save-announcement-label');
+  if (label) label.textContent = later ? 'Schedule' : 'Send Now';
   if (btn && !btn.dataset.busy) btn.disabled = !!problem;
   return problem;
 }
@@ -10654,9 +10724,12 @@ async function updateAnnounceReach() {
 
   if (!audience) { note.textContent = ''; updateAnnounceForm(); return; }
 
-  note.textContent = 'Checking phones...';
+  let cached = _annReachCache.get(audience);
+  if (cached && cached.exp < Date.now()) cached = null;
+  if (!cached) note.textContent = 'Checking phones...';
   try {
-    const r = await window.FahmidAPI.post('/announcements/reach', { audience });
+    const r = cached ? cached.r : await window.FahmidAPI.post('/announcements/reach', { audience });
+    if (!cached) _annReachCache.set(audience, { r, exp: Date.now() + 2 * 60 * 1000 });
     if (ticket !== _announceReachTicket) return;
     if (!r.configured) {
       note.textContent = 'Phone alerts are not set up on the server yet.';
@@ -10698,11 +10771,12 @@ async function addAnnouncement() {
   const problem = updateAnnounceForm();
   if (problem) { window.showToast?.(problem, 'warning'); return; }
 
+  const sendAt = _annScheduled() ? _annFromWAT(_annValue('announce-send-at')) : null;
   let expiresAt = null;
   if (expiresAtInput) {
-    const expiresDate = new Date(expiresAtInput);
-    if (expiresDate <= new Date()) {
-      window.showToast?.('Expiry date must be in the future', 'warning');
+    const expiresDate = _annFromWAT(expiresAtInput);
+    if (expiresDate <= (sendAt || new Date())) {
+      window.showToast?.(sendAt ? 'Auto-delete must be after the sending time' : 'Expiry date must be in the future', 'warning');
       return;
     }
     expiresAt = expiresDate.toISOString();
@@ -10714,7 +10788,7 @@ async function addAnnouncement() {
 
   const saveBtn = document.getElementById('save-announcement-btn');
   const origHTML = saveBtn?.innerHTML;
-  if (saveBtn) { saveBtn.disabled = true; saveBtn.dataset.busy = '1'; saveBtn.innerHTML = 'Publishing...'; }
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.dataset.busy = '1'; saveBtn.innerHTML = sendAt ? 'Scheduling...' : 'Sending...'; }
 
   try {
     const result = await window.FahmidAPI.post('/announcements/publish', {
@@ -10725,57 +10799,60 @@ async function addAnnouncement() {
       audience,
       priority: _annValue('announce-priority') || 'normal',
       phoneText: channel === 'both' ? _annValue('announce-phone-text') : '',
+      sendAt: sendAt ? sendAt.toISOString() : null,
       expiresAt
     });
     _announceRequestId = null;
 
-    const message = result.devices
-      ? `Published. Alerting ${result.devices} phone${result.devices === 1 ? '' : 's'}.`
-      : 'Published. No phone in this group has alerts turned on yet.';
-    window.showToast?.(message, 'success');
-    document.getElementById('announce-form').style.display = 'none';
-
-    document.getElementById('add-announcement-form')?.reset();
-    toggleAudienceFields();
-    updateAnnounceForm();
+    if (result.scheduledFor && result.alarm === false) {
+      window.showToast?.('Saved, but the exact-time alarm could not be set. It will go out at the next 7:00 AM.', 'warning', 9000);
+    } else if (result.scheduledFor) {
+      window.showToast?.('Scheduled for ' + _annWhen(new Date(result.scheduledFor)) + '.', 'success');
+    } else {
+      window.showToast?.(result.devices
+        ? `Sent. Alerting ${result.devices} phone${result.devices === 1 ? '' : 's'}.`
+        : 'Sent. No phone in this group has alerts turned on yet.', 'success');
+    }
+    cancelAnnounceForm();
+    _annFeed = null;
 
     loadAdminAnnouncements();
     loadDashboardStats();
   } catch (error) {
     console.error('Error adding announcement:', error);
-    window.showToast?.(error.message || 'Failed to publish announcement', 'danger', 7000);
+    window.showToast?.(error.message || 'Failed to send the announcement', 'danger', 7000);
   } finally {
     if (saveBtn) { delete saveBtn.dataset.busy; saveBtn.innerHTML = origHTML; saveBtn.disabled = false; }
     window.lucide?.createIcons();
+    updateAnnounceForm();
   }
 }
 
-// Delete all announcements whose expiresAt is in the past.
-async function _deleteExpiredAnnouncements() {
-  try {
-    const now = firebase.firestore.Timestamp.now();
-    const snap = await db.collection('announcements')
-      .where('expiresAt', '<=', now)
-      .get();
+/* The list is read eight at a time and remembered for two minutes, so moving around the
+   portal does not read it again. Expired letters are removed by the server every morning. */
+const ANN_PAGE = 8;
+let _annFeed = null;        // { items, last, more, exp }
+let _annFetching = null;
 
-    if (snap.empty) return;
-
-    const batch = db.batch();
-    snap.forEach(doc => batch.delete(doc.ref));
-    await batch.commit();
-    console.log(`Auto-deleted ${snap.size} expired announcement(s)`);
-  } catch (err) {
-    console.warn('Could not delete expired announcements:', err);
-  }
+async function _annFetchPage(after) {
+  let q = db.collection('announcements').orderBy('createdAt', 'desc');
+  if (after) q = q.startAfter(after);
+  const snap = await q.limit(ANN_PAGE).get();
+  return {
+    items: snap.docs.map(d => Object.assign({ id: d.id }, d.data())),
+    last: snap.docs[snap.docs.length - 1] || after || null,
+    more: snap.docs.length === ANN_PAGE
+  };
 }
 
-async function loadAdminAnnouncements() {
+function _annForget(id) {
+  if (_annFeed) _annFeed.items = _annFeed.items.filter(a => a.id !== id);
+}
+
+async function loadAdminAnnouncements(options) {
   const list = document.getElementById('announcements-list');
   if (!list) return;
-
-  list.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading announcements...</p></div>';
-
-  await _deleteExpiredAnnouncements();
+  const older = options?.older === true;
 
   function getAudienceBadge(audience) {
     const map = {
@@ -10838,9 +10915,11 @@ async function loadAdminAnnouncements() {
     const channel = ann.channel || 'portal';
     const label = { portal: 'Portal', phone: 'Phone only', both: 'Portal + phone' }[channel] || 'Portal';
     let delivery = '';
-    if (ann.push) {
+    const due = ann.createdAt?.toDate?.();
+    if (ann.push && !(due > new Date())) {
       const p = ann.push;
-      delivery = !p.total ? 'No phones had alerts on'
+      delivery = p.status === 'scheduled' ? 'Sending now'
+        : !p.total ? 'No phones had alerts on'
         : p.status === 'sending' ? `Sending: ${p.sent} of ${p.total} phones`
         : `Delivered to ${p.sent} of ${p.total} phones`;
     }
@@ -10856,50 +10935,13 @@ async function loadAdminAnnouncements() {
     return 'ph ph-megaphone';
   }
 
-  try {
-    const snapshot = await db
-      .collection('announcements')
-      .orderBy('createdAt', 'desc')
-      .get();
+  const emptyAnnouncements = {
+    art: 'megaphone',
+    title: 'No announcements yet',
+    desc: 'Tap <strong>New Announcement</strong> to send your first one. Pupils and teachers will see it in their portals.'
+  };
 
-    const emptyAnnouncements = {
-      art: 'megaphone',
-      title: 'No announcements yet',
-      desc: 'Tap <strong>New Announcement</strong> to publish your first one. Pupils and teachers will see it on their dashboards.'
-    };
-
-    if (snapshot.empty) {
-      AdminUI.showEmpty(list, emptyAnnouncements);
-      return;
-    }
-
-    const now = new Date();
-    const visibleAnnouncements = [];
-
-    snapshot.forEach(doc => {
-      const ann = Object.assign({ id: doc.id }, doc.data());
-
-      // Skip any that slipped through the cleanup (edge case)
-      if (ann.expiresAt) {
-        const exp = ann.expiresAt.toDate ? ann.expiresAt.toDate() : new Date(ann.expiresAt);
-        if (exp < now) return;
-      }
-
-      visibleAnnouncements.push(ann);
-    });
-
-    // If everything had expired
-    if (visibleAnnouncements.length === 0) {
-      AdminUI.showEmpty(list, emptyAnnouncements);
-      return;
-    }
-
-    AdminUI.paginate({
-      target: list,
-      items: visibleAnnouncements,
-      pageSize: 8,
-      label: 'announcements',
-      render: (ann) => {
+  function renderItem(ann) {
       const badge = getAudienceBadge(ann.targetAudience);
       const postedDate = ann.createdAt
         ? ann.createdAt.toDate().toLocaleDateString('en-GB', {
@@ -10922,7 +10964,9 @@ async function loadAdminAnnouncements() {
                 <i class="${getAudienceIconClass(ann.targetAudience)}"></i>
                 ${badge.label}
               </span>
-              <span class="ann-item-date">Posted ${postedDate}</span>
+              ${ann.createdAt && ann.createdAt.toDate() > new Date()
+                ? `<span class="ann-scheduled"><i class="ph ph-clock"></i> Scheduled · ${_annWhen(ann.createdAt.toDate())}</span>`
+                : `<span class="ann-item-date">Posted ${postedDate}</span>`}
               ${getChannelHTML(ann)}
               ${getExpiryHTML(ann)}
             </div>
@@ -10932,11 +10976,38 @@ async function loadAdminAnnouncements() {
         <p class="ann-item-body">${escapeAnn(ann.content)}</p>
       `;
       return div;
-      }
-    });
+  }
 
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+  function draw() {
+    const now = new Date();
+    const visible = _annFeed.items.filter(a => !a.expiresAt || a.expiresAt.toDate() > now);
+    list.innerHTML = '';
+    if (!visible.length && !_annFeed.more) { AdminUI.showEmpty(list, emptyAnnouncements); return; }
+    visible.forEach(a => list.appendChild(renderItem(a)));
+    if (_annFeed.more) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn btn-secondary ann-more';
+      more.textContent = 'Show older announcements';
+      more.onclick = () => { more.disabled = true; more.textContent = 'Loading...'; loadAdminAnnouncements({ older: true }); };
+      list.appendChild(more);
+    }
+    window.lucide?.createIcons();
+  }
 
+  try {
+    if (older && _annFeed) {
+      const page = await _annFetchPage(_annFeed.last);
+      _annFeed = Object.assign(_annFeed, page, { items: _annFeed.items.concat(page.items) });
+    } else if (!_annFeed || _annFeed.exp < Date.now()) {
+      list.innerHTML = '<div class="loading-container"><div class="spinner"></div><p>Loading announcements...</p></div>';
+      _annFetching = _annFetching || _annFetchPage().finally(() => { _annFetching = null; });
+      const page = await _annFetching;
+      // Letters still sending are checked again sooner, so the delivery count moves.
+      const sending = page.items.some(a => a.push?.status === 'sending');
+      _annFeed = Object.assign(page, { exp: Date.now() + (sending ? 15 : 120) * 1000 });
+    }
+    draw();
   } catch (error) {
     console.error('Error loading announcements:', error);
     AdminUI.showError(list, {

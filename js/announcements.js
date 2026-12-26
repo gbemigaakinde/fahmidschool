@@ -21,6 +21,8 @@
   var OPEN_KEY = 'fahmid_open_letter';        // letter whose phone alert was tapped
   var OFF_KEY = 'fahmid_push_off';            // this person switched alerts off here
   var ASKED_KEY = 'fahmid_push_asked';         // the phone's question was shown in this visit
+  var FEED_KEY = 'fahmid_letters_';            // the letters, remembered in this tab
+  var FRESH_MS = 5 * 60 * 1000;                // ask the server again only after this long
 
   var state = { role: '', uid: '', items: [], error: false, view: 'list', index: 0, push: 'checking', lastFocus: null };
   var ui = null;
@@ -170,13 +172,17 @@
     } else if (!state.items.length) {
       list = '<div class="ltr-empty">No letters at the moment.</div>';
     } else {
-      list = '<ul class="ltr-list">' + state.items.map(function (a, i) {
-        return '<li><button type="button" data-act="open" data-i="' + i + '" class="' + (a.read ? '' : 'is-unread') + '">' +
-          '<span class="ltr-row-top"><strong>' + esc(a.title) + '</strong>' +
-          (a.priority !== 'normal' ? '<em class="ltr-tag ltr-tag--' + esc(a.priority) + '">' + esc(a.priority) + '</em>' : '') + '</span>' +
-          '<span class="ltr-row-text">' + esc(a.content.slice(0, 120)) + '</span>' +
-          '<time>' + niceDate(a.createdAt) + (a.read ? '' : ' · New') + '</time></button></li>';
-      }).join('') + '</ul>';
+      list = '<p class="ltr-hint">Tap a letter to read it in full.</p>' +
+        '<ul class="ltr-list">' + state.items.map(function (a, i) {
+          return '<li><button type="button" data-act="open" data-i="' + i + '" class="' + (a.read ? '' : 'is-unread') + '">' +
+            '<span class="ltr-row-top"><strong>' + esc(a.title) + '</strong></span>' +
+            '<span class="ltr-row-text">' + esc(a.content.slice(0, 160)) + '</span>' +
+            '<span class="ltr-row-foot">' +
+              '<span class="ltr-row-meta"><time>' + niceDate(a.createdAt) + '</time>' +
+                (a.priority !== 'normal' ? '<em class="ltr-tag ltr-tag--' + esc(a.priority) + '">' + esc(a.priority) + '</em>' : '') + '</span>' +
+              '<span class="ltr-row-open">' + (a.read ? 'Read again' : 'Open letter') + ICONS.right + '</span>' +
+            '</span></button></li>';
+        }).join('') + '</ul>';
     }
     return '<div class="ltr-bar ltr-bar--title"><h2>School letters</h2>' +
       '<button type="button" class="ltr-x" data-act="close" aria-label="Close">' + ICONS.close + '</button></div>' +
@@ -222,6 +228,8 @@
     var a = state.items[state.index];
     if (!a) return;
     a.read = true;
+    var saved = cached();
+    remember(saved ? saved.at : 0);
     api('/announcements/read', { ids: [a.id] }).catch(function () {});
     refreshBadge();
     var next = state.items.findIndex(function (x) { return !x.read; });
@@ -239,7 +247,7 @@
     else if (act === 'prev') open('letter', Math.max(0, state.index - 1));
     else if (act === 'next') open('letter', Math.min(state.items.length - 1, state.index + 1));
     else if (act === 'read') markRead();
-    else if (act === 'retry') load();
+    else if (act === 'retry') load(true);
     else if (act === 'push-on') turnOn(btn);
     else if (act === 'push-off') turnOff(btn);
     else if (act === 'push-test') sendTest(btn);
@@ -258,14 +266,40 @@
 
   /* ───────────── loading letters ───────────── */
 
-  async function load() {
+  function cached() {
+    try { return JSON.parse(store('sessionStorage', FEED_KEY + state.uid) || 'null'); } catch (e) { return null; }
+  }
+  function remember(at) {
+    store('sessionStorage', FEED_KEY + state.uid, JSON.stringify({ at: at, items: state.items }));
+  }
+
+  var loading = null;
+  // Moving between pages or unlocking the phone uses the remembered letters. The server
+  // is asked again after five minutes, or at once when an alert arrives or is tapped.
+  function load(force) {
+    if (loading) return force ? loading.then(function () { return load(true); }) : loading;
+    loading = fetchLetters(force).finally(function () { loading = null; });
+    return loading;
+  }
+
+  async function fetchLetters(force) {
     var openId = store('sessionStorage', OPEN_KEY);
-    try {
-      var res = await api('/announcements/feed', { openId: openId });
-      state.items = res.items || [];
+    var saved = cached();
+    if (!force && !openId && saved && Date.now() - saved.at < FRESH_MS) {
+      state.items = saved.items;
       state.error = false;
-    } catch (e) {
-      state.error = true;
+    } else {
+      try {
+        var res = await api('/announcements/feed', { openId: openId });
+        var current = state.view === 'letter' && state.items[state.index];
+        state.items = res.items || [];
+        state.error = false;
+        // A newer letter must not swap the one being read.
+        if (current) state.index = Math.max(0, state.items.findIndex(function (a) { return a.id === current.id; }));
+        remember(Date.now());
+      } catch (e) {
+        state.error = true;
+      }
     }
     refreshBadge();
     render();
@@ -420,7 +454,9 @@
     navigator.serviceWorker.addEventListener('message', function (e) {
       if (e.data && e.data.type === 'open-announcement') {
         store('sessionStorage', OPEN_KEY, e.data.id);
-        if (ui) load();
+        if (ui) load(true);
+      } else if (e.data && e.data.type === 'new-announcement' && ui) {
+        load(true);
       }
     });
   }
@@ -503,13 +539,35 @@ html.ltr-lock, html.ltr-lock body { overflow:hidden; }
 .ltr-push-btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .ltr-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
 .ltr-list li { margin:0; }
-.ltr-list button { display:block; width:100%; text-align:left; padding:12px 14px; background:var(--ltr-paper); border:1px solid #e3ddcc; border-radius:10px; color:var(--ltr-ink); }
-.ltr-row-top { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
-.ltr-row-top strong { font-family:var(--ltr-serif); font-size:15.5px; overflow-wrap:anywhere; }
-.ltr-tag { flex:none; font-style:normal; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#9a6408; }
-.ltr-tag--urgent { color:#b3202a; }
-.ltr-row-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin:4px 0 6px; font-size:13px; line-height:1.45; color:#5c6078; overflow-wrap:anywhere; }
+/* Each row is a small sheet of paper with a turned-up corner: something to pick up and open. */
+.ltr-hint { margin:2px 2px 10px; font-size:12.5px; color:#6a6f87; }
+.ltr-list button { position:relative; display:block; width:100%; text-align:left; padding:14px 16px 0; background:var(--ltr-paper);
+  border:1px solid #e3ddcc; border-radius:10px 10px 2px 10px; color:var(--ltr-ink); box-shadow:0 1px 2px rgba(60,48,20,.07);
+  transition:border-color .18s ease, box-shadow .18s ease, transform .18s ease; -webkit-tap-highlight-color:transparent; }
+.ltr-list button::after { content:''; position:absolute; right:-1px; bottom:-1px; width:14px; height:14px; border-radius:6px 0 0 0;
+  background:linear-gradient(315deg, #f5f6fa 50%, #eadfbe 50%); box-shadow:-1px -1px 3px rgba(60,48,20,.12);
+  transition:width .18s ease, height .18s ease; }
+@media (hover:hover) {
+  .ltr-list button:hover { border-color:#cbbd93; box-shadow:0 6px 16px rgba(60,48,20,.11); transform:translateY(-1px); }
+  .ltr-list button:hover::after { width:20px; height:20px; }
+  .ltr-list button:hover .ltr-row-open svg { transform:translateX(3px); }
+}
+.ltr-list button:active { transform:scale(.99); background:#fbf7ea; }
+.ltr-list button:active::after { width:20px; height:20px; }
+.ltr-row-top { display:flex; align-items:center; gap:8px; }
+.ltr-row-top strong { font-family:var(--ltr-serif); font-size:15.5px; font-weight:600; overflow-wrap:anywhere; }
+.is-unread .ltr-row-top strong { font-weight:800; }
+.is-unread .ltr-row-top::before { content:''; flex:none; width:8px; height:8px; border-radius:50%; background:var(--ltr-gold); box-shadow:0 0 0 3px rgba(168,132,58,.18); }
+.ltr-row-text { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin:5px 0 10px; font-size:13px; line-height:1.5; color:#5c6078; overflow-wrap:anywhere; }
+.ltr-row-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:9px 0 11px; border-top:1px solid #eee8d8; }
+.ltr-row-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0; }
 .ltr-list time { font-size:12px; color:#7b7768; }
+.ltr-tag { font-style:normal; font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:#9a6408; }
+.ltr-tag--urgent { color:#b3202a; }
+.ltr-row-open { display:flex; flex:none; align-items:center; gap:2px; margin-right:6px; font-family:var(--ltr-serif); font-style:italic; font-size:13.5px; color:var(--ltr-navy); }
+.ltr-root .ltr-row-open svg { width:15px; height:15px; transition:transform .18s ease; }
+.is-unread .ltr-row-open { font-weight:700; }
+@media (prefers-reduced-motion:reduce) { .ltr-list button, .ltr-list button::after, .ltr-root .ltr-row-open svg { transition:none; } }
 .ltr-empty { padding:32px 12px; text-align:center; color:#5c6078; font-size:14px; line-height:2.2; }
 
 @media (max-width:560px) {
