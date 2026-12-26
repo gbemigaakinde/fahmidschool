@@ -154,7 +154,7 @@ const ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
   await test('a failed read is an error, never "owes nothing"', async () => {
     seedPupil('p1'); await sync(['p1'], 'ensure'); await rollTo('2025/2026', 'Second Term', ['p1']);
     const real = db.collection;
-    const failWith = code => db.collection = c => { const api = real(c); if (c === 'payments') api.doc = () => ({ get: async () => { throw Object.assign(new Error('read failed'), { code }); } }); return api; };
+    const failWith = code => db.collection = c => { const api = real(c); if (c === 'payments') api.doc = () => ({ get: async () => { throw Object.assign(new Error('read failed'), { code }); } }); if (c === 'payments') api.get = async () => { throw Object.assign(new Error('read failed'), { code }); }; return api; };
     try {
       failWith('unavailable');
       await assert.rejects(view('p1'), /read failed/);
