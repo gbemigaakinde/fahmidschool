@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.21.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.22.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -279,9 +279,11 @@ self.addEventListener('push', event => {
     options.renotify = true;
   }
 
-  event.waitUntil(
-    self.registration.showNotification(data.title || 'Fahmid School', options)
-  );
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(data.title || 'Fahmid School', options),
+    // An open portal fetches the new letter straight away
+    clients.matchAll({ type: 'window' }).then(list => list.forEach(c => c.postMessage({ type: 'new-announcement' })))
+  ]));
 });
 
 /**

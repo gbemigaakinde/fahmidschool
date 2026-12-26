@@ -16,8 +16,12 @@
 
   "observability": { "enabled": true },
 
-  // Cron job: every minute, send any phone alerts that are still waiting.
-  "triggers": { "crons": ["* * * * *"] },
+  // Cron job: once a day at 06:00 UTC, which is 7:00 AM in Nigeria.
+  "triggers": { "crons": ["0 6 * * *"] },
+
+  // The alarm clock that sends scheduled messages at their exact time (works on the free plan).
+  "durable_objects": { "bindings": [{ "name": "SCHEDULER", "class_name": "AnnouncementScheduler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AnnouncementScheduler"] }],
 
   // Cloudflare's own speed limit for the public result checker:
   // at most 30 requests per minute from one internet address.
