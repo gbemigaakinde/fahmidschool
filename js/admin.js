@@ -2688,7 +2688,7 @@ async function _loadTermProgress(panel) {
     const [classSnap, teacherSnap, pupilSnap, submissionSnap, ...recordSnaps] = await Promise.all([
       db.collection('classes').get(),
       db.collection('teachers').get(),
-      db.collection('pupils').get(),
+      db.collection('pupils').where('class.id', '>', '').get(),   // alumni have no class
       thisTerm('result_submissions'),
       ...sources.map(thisTerm)
     ]);
@@ -6143,7 +6143,7 @@ async function deleteFeeStructure(docId, className) {
  *       'rollover' = close the previous term and refresh the current one (term or session change)
  */
 async function runFinanceSync(mode, onProgress) {
-  const pupilsSnap = await db.collection('pupils').get();
+  const pupilsSnap = await getOnRollPupils();
   const ids = pupilsSnap.docs
     .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
     .map(d => d.id);
@@ -7542,6 +7542,75 @@ function toggleSidebarGroup(button) {
 window.toggleSidebarGroup = toggleSidebarGroup;
 
 /* ======================================== 
+   COUNTING AND READING PUPILS WITHOUT THE ALUMNI
+======================================== */
+
+/**
+ * Asks the database how many records there are, without downloading them
+ * (about 1 read per 1,000 records). Pass a field and value to count only matches.
+ */
+async function countDocs(collectionId, field, value) {
+  const structuredQuery = { from: [{ collectionId }] };
+  if (field) {
+    structuredQuery.where = { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } };
+  }
+  const token = await auth.currentUser.getIdToken();
+  const url = `https://firestore.googleapis.com/v1/projects/${db.app.options.projectId}` +
+    '/databases/(default)/documents:runAggregationQuery';
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery, aggregations: [{ alias: 'total', count: {} }] } }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error(`Count failed (${response.status})`);
+  const rows = await response.json();
+  return Number(rows[0].result.aggregateFields.total.integerValue);
+}
+
+/**
+ * Every pupil who is not an alumnus, sorted by name, without downloading the alumni.
+ * Returns something that behaves like a database snapshot (docs, size, empty, forEach).
+ *
+ * Graduates have no class, so it reads pupils who have a class, plus pupils marked
+ * "active" (restored from alumni and waiting for a class). The headcount is then
+ * checked. If anyone is missing (for example a very old record with neither), it
+ * reads the whole collection instead, so no pupil is ever left out.
+ */
+async function getOnRollPupils() {
+  const pupils = db.collection('pupils');
+  const found = new Map();
+  const keep = snap => snap.docs.forEach(d => { if (d.data().status !== 'alumni') found.set(d.id, d); });
+  let complete = false;
+
+  try {
+    const [inClass, active, total, alumni] = await Promise.all([
+      pupils.where('class.id', '>', '').get(),
+      pupils.where('status', '==', 'active').get(),
+      countDocs('pupils'),
+      countDocs('pupils', 'status', 'alumni')
+    ]);
+    keep(inClass);
+    keep(active);
+    complete = found.size >= total - alumni;
+  } catch (error) {
+    console.warn('Could not use the short pupil read:', error.message);
+  }
+  if (!complete) {
+    const before = new Set(found.keys());
+    keep(await pupils.get());
+    // Names the records that force the full read, so they can be given a class
+    const odd = [...found.values()].filter(d => !before.has(d.id)).map(d => d.data().name || d.id);
+    if (odd.length) console.warn('Pupils with no class (give them one to keep exports fast):', odd.join(', '));
+  }
+
+  const docs = [...found.values()]
+    .sort((a, b) => String(a.data().name || '').localeCompare(String(b.data().name || '')));
+  return { docs, size: docs.length, empty: !docs.length, forEach: fn => docs.forEach(fn) };
+}
+window.getOnRollPupils = getOnRollPupils;
+
+/* ======================================== 
    DASHBOARD STATS 
 ======================================== */
 async function loadDashboardStats() {
@@ -7594,25 +7663,26 @@ async function loadDashboardStats() {
   }
 
   try {
-    const teachersSnap = await db.collection('teachers').get();
-    const allPupilsSnap = await db.collection('pupils').get();
-
-    let activePupilCount = 0;
-    allPupilsSnap.forEach(doc => {
-      const data = doc.data();
-      if (data.status !== 'alumni') {
-        activePupilCount++;
-      }
+    // Ask the database for the totals. Nothing is downloaded unless counting fails.
+    const count = (name, field, value) => countDocs(name, field, value).catch(async error => {
+      console.warn(`Count unavailable for ${name}, reading records instead:`, error.message);
+      const query = field ? db.collection(name).where(field, '==', value) : db.collection(name);
+      return (await query.get()).size;
     });
 
-    const classesSnap = await db.collection('classes').get();
-    const announcementsSnap = await db.collection('announcements').get();
+    const [teachers, allPupils, alumni, classes, announcements] = await Promise.all([
+      count('teachers'),
+      count('pupils'),
+      count('pupils', 'status', 'alumni'),
+      count('classes'),
+      count('announcements')
+    ]);
 
     const freshStats = {
-      teachers: teachersSnap.size,
-      pupils: activePupilCount,
-      classes: classesSnap.size,
-      announcements: announcementsSnap.size,
+      teachers,
+      pupils: allPupils - alumni,
+      classes,
+      announcements,
       savedAt: Date.now()
     };
 
@@ -7636,10 +7706,7 @@ async function loadDashboardStats() {
       console.warn('⚠️ Could not save dashboard stats cache:', e.message);
     }
 
-    console.log(
-      `Dashboard stats loaded: ${freshStats.pupils} active pupils ` +
-      `(${allPupilsSnap.size - freshStats.pupils} alumni)`
-    );
+    console.log(`Dashboard stats loaded: ${freshStats.pupils} active pupils (${alumni} alumni)`);
 
   } catch (error) {
     console.error('❌ Error loading dashboard stats:', error);
@@ -8615,7 +8682,7 @@ async function generatePupilCredentialsPDF() {
 
     window.showToast?.('Preparing pupil credentials PDF...', 'info', 2000);
 
-    const pupilsSnap = await db.collection('pupils').orderBy('name').get();
+    const pupilsSnap = await getOnRollPupils();
 
     if (pupilsSnap.empty) {
       window.showToast?.('No pupils found', 'warning');
@@ -8942,27 +9009,65 @@ function cancelPupilForm() {
  */
 // Global variable to store all pupils data
 let allPupilsData = [];
-// Tracks pagination state for the Pupils "Load More" button
-  
-let pupilsHasMoreToLoad = true;  
-const PUPILS_PAGE_SIZE = 100;
-const PUPILS_MORE_SIZE = 200;     
-let pupilsSearchDebounceTimer = null; 
+let pupilsSearchDebounceTimer = null;
 
 /**
- * Load Pupils (Client-Side Alumni Filtering)
+ * Load Pupils
+ * The list holds everyone on roll and never downloads the alumni.
  */
-// The list starts at PUPILS_PAGE_SIZE records and grows when more are asked for.
-let pupilsWindow = PUPILS_PAGE_SIZE;
-let pupilsLive = makePupilsList(pupilsWindow);
-// Pupils found by a search that are further down than the part of the list loaded
-const pupilsSearchMatches = new Map();
+let pupilsLive = makePupilsList();
 
-function makePupilsList(size) {
-  const list = liveList(
-    () => db.collection('pupils').orderBy('name').limit(size),
-    () => { if (list === pupilsLive) showPupils(true); });
-  return list;
+/**
+ * Live list of pupils on roll, sorted by name. It watches pupils who have a
+ * class, plus pupils marked "active" (restored from alumni, waiting for a
+ * class). If the headcount shows someone is missing, it watches the whole
+ * collection instead, so nobody drops off the list.
+ */
+function makePupilsList() {
+  let lists = [], ready = false, waiting = null;
+  const watch = buildQuery => liveList(buildQuery, () => { if (ready) showPupils(true); });
+
+  function docs() {
+    if (!ready || lists.some(list => !list.docs())) return null;
+    const found = new Map();
+    lists.forEach(list => list.docs().forEach(d => { if (d.data().status !== 'alumni') found.set(d.id, d); }));
+    return [...found.values()]
+      .sort((a, b) => String(a.data().name || '').localeCompare(String(b.data().name || '')));
+  }
+
+  function reset() {
+    lists.forEach(list => list.reset());
+    lists = [];
+    ready = false;
+    waiting = null;
+  }
+
+  async function open() {
+    reset();
+    lists = [
+      watch(() => db.collection('pupils').where('class.id', '>', '')),
+      watch(() => db.collection('pupils').where('status', '==', 'active'))
+    ];
+    const expected = Promise.all([countDocs('pupils'), countDocs('pupils', 'status', 'alumni')])
+      .then(([total, alumni]) => total - alumni)
+      .catch(() => Infinity);                       // cannot count: read everything to be safe
+    await Promise.all(lists.map(list => list.load()));
+    ready = true;
+    if (docs().length < await expected) {
+      reset();
+      lists = [watch(() => db.collection('pupils'))];
+      await lists[0].load();
+      ready = true;
+    }
+  }
+
+  function load() {
+    if (docs()) return Promise.resolve();
+    if (!waiting) waiting = open().catch(error => { reset(); throw error; }).finally(() => { waiting = null; });
+    return waiting;
+  }
+
+  return { load, reset, docs };
 }
 
 /** Draws the pupils held in memory. keepPlace keeps the page number and ticked rows. */
@@ -8975,11 +9080,7 @@ function showPupils(keepPlace) {
     ? new Set([...tbody.querySelectorAll('.pupil-checkbox:checked')].map(box => box.dataset.pupilId))
     : new Set();
 
-  const inList = new Set(docs.map(doc => doc.id));
-  allPupilsData = docs.map(doc => ({ id: doc.id, ...doc.data() }))
-    .concat([...pupilsSearchMatches.values()].filter(p => !inList.has(p.id)))
-    .filter(p => p.status !== 'alumni');
-  pupilsHasMoreToLoad = docs.length === pupilsWindow;
+  allPupilsData = docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
   const bulkActionsBar = document.getElementById('bulk-actions-bar');
   if (bulkActionsBar) bulkActionsBar.style.display = allPupilsData.length > 0 ? 'flex' : 'none';
@@ -8998,7 +9099,6 @@ function showPupils(keepPlace) {
       if (box) box.checked = true;
     });
   }
-  updateLoadMorePupilsButton();
   updateBulkActionButtons();
 }
 
@@ -9010,9 +9110,6 @@ async function loadPupils() {
     AdminUI.clearPagination(tbody);
     tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading pupils...</td></tr>';
   }
-  // Search matches are one-off reads, so they are looked up again rather than kept
-  pupilsSearchMatches.clear();
-
   try {
     await pupilsLive.load();
     showPupils(false);
@@ -9028,52 +9125,6 @@ async function loadPupils() {
     });
   }
 }
-
-/**
- * Makes the list longer. The longer list replaces the shorter one only once it
- * has arrived, so the pupils on screen never disappear while waiting.
- */
-async function loadMorePupils() {
-  if (!pupilsHasMoreToLoad) return;
-
-  const loadMoreBtn = document.getElementById('load-more-pupils-btn');
-  if (loadMoreBtn) {
-    loadMoreBtn.disabled = true;
-    loadMoreBtn.innerHTML = '<span class="btn-loading">Loading more...</span>';
-  }
-
-  const size = pupilsWindow + PUPILS_MORE_SIZE;
-  const longer = makePupilsList(size);
-  try {
-    await longer.load();
-    pupilsLive.reset();
-    pupilsLive = longer;
-    pupilsWindow = size;
-    showPupils(true);
-  } catch (error) {
-    console.error('Error loading more pupils:', error);
-    window.showToast?.('Failed to load more pupils. Please try again.', 'danger');
-  } finally {
-    if (loadMoreBtn) {
-      loadMoreBtn.disabled = false;
-      loadMoreBtn.innerHTML = 'Load More Pupils';
-    }
-  }
-}
-
-/**
- * Shows or hides the "Load More Pupils" button depending on whether
- * more pupils exist beyond what's currently loaded.
- */
-function updateLoadMorePupilsButton() {
-  const wrapper = document.getElementById('load-more-pupils-wrapper');
-  if (!wrapper) return;
-
-  wrapper.style.display = pupilsHasMoreToLoad ? 'block' : 'none';
-}
-
-window.loadMorePupils = loadMorePupils;
-window.updateLoadMorePupilsButton = updateLoadMorePupilsButton;
 
 /**
  * Render pupils table with pagination
@@ -9123,28 +9174,17 @@ function renderPupilsTable(pupilsData, keepPage) {
 }
 
 /**
- * Handles typing in the pupils search box.
+ * Handles typing in the pupils search box. Everyone on roll is already in
+ * memory, so searching needs no extra reads.
  */
 function filterPupils() {
   const searchInput = document.getElementById('pupils-search');
   if (!searchInput) return;
 
-  const searchTerm = searchInput.value.toLowerCase().trim();
-
-  // Step 1: instant search of what's already loaded
-  renderFilteredPupils(searchTerm);
-
-  // Cancel any previously scheduled Firestore search — the admin is still typing
   clearTimeout(pupilsSearchDebounceTimer);
-
-  if (!searchTerm) return;
-
-  // Step 2: only bother checking Firestore if there's more data we haven't loaded yet
-  if (pupilsHasMoreToLoad) {
-    pupilsSearchDebounceTimer = setTimeout(() => {
-      searchPupilsInFirestore(searchTerm);
-    }, 400); // small delay so it doesn't search on every single keystroke
-  }
+  pupilsSearchDebounceTimer = setTimeout(() => {
+    renderFilteredPupils(searchInput.value.toLowerCase().trim());
+  }, 150);
 }
 
 /**
@@ -9165,7 +9205,7 @@ function renderFilteredPupils(searchTerm, keepPage) {
     return name.includes(searchTerm) || admissionNo.includes(searchTerm);
   });
 
-  console.log(`Pupils search: "${searchTerm}" → ${filtered.length} of ${allPupilsData.length} loaded pupils`);
+  console.log(`Pupils search: "${searchTerm}" → ${filtered.length} of ${allPupilsData.length} pupils`);
 
   renderPupilsTable(filtered, keepPage);
 
@@ -9173,108 +9213,14 @@ function renderFilteredPupils(searchTerm, keepPage) {
   if (countDisplay) {
     countDisplay.textContent = filtered.length === allPupilsData.length
       ? ''
-      : `Showing ${filtered.length} of ${allPupilsData.length} loaded pupils`;
+      : `Showing ${filtered.length} of ${allPupilsData.length} pupils`;
   }
-}
-
-/**
- * Looks up Firestore directly for pupils matching the search term that
- * haven't been loaded into the browser yet, and merges any found into
- * the working list.
- */
-async function searchPupilsInFirestore(searchTerm) {
-  const rawInput = document.getElementById('pupils-search')?.value.trim();
-  if (!rawInput) return;
-
-  const countDisplay = document.getElementById('pupils-search-count');
-  const previousCountText = countDisplay ? countDisplay.textContent : '';
-  if (countDisplay) {
-    countDisplay.textContent = 'Checking for more matches...';
-  }
-
-  try {
-    // Try both as typed, and a Capitalized version, since Firestore search
-    // is case-sensitive and names are usually stored with capital letters.
-    const nameVariants = Array.from(new Set([rawInput, capitalizeWords(rawInput)]));
-    const admissionVariants = Array.from(new Set([rawInput, rawInput.toUpperCase()]));
-
-    const queries = [];
-
-    nameVariants.forEach(term => {
-      queries.push(
-        db.collection('pupils')
-          .orderBy('name')
-          .startAt(term)
-          .endAt(term + '\uf8ff')
-          .limit(50)
-          .get()
-          .catch(err => {
-            console.warn('Name search query failed, skipping:', err.message);
-            return null;
-          })
-      );
-    });
-
-    admissionVariants.forEach(term => {
-      queries.push(
-        db.collection('pupils')
-          .orderBy('admissionNo')
-          .startAt(term)
-          .endAt(term + '\uf8ff')
-          .limit(50)
-          .get()
-          .catch(err => {
-            console.warn('Admission number search query failed, skipping:', err.message);
-            return null;
-          })
-      );
-    });
-
-    const snapshots = await Promise.all(queries);
-
-    const existingIds = new Set(allPupilsData.map(p => p.id));
-    let newMatchesCount = 0;
-
-    snapshots.forEach(snap => {
-      if (!snap) return;
-      snap.forEach(doc => {
-        if (existingIds.has(doc.id)) return;
-        const data = doc.data();
-        if (data.status === 'alumni') return; // keep alumni out, same as everywhere else
-
-        allPupilsData.push({ id: doc.id, ...data });
-        pupilsSearchMatches.set(doc.id, { id: doc.id, ...data });
-        existingIds.add(doc.id);
-        newMatchesCount++;
-      });
-    });
-
-    if (newMatchesCount > 0) {
-      console.log(`✓ Found ${newMatchesCount} additional matching pupil(s) not yet loaded — added to results`);
-    }
-
-    // Re-filter and re-render now that allPupilsData may have grown
-    renderFilteredPupils(searchTerm);
-
-  } catch (error) {
-    console.error('Error searching pupils in Firestore:', error);
-    if (countDisplay) countDisplay.textContent = previousCountText;
-  }
-}
-
-/**
- * Small helper: turns "ade" into "Ade", "ade tunde" into "Ade Tunde" —
- * used to guess proper-case name formatting for the Firestore search above.
- */
-function capitalizeWords(str) {
-  return str.replace(/\b\w/g, c => c.toUpperCase());
 }
 
 // Make functions globally available
 window.filterPupils = filterPupils;
 window.renderPupilsTable = renderPupilsTable;
 window.renderFilteredPupils = renderFilteredPupils;
-window.searchPupilsInFirestore = searchPupilsInFirestore;
 
 /* =====================================================
    BULK OPERATIONS - COMPLETE IMPLEMENTATION
@@ -10020,26 +9966,7 @@ let classPupilCounts = new Map();
  */
 async function countPupilsByClass(classIds) {
   try {
-    const token = await auth.currentUser.getIdToken();
-    const url = `https://firestore.googleapis.com/v1/projects/${db.app.options.projectId}` +
-      '/databases/(default)/documents:runAggregationQuery';
-    return new Map(await Promise.all(classIds.map(async id => {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ structuredAggregationQuery: {
-          structuredQuery: {
-            from: [{ collectionId: 'pupils' }],
-            where: { fieldFilter: { field: { fieldPath: 'class.id' }, op: 'EQUAL', value: { stringValue: id } } }
-          },
-          aggregations: [{ alias: 'total', count: {} }]
-        } }),
-        signal: AbortSignal.timeout(10000)
-      });
-      if (!response.ok) throw new Error(`Count failed (${response.status})`);
-      const rows = await response.json();
-      return [id, Number(rows[0].result.aggregateFields.total.integerValue)];
-    })));
+    return new Map(await Promise.all(classIds.map(async id => [id, await countDocs('pupils', 'class.id', id)])));
   } catch (error) {
     // Fallback: read the pupils who are in a class (still skips alumni)
     console.warn('Count query unavailable, reading pupils instead:', error.message);
@@ -10591,7 +10518,7 @@ async function showAnnounceForm() {
   const pupilSel = document.getElementById('announce-target-pupil');
   if (pupilSel && pupilSel.options.length <= 1) {
     try {
-      const snap = await db.collection('pupils').orderBy('name').get();
+      const snap = await getOnRollPupils();
       pupilSel.innerHTML = '<option value="">-- Select Pupil --</option>';
       snap.forEach(doc => {
         const data = doc.data();
@@ -11965,7 +11892,7 @@ async function exportPupilsData() {
     try {
         window.showToast?.('Preparing pupils export...', 'info', 2000);
 
-        const snap = await db.collection('pupils').get();
+        const snap = await getOnRollPupils();
 
         if (snap.empty) {
             window.showToast?.('No pupils found to export', 'warning', 4000);
@@ -12001,7 +11928,7 @@ async function exportPupilsData() {
 
         downloadCSV(csv, `pupils_export_${new Date().toISOString().split('T')[0]}.csv`);
 
-        window.showToast?.(`Exported ${snap.size} pupil record(s)`, 'success');
+        window.showToast?.(`Exported ${rows.length} pupil record(s)`, 'success');
     } catch (err) {
         console.error('Pupils export failed:', err);
         window.showToast?.('Export failed. Please try again.', 'danger');

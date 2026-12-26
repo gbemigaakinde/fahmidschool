@@ -18,15 +18,12 @@
  * if the connection to the database stalls.
  */
 async function getActivePupilsSnapshot() {
-  const query = window.db.collection('pupils').orderBy('name').get();
+  const query = window.getOnRollPupils();   // admin.js: reads pupils without the alumni
   const timeout = new Promise((_, reject) =>
     setTimeout(() => reject(new Error('The pupil list took too long to load. Please check your connection and try again.')), 30000)
   );
   const snap = await Promise.race([query, timeout]);
-  const docs = snap.docs.filter(d => {
-    const p = d.data();
-    return p.status !== 'alumni' && p.isActive !== false;
-  });
+  const docs = snap.docs.filter(d => d.data().isActive !== false);
   return {
     docs,
     size: docs.length,
