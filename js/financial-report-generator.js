@@ -1,64 +1,265 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
- * Comprehensive Financial Report PDF Generator
- * 
- * @version 1.0.0
- * @requires jsPDF, jspdf-autotable, Chart.js
- * 
- * CRITICAL: This module generates accurate, auditable financial reports
- * All calculations are reproducible and match the live system data
+ * Financial PDF reports: the term fee statement and the full financial report.
+ * All figures come from js/finance.js; this file only adds them up and draws them.
  */
-
 'use strict';
 
-/**
- * ═══════════════════════════════════════════════════════════
- * MAIN REPORT GENERATOR
- * ═══════════════════════════════════════════════════════════
- */
-window.generateComprehensiveFinancialReport = async function() {
-  try {
-    console.log('📊 Starting comprehensive financial report generation...');
-    
-    // Show loading indicator
-    window.showToast?.('Generating comprehensive financial report...', 'info', 3000);
-    
-    // Step 1: Gather all required data
-    const reportData = await gatherFinancialData();
-    
-    if (!reportData.success) {
-      throw new Error(reportData.error || 'Failed to gather financial data');
-    }
-    
-    // Step 2: Perform statistical analysis
-    const analytics = performFinancialAnalysis(reportData);
-    
-    // Step 3: Generate charts as data URLs
-    const charts = await generateCharts(reportData, analytics);
-    
-    // Step 4: Create PDF document
-    await PdfBrand.load();
-    const pdf = createPDFReport(reportData, analytics, charts);
-    
-    // Step 5: Download
-    const filename = `Financial_Report_${reportData.session.replace(/\//g, '-')}_${reportData.term}_${new Date().toISOString().split('T')[0]}.pdf`;
-    pdf.save(filename);
-    
-    window.showToast?.('✓ Comprehensive financial report downloaded successfully', 'success', 5000);
-    
-    console.log('✅ Report generation complete');
-    
-  } catch (error) {
-    console.error('❌ Report generation failed:', error);
-    window.showToast?.(`Failed to generate report: ${error.message}`, 'danger', 8000);
-  }
-};
+(function () {
+const INK=[22,27,58], MUTED=[105,109,135], LINE=[226,228,237], SOFT=[246,247,251], GOLD=[201,154,62],
+      GREEN=[22,122,90], AMBER=[176,112,8], RED=[180,35,47], WHITE=[255,255,255];
+const W=210, H=297, M=16, CW=W-2*M;
+const STATUS={ paid:['Paid in full',GREEN], part:['Part paid',AMBER], arrears:['Owes past fees',RED], none:['Not paid',[196,90,60]] };
 
-/**
- * ═══════════════════════════════════════════════════════════
- * DATA GATHERING
- * ═══════════════════════════════════════════════════════════
- */
+const money = n => '₦' + Math.round(n).toLocaleString('en-NG');
+const pct = (a,b) => b>0 ? Math.min(100, a/b*100) : 0;
+const pctText = v => (v>0 && v<100 ? v.toFixed(1) : Math.round(v)) + '%';
+const statusOf = p => p.balance<=0 ? 'paid' : p.totalPaid>0 ? 'part' : p.arrears>0 ? 'arrears' : 'none';
+const plural = (n,w) => `${n.toLocaleString()} ${w}${n===1?'':'s'}`;
+const today = () => new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
+
+let assets=null;
+async function loadAssets() {
+  if (assets) return assets;
+  const get = async url => {
+    const r = await fetch(url); if (!r.ok) throw new Error('The report design files could not be loaded. Please refresh and try again.');
+    const bytes = new Uint8Array(await r.arrayBuffer()); let s='';
+    for (let i=0;i<bytes.length;i+=0x8000) s+=String.fromCharCode.apply(null, bytes.subarray(i,i+0x8000));
+    return btoa(s);
+  };
+  const [regular,bold,crest] = await Promise.all([get('vendor/fonts/FiraSans-Regular.ttf'), get('vendor/fonts/FiraSans-SemiBold.ttf'),
+    get('icons/crest-144.png').catch(()=>null)]);
+  return (assets={regular,bold,crest});
+}
+
+function newDoc(a) {
+  const doc = new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+  for (const [file,data,style] of [['r.ttf',a.regular,'normal'],['b.ttf',a.bold,'bold']]) { doc.addFileToVFS(file,data); doc.addFont(file,'Fira',style); }
+  doc.setFont('Fira','normal');
+  return doc;
+}
+
+/* ── drawing helpers ── */
+function text(d,str,x,y,{size=10,color=INK,bold=false,align='left',space=0}={}) {
+  d.setFont('Fira',bold?'bold':'normal'); d.setFontSize(size); d.setTextColor(...color);
+  // jsPDF does not allow for letter spacing when aligning, so it is only used on left-aligned labels
+  d.text(str,x,y,{align,charSpace:space});
+}
+const box=(d,x,y,w,h,color,r=0)=>{ d.setFillColor(...color); r ? d.roundedRect(x,y,w,h,r,r,'F') : d.rect(x,y,w,h,'F'); };
+const rule=(d,y,x=M,w=CW,color=LINE)=>{ d.setDrawColor(...color); d.setLineWidth(0.25); d.line(x,y,x+w,y); };
+function fit(d,str,x,y,maxW,opt) {          // large figures shrink rather than spill
+  let size=opt.size; d.setFont('Fira',opt.bold?'bold':'normal');
+  while (size>7 && d.getStringUnitWidth(str)*size/d.internal.scaleFactor>maxW) size-=0.5;
+  text(d,str,x,y,{...opt,size});
+}
+
+function masthead(d,a,title,data) {
+  box(d,0,0,W,54,INK); box(d,0,54,W,1.2,GOLD);
+  if (a.crest) { box(d,M,12,18,18,WHITE,3); d.addImage('data:image/png;base64,'+a.crest,'PNG',M+1.5,13.5,15,15); }
+  text(d,'Fahmid Nursery & Primary School',M+23,19.5,{size:13,bold:true,color:WHITE});
+  text(d,'Academic Excellence; Our Duty, Our Right',M+23,25.5,{size:9,color:[184,188,220]});
+  text(d,title,M,45,{size:23,bold:true,color:WHITE});
+  text(d,data.term,W-M,40,{size:13,bold:true,color:[233,200,129],align:'right'});
+  text(d,`${data.session} session`,W-M,46,{size:9.5,color:[184,188,220],align:'right'});
+}
+
+function heading(d,y,title,note) {
+  box(d,M,y-4.2,1.4,5.2,GOLD);
+  text(d,title,M+4,y,{size:13,bold:true});
+  if (note) text(d,note,W-M,y,{size:8.5,color:MUTED,align:'right'});
+  return y+7;
+}
+
+// The one big picture: what is owed, and how much of the bill has come in.
+function hero(d,y,s) {
+  box(d,M,y,CW,49,SOFT,3);
+  text(d,'STILL TO BE COLLECTED',M+8,y+11,{size:8,bold:true,color:MUTED,space:0.3});
+  fit(d,money(s.owed),M+8,y+24,104,{size:30,bold:true,color:s.owed?RED:GREEN});
+  text(d,s.owed ? `${plural(s.owing,'pupil')} still ${s.owing===1?'owes':'owe'} money` : 'No pupil owes any money',M+8,y+31,{size:9.5,color:MUTED});
+  text(d,pctText(s.rate),W-M-8,y+24,{size:26,bold:true,color:GREEN,align:'right'});
+  text(d,'of all fees billed has been paid',W-M-8,y+31,{size:9,color:MUTED,align:'right'});
+  box(d,M+8,y+38,CW-16,4,LINE,2);
+  if (s.rate>0) box(d,M+8,y+38,Math.max(4,(CW-16)*s.rate/100),4,GREEN,2);
+  return y+49;
+}
+
+function figures(d,y,items) {
+  const w=CW/items.length;
+  items.forEach(([label,value,note],i)=>{
+    const x=M+i*w;
+    if (i) { d.setDrawColor(...LINE); d.line(x,y,x,y+19); }
+    const left=i?x+5:x;
+    text(d,label,left,y+4,{size:8.5,color:MUTED});
+    fit(d,value,left,y+12,w-7,{size:15,bold:true});
+    text(d,note,left,y+17.5,{size:7.5,color:MUTED});
+  });
+  return y+19;
+}
+
+function statusBar(d,y,s) {
+  let x=M; const total=s.count||1;
+  const used=Object.keys(STATUS).filter(k=>s.status[k]);
+  used.forEach((k,i)=>{ const w=(CW-(used.length-1))*s.status[k]/total; box(d,x,y,w,7,STATUS[k][1]); x+=w+1; });
+  Object.keys(STATUS).forEach((k,i)=>{
+    const cx=M+i*CW/4;
+    box(d,cx,y+12,2.6,2.6,STATUS[k][1],0.6);
+    text(d,STATUS[k][0],cx+4.5,y+14.4,{size:8.5,color:MUTED});
+    text(d,String(s.status[k]),cx,y+23,{size:15,bold:true});
+    text(d,pctText(pct(s.status[k],s.count))+' of pupils',cx,y+28,{size:7.5,color:MUTED});
+  });
+  return y+28;
+}
+
+const tableStyle = extra => Object.assign({
+  theme:'plain', margin:{left:M,right:M,top:22,bottom:20}, rowPageBreak:'avoid', showFoot:'lastPage',
+  styles:{font:'Fira',fontSize:8.8,textColor:INK,cellPadding:{top:2.6,bottom:2.6,left:2.5,right:2.5},valign:'middle'},
+  headStyles:{fontStyle:'bold',fontSize:7.8,textColor:MUTED,fillColor:SOFT},
+  footStyles:{fontStyle:'bold',fillColor:WHITE}
+}, extra);
+
+/** A table with money columns on the right and thin lines between rows. */
+function table(d,y,head,body,{foot,widths,right=[],status,draw}={}) {
+  const columnStyles={}; widths.forEach((w,i)=>columnStyles[i]={cellWidth:w});
+  d.autoTable(tableStyle({ startY:y, head:[head], body, foot:foot?[foot]:undefined, columnStyles,
+    didParseCell:c=>{
+      if (right.includes(c.column.index)) c.cell.styles.halign='right';
+      if (status!==undefined && c.section==='body' && c.column.index===status) c.cell.text=[''];
+    },
+    didDrawCell:c=>{
+      const {x,y:cy,width,height}=c.cell;
+      if (c.section!=='head') { d.setDrawColor(...(c.section==='foot'?INK:LINE)); d.setLineWidth(0.2);
+        const ly=c.section==='foot'?cy:cy+height; d.line(x,ly,x+width,ly); }
+      if (c.section==='body' && c.column.index===status) {
+        const [label,color]=STATUS[c.cell.raw];
+        box(d,x+2.5,cy+height/2-1.1,2.2,2.2,color,1.1);
+        text(d,label,x+6.5,cy+height/2+1.1,{size:8.2,color});
+      }
+      if (draw && c.section==='body') draw(c);
+    }
+  }));
+  return d.lastAutoTable.finalY;
+}
+
+function ensure(d,y,need) { if (y+need>H-20) { d.addPage(); return 24; } return y; }
+
+function finish(d,title,data) {
+  const n=d.getNumberOfPages();
+  for (let i=1;i<=n;i++) {
+    d.setPage(i);
+    if (i>1) { text(d,'Fahmid Nursery & Primary School',M,12,{size:8.5,bold:true});
+      text(d,`${title}  ·  ${data.term}, ${data.session}`,W-M,12,{size:8.5,color:MUTED,align:'right'}); rule(d,15); }
+    rule(d,H-14);
+    text(d,`Confidential: for school management only  ·  Prepared ${today()}`,M,H-9,{size:7.5,color:MUTED});
+    text(d,`Page ${i} of ${n}`,W-M,H-9,{size:7.5,color:MUTED,align:'right'});
+  }
+}
+
+/* ── adding up ── */
+function totals(list) {
+  const s={count:list.length,billed:0,paid:0,owed:0,owing:0,status:{paid:0,part:0,arrears:0,none:0}};
+  for (const p of list) { s.billed+=p.totalDue; s.paid+=p.totalPaid; s.owed+=p.balance; if (p.balance>0) s.owing++; s.status[statusOf(p)]++; }
+  s.rate=pct(s.paid,s.billed);
+  return s;
+}
+function byClass(pupils) {
+  const groups=new Map();
+  for (const p of pupils) { const k=p.classId||p.className; if (!groups.has(k)) groups.set(k,{id:k,name:p.className||'No class',list:[]}); groups.get(k).list.push(p); }
+  return [...groups.values()].map(g=>({...g,...totals(g.list)}))
+    .sort((a,b)=>(a.id==='former')-(b.id==='former') || a.name.localeCompare(b.name,undefined,{numeric:true}));
+}
+
+/** Every pupil, class by class, those who owe the most first. */
+function pupilLists(d,y,groups) {
+  for (const g of groups) {
+    y=ensure(d,y,34);
+    y=heading(d,y,g.name,g.owed ? `${g.owing} of ${g.count} owing  ·  ${money(g.owed)}` : `${plural(g.count,'pupil')}, nothing owed`)-3;
+    const rows=[...g.list].sort((a,b)=>b.balance-a.balance||a.name.localeCompare(b.name))
+      .map(p=>[p.name, money(p.amountDue), money(p.arrears), money(p.totalPaid), money(p.balance), statusOf(p)]);
+    const sum=k=>money(g.list.reduce((t,p)=>t+p[k],0));
+    y=table(d,y,['Pupil','This term’s fee','Past fees owed','Paid','Balance','Status'],rows,
+      {widths:[50,25,25,23,25,30],right:[1,2,3,4],status:5,foot:['Class total',sum('amountDue'),sum('arrears'),money(g.paid),money(g.owed),'']})+12;
+  }
+  return y;
+}
+
+/* ── the two reports ── */
+function buildStatement(d,a,data) {
+  const s=totals(data.pupils);
+  masthead(d,a,'Fee Collection Statement',data);
+  let y=hero(d,64,s)+9;
+  y=figures(d,y,[['Total fees billed',money(s.billed),'Includes past fees owed'],['Paid so far',money(s.paid),'Against this term’s bills'],['Pupils on this statement',s.count.toLocaleString(),`${s.status.paid} paid in full`]])+16;
+  pupilLists(d,y,byClass(data.pupils));
+  finish(d,'Fee Collection Statement',data);
+}
+
+function buildFullReport(d,a,data) {
+  const s=totals(data.pupils), groups=byClass(data.pupils);
+  const cash=data.transactions.reduce((t,x)=>t+(Number(x.amount)||0),0);
+  const pastOwed=data.pupils.reduce((t,p)=>t+p.arrears,0);
+  masthead(d,a,'Financial Report',data);
+  let y=hero(d,64,s)+9;
+  y=figures(d,y,[['Total fees billed',money(s.billed),'This term plus past fees'],['Paid so far',money(s.paid),'Against this term’s bills'],['Cash received',money(cash),plural(data.transactions.length,'payment')+' this term'],['Past fees billed',money(pastOwed),'Carried from earlier terms']])+17;
+  y=heading(d,y,'Where pupils stand',plural(s.count,'pupil'));
+  y=statusBar(d,y,s)+17;
+
+  y=heading(d,y,'The short version');
+  const worst=[...groups].sort((x,z)=>z.owed-x.owed)[0];
+  const notes=[
+    `For every ₦100 billed, about ₦${Math.round(s.rate)} has been paid.`,
+    s.owed ? `${worst.name} has the largest amount still owed: ${money(worst.owed)}, which is ${pctText(pct(worst.owed,s.owed))} of the total.` : 'Every bill on this report has been settled.',
+    s.status.none+s.status.arrears ? `${plural(s.status.none+s.status.arrears,'pupil')} with a balance ${s.status.none+s.status.arrears===1?'has':'have'} not made any payment on this term’s bill.` : 'Every pupil with a balance has started paying.'
+  ];
+  for (const n of notes) { const lines=d.splitTextToSize(n,CW-6); box(d,M,y-2.4,1.8,1.8,GOLD,0.9); text(d,lines,M+5,y,{size:10}); y+=lines.length*5+2.5; }
+
+  d.addPage(); y=heading(d,26,'Class by class','Share of each class’s bill that has been paid');
+  y=table(d,y,['Class','Pupils','Billed','Paid','Still owed','Paid share'],
+    groups.map(g=>[g.name,g.count,money(g.billed),money(g.paid),money(g.owed),pctText(g.rate)]),
+    {widths:[44,16,29,29,29,31],right:[1,2,3,4],foot:['Whole school',s.count,money(s.billed),money(s.paid),money(s.owed),pctText(s.rate)],
+     draw:c=>{ if (c.column.index!==5) return; const g=groups[c.row.index], {x,y:cy,height}=c.cell;
+       box(d,x+15,cy+height/2-1,14,2,LINE,1); if (g.rate>0) box(d,x+15,cy+height/2-1,Math.max(2,14*g.rate/100),2,g.rate>=75?GREEN:g.rate>=40?AMBER:RED,1); }})+14;
+
+  const methods={};
+  for (const x of data.transactions) { const m=methods[x.method]||(methods[x.method]={n:0,v:0}); m.n++; m.v+=Number(x.amount)||0; }
+  y=ensure(d,y,45); y=heading(d,y,'How money was paid this term');
+  const list=Object.entries(methods).sort((x,z)=>z[1].v-x[1].v);
+  if (!list.length) { text(d,'No payments have been recorded for this term yet.',M,y,{color:MUTED}); y+=14; }
+  else y=table(d,y-3,['Payment method','Payments','Amount','Share of cash'],list.map(([k,v])=>[k,v.n,money(v.v),pctText(pct(v.v,cash))]),{widths:[78,30,40,30],right:[1,2,3]})+14;
+
+  const top=data.pupils.filter(p=>p.balance>0).sort((x,z)=>z.balance-x.balance).slice(0,10);
+  if (top.length) {
+    y=ensure(d,y,25+top.length*8); y=heading(d,y,'Largest balances','Good places to start following up')-3;
+    y=table(d,y,['Pupil','Class','Paid','Balance','Status'],top.map(p=>[p.name,p.className,money(p.totalPaid),money(p.balance),statusOf(p)]),
+      {widths:[62,38,24,26,28],right:[2,3],status:4})+14;
+  }
+
+  d.addPage(); y=pupilLists(d,26,groups);
+  y=ensure(d,y,48); y=heading(d,y,'What the words mean');
+  for (const [term,meaning] of [['Billed','This term’s fees after any discount or extra charge, plus past fees not yet paid.'],
+    ['Paid','Money counted against this term’s bills.'],['Still owed (outstanding)','The part of the bills that has not been paid.'],
+    ['Past fees (arrears)','Fees left unpaid from earlier terms.'],['Cash received','All money taken in for this term, leaving out cancelled receipts.']]) {
+    text(d,term,M,y,{size:9,bold:true}); text(d,meaning,M+46,y,{size:9,color:MUTED}); y+=6.5;
+  }
+  finish(d,'Financial Report',data);
+}
+
+async function makeReport(build,prefix) {
+  try {
+    if (!window.jspdf) throw new Error('The PDF tool did not load. Please refresh the page.');
+    window.showToast?.('Preparing your report…','info',2500);
+    const [data,a]=await Promise.all([gatherFinancialData(),loadAssets()]);
+    if (!data.success) throw new Error(data.error);
+    if (!data.pupils.length) { window.showToast?.('There are no fee records to report yet.','warning'); return; }
+    const doc=newDoc(a); build(doc,a,data);
+    doc.save(`${prefix}_${data.session.replace(/\//g,'-')}_${data.term}_${new Date().toISOString().split('T')[0]}.pdf`);
+    window.showToast?.('Your report has been downloaded.','success');
+  } catch (error) {
+    console.error('Report could not be made:', error);
+    window.showToast?.(`Could not make the report. ${error.message}`,'danger',8000);
+  }
+}
+window.generateFeeStatement = () => makeReport(buildStatement,'Fee_Collection_Statement');
+window.generateComprehensiveFinancialReport = () => makeReport(buildFullReport,'Financial_Report');
+
 async function gatherFinancialData() {
   try {
     console.log('📋 Gathering financial data...');
@@ -187,22 +388,6 @@ async function gatherFinancialData() {
       paymentMethods[method] = (paymentMethods[method] || 0) + 1;
     });
     
-    // Get fee structures for reference
-    const feeStructuresSnap = await db.collection('fee_structures').get();
-    const feeStructures = [];
-    
-    feeStructuresSnap.forEach(doc => {
-      const data = doc.data();
-      feeStructures.push({
-        classId: data.classId,
-        className: data.className,
-        total: window.finance.feeForTerm(data, term) || 0,
-        fees: (data.terms ? data.terms[term]?.fees : data.fees) || {}
-      });
-    });
-    
-    console.log(`✓ Gathered data: ${pupils.length} pupils, ${transactions.length} transactions`);
-    
     return {
       success: true,
       session,
@@ -210,7 +395,6 @@ async function gatherFinancialData() {
       generatedAt: new Date(),
       pupils,
       transactions,
-      feeStructures,
       summary: {
         totalPupils: pupils.length,
         totalExpected,
@@ -231,826 +415,4 @@ async function gatherFinancialData() {
     };
   }
 }
-
-/**
- * ═══════════════════════════════════════════════════════════
- * STATISTICAL ANALYSIS
- * ═══════════════════════════════════════════════════════════
- */
-function performFinancialAnalysis(reportData) {
-  console.log('📊 Performing statistical analysis...');
-  
-  const { pupils, transactions, summary } = reportData;
-  
-  // Payment timeliness analysis
-  const paymentTiming = analyzePaymentTiming(transactions, reportData);
-  
-  // Average payment size
-  const avgPaymentSize = transactions.length > 0
-    ? transactions.reduce((sum, tx) => sum + tx.amount, 0) / transactions.length
-    : 0;
-  
-  // Arrears analysis
-  const pupilsWithArrears = pupils.filter(p => p.arrears > 0);
-  const totalArrears = pupilsWithArrears.reduce((sum, p) => sum + p.arrears, 0);
-  const avgArrears = pupilsWithArrears.length > 0
-    ? totalArrears / pupilsWithArrears.length
-    : 0;
-  
-  // Collection efficiency by class
-  const classEfficiency = summary.classSummary.map(cls => ({
-    className: cls.className,
-    collectionRate: cls.expected > 0 ? (cls.collected / cls.expected) * 100 : 0,
-    pupils: cls.pupils
-  })).sort((a, b) => b.collectionRate - a.collectionRate);
-  
-  // Payment distribution insights
-  const paymentDistribution = analyzePaymentDistribution(pupils);
-  
-  // Financial health score (0-100)
-  const healthScore = calculateFinancialHealthScore(summary, paymentTiming);
-  
-  console.log(`✓ Analysis complete. Health score: ${healthScore.toFixed(1)}/100`);
-  
-  return {
-    paymentTiming,
-    avgPaymentSize,
-    arrears: {
-      count: pupilsWithArrears.length,
-      total: totalArrears,
-      average: avgArrears,
-      percentage: pupils.length > 0 ? (pupilsWithArrears.length / pupils.length) * 100 : 0
-    },
-    classEfficiency,
-    paymentDistribution,
-    healthScore
-  };
-}
-
-/**
- * Analyze payment timing patterns
- */
-function analyzePaymentTiming(transactions, reportData) {
-  if (transactions.length === 0) {
-    return {
-      early: 0,
-      onTime: 0,
-      late: 0,
-      unknown: 0
-    };
-  }
-  
-  // Get session start date for reference
-  let sessionStart = new Date();
-  
-  try {
-    if (reportData.settings?.currentSession?.startDate) {
-      sessionStart = reportData.settings.currentSession.startDate.toDate();
-    }
-  } catch (e) {
-    console.warn('Could not determine session start date');
-  }
-  
-  const timing = {
-    early: 0,
-    onTime: 0,
-    late: 0,
-    unknown: 0
-  };
-  
-  transactions.forEach(tx => {
-    if (!tx.date) {
-      timing.unknown++;
-      return;
-    }
-    
-    const daysSinceSessionStart = Math.floor((tx.date - sessionStart) / (1000 * 60 * 60 * 24));
-    
-    if (daysSinceSessionStart < 30) {
-      timing.early++;
-    } else if (daysSinceSessionStart <= 60) {
-      timing.onTime++;
-    } else {
-      timing.late++;
-    }
-  });
-  
-  return timing;
-}
-
-/**
- * Analyze payment amount distribution
- */
-function analyzePaymentDistribution(pupils) {
-  const paid = pupils.filter(p => p.balance === 0 && p.totalPaid > 0).length;
-  const partial = pupils.filter(p => p.totalPaid > 0 && p.balance > 0).length;
-  const unpaid = pupils.filter(p => p.totalPaid === 0).length;
-  
-  return {
-    fullPayment: paid,
-    partialPayment: partial,
-    noPayment: unpaid
-  };
-}
-
-/**
- * Calculate overall financial health score (0-100)
- * 
- * Methodology:
- * - 40 points: Collection rate
- * - 30 points: Payment timeliness
- * - 20 points: Arrears management
- * - 10 points: Payment distribution health
- */
-function calculateFinancialHealthScore(summary, paymentTiming) {
-  let score = 0;
-  
-  // Collection rate (40 points max)
-  score += (summary.collectionRate / 100) * 40;
-  
-  // Payment timeliness (30 points max)
-  const totalPayments = paymentTiming.early + paymentTiming.onTime + paymentTiming.late;
-  if (totalPayments > 0) {
-    const timelinessScore = ((paymentTiming.early + paymentTiming.onTime) / totalPayments) * 30;
-    score += timelinessScore;
-  }
-  
-  // Arrears management (20 points max)
-  // Lower arrears percentage = higher score
-  const arrearsImpact = summary.totalExpected > 0
-    ? (summary.totalCollected / summary.totalExpected) * 20
-    : 0;
-  score += arrearsImpact;
-  
-  // Payment distribution (10 points max)
-  // More full payments = better score
-  const paidFully = summary.statusCount.paid || 0;
-  const total = summary.totalPupils || 1;
-  score += (paidFully / total) * 10;
-  
-  return Math.min(100, Math.max(0, score));
-}
-
-/**
- * ═══════════════════════════════════════════════════════════
- * CHART GENERATION
- * ═══════════════════════════════════════════════════════════
- */
-async function generateCharts(reportData, analytics) {
-  console.log('📈 Generating charts...');
-  
-  const charts = {};
-  
-  // ✅ CRITICAL FIX: Attach canvas to DOM (hidden)
-  const canvas = document.createElement('canvas');
-  canvas.width = 800;
-  canvas.height = 400;
-  canvas.style.position = 'absolute';
-  canvas.style.left = '-9999px';
-  canvas.style.top = '-9999px';
-  document.body.appendChild(canvas);
-  
-  const ctx = canvas.getContext('2d');
-  
-  try {
-    // Chart 1: Revenue Overview (Bar Chart)
-    charts.revenueOverview = await createRevenueChart(canvas, ctx, reportData);
-    
-    // Chart 2: Payment Methods (Pie Chart)
-    charts.paymentMethods = await createPaymentMethodsChart(canvas, ctx, reportData);
-    
-    // Chart 3: Collection Efficiency by Class (Horizontal Bar)
-    charts.classEfficiency = await createClassEfficiencyChart(canvas, ctx, analytics);
-    
-    // Chart 4: Payment Status Distribution (Doughnut)
-    charts.statusDistribution = await createStatusDistributionChart(canvas, ctx, reportData);
-    
-    console.log('✓ All charts generated');
-    
-  } catch (error) {
-    console.error('Chart generation error:', error);
-  } finally {
-    // ✅ Clean up: Remove canvas from DOM
-    document.body.removeChild(canvas);
-  }
-  
-  return charts;
-}
-
-/**
- * Create revenue overview bar chart
- */
-function createRevenueChart(canvas, ctx, reportData) {
-  return new Promise((resolve, reject) => {
-    // Clear canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const chart = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: ['Expected Revenue', 'Collected Revenue', 'Outstanding'],
-        datasets: [{
-          label: 'Amount (₦)',
-          data: [
-            reportData.summary.totalExpected,
-            reportData.summary.totalCollected,
-            reportData.summary.totalOutstanding
-          ],
-          backgroundColor: [
-            'rgba(54, 162, 235, 0.8)',
-            'rgba(75, 192, 192, 0.8)',
-            'rgba(255, 99, 132, 0.8)'
-          ],
-          borderColor: [
-            'rgba(54, 162, 235, 1)',
-            'rgba(75, 192, 192, 1)',
-            'rgba(255, 99, 132, 1)'
-          ],
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: false,
-        animation: {
-          duration: 0,
-          onComplete: function() {
-            // ✅ CRITICAL: Wait for browser paint cycle
-            requestAnimationFrame(() => {
-              setTimeout(() => {
-                try {
-                  const dataUrl = canvas.toDataURL('image/png', 1.0);
-                  chart.destroy();
-                  resolve(dataUrl);
-                } catch (error) {
-                  console.error('Revenue chart PNG error:', error);
-                  chart.destroy();
-                  reject(error);
-                }
-              }, 200);
-            });
-          }
-        },
-        plugins: {
-          legend: {
-            display: false
-          },
-          title: {
-            display: true,
-            text: 'Revenue Overview',
-            font: {
-              size: 16,
-              weight: 'bold'
-            }
-          }
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            ticks: {
-              callback: function(value) {
-                return '₦' + value.toLocaleString();
-              }
-            }
-          }
-        }
-      }
-    });
-  });
-}
-
-/**
- * Create payment methods pie chart
- */
-function createPaymentMethodsChart(canvas, ctx, reportData) {
-  return new Promise((resolve) => {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const methods = Object.keys(reportData.paymentMethods);
-    const counts = Object.values(reportData.paymentMethods);
-    
-    if (methods.length === 0) {
-      // No data - return blank
-      resolve(null);
-      return;
-    }
-    
-    const colors = [
-      'rgba(255, 99, 132, 0.8)',
-      'rgba(54, 162, 235, 0.8)',
-      'rgba(255, 206, 86, 0.8)',
-      'rgba(75, 192, 192, 0.8)',
-      'rgba(153, 102, 255, 0.8)'
-    ];
-    
-    const chart = new Chart(ctx, {
-      type: 'pie',
-      data: {
-        labels: methods,
-        datasets: [{
-          data: counts,
-          backgroundColor: colors.slice(0, methods.length),
-          borderColor: '#fff',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: true,
-        plugins: {
-          legend: {
-            position: 'right'
-          },
-          title: {
-            display: true,
-            text: 'Payment Methods Distribution',
-            font: {
-              size: 16,
-              weight: 'bold'
-            }
-          }
-        }
-      }
-    });
-    
-    setTimeout(() => {
-      const dataUrl = canvas.toDataURL('image/png');
-      chart.destroy();
-      resolve(dataUrl);
-    }, 500);
-  });
-}
-
-/**
- * Create class efficiency horizontal bar chart
- */
-function createClassEfficiencyChart(canvas, ctx, analytics) {
-  return new Promise((resolve) => {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const topClasses = analytics.classEfficiency.slice(0, 8); // Top 8 classes
-    
-    const chart = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: topClasses.map(c => c.className),
-        datasets: [{
-          label: 'Collection Rate (%)',
-          data: topClasses.map(c => c.collectionRate),
-          backgroundColor: 'rgba(75, 192, 192, 0.8)',
-          borderColor: 'rgba(75, 192, 192, 1)',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        indexAxis: 'y',
-        responsive: true,
-        plugins: {
-          legend: {
-            display: false
-          },
-          title: {
-            display: true,
-            text: 'Collection Efficiency by Class',
-            font: {
-              size: 16,
-              weight: 'bold'
-            }
-          }
-        },
-        scales: {
-          x: {
-            beginAtZero: true,
-            max: 100,
-            ticks: {
-              callback: function(value) {
-                return value + '%';
-              }
-            }
-          }
-        }
-      }
-    });
-    
-    setTimeout(() => {
-      const dataUrl = canvas.toDataURL('image/png');
-      chart.destroy();
-      resolve(dataUrl);
-    }, 500);
-  });
-}
-
-/**
- * Create payment status doughnut chart
- */
-function createStatusDistributionChart(canvas, ctx, reportData) {
-  return new Promise((resolve) => {
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
-    const { statusCount } = reportData.summary;
-    
-    const chart = new Chart(ctx, {
-      type: 'doughnut',
-      data: {
-        labels: ['Paid in Full', 'Partial Payment', 'Owing', 'Owing with Arrears'],
-        datasets: [{
-          data: [
-            statusCount.paid || 0,
-            statusCount.partial || 0,
-            statusCount.owing || 0,
-            statusCount.owingWithArrears || 0
-          ],
-          backgroundColor: [
-            'rgba(75, 192, 192, 0.8)',
-            'rgba(255, 206, 86, 0.8)',
-            'rgba(255, 159, 64, 0.8)',
-            'rgba(255, 99, 132, 0.8)'
-          ],
-          borderColor: '#fff',
-          borderWidth: 2
-        }]
-      },
-      options: {
-        responsive: true,
-        plugins: {
-          legend: {
-            position: 'bottom'
-          },
-          title: {
-            display: true,
-            text: 'Payment Status Distribution',
-            font: {
-              size: 16,
-              weight: 'bold'
-            }
-          }
-        }
-      }
-    });
-    
-    setTimeout(() => {
-      const dataUrl = canvas.toDataURL('image/png');
-      chart.destroy();
-      resolve(dataUrl);
-    }, 500);
-  });
-}
-
-/**
- * ═══════════════════════════════════════════════════════════
- * PDF CREATION
- * ═══════════════════════════════════════════════════════════
- */
-function createPDFReport(reportData, analytics, charts) {
-  console.log('📄 Creating PDF document...');
-  
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
-  PdfBrand.apply(doc);
-
-  // ─────────────────────────────────────────────────────────
-  // HEADER
-  // ─────────────────────────────────────────────────────────
-  let yPos = PdfBrand.header(doc, {
-    title: 'Comprehensive financial report',
-    subtitle: `Session ${reportData.session}  |  ${reportData.term}`,
-    meta: `Generated ${reportData.generatedAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
-  }) + 4;
-
-  // ─────────────────────────────────────────────────────────
-  // EXECUTIVE SUMMARY
-  // ─────────────────────────────────────────────────────────
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('1. EXECUTIVE SUMMARY', 14, yPos);
-  yPos += 8;
-  
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  
-  const summaryData = [
-    ['Total Enrolled Pupils', reportData.summary.totalPupils.toString()],
-    ['Expected Revenue', `₦${reportData.summary.totalExpected.toLocaleString()}`],
-    ['Revenue Collected', `₦${reportData.summary.totalCollected.toLocaleString()}`],
-    ['Outstanding Balance', `₦${reportData.summary.totalOutstanding.toLocaleString()}`],
-    ['Collection Rate', `${reportData.summary.collectionRate.toFixed(1)}%`],
-    ['Financial Health Score', `${analytics.healthScore.toFixed(1)}/100`]
-  ];
-  
-  doc.autoTable({
-    startY: yPos,
-    head: [['Metric', 'Value']],
-    body: summaryData,
-    theme: 'grid',
-    headStyles: { fillColor: PdfBrand.INK, fontStyle: 'bold' },
-    margin: { left: 14, right: 14 }
-  });
-  
-  yPos = doc.lastAutoTable.finalY + 12;
-  
-  // Health score interpretation
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'italic');
-  const healthInterpretation = getHealthScoreInterpretation(analytics.healthScore);
-  doc.text(`Financial Health: ${healthInterpretation}`, 14, yPos);
-  yPos += 10;
-  
-  // ─────────────────────────────────────────────────────────
-  // REVENUE OVERVIEW CHART
-  // ─────────────────────────────────────────────────────────
-  if (charts.revenueOverview) {
-    yPos = checkPageBreak(doc, yPos, 100);
-    
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text('2. REVENUE OVERVIEW', 14, yPos);
-    yPos += 8;
-    
-    doc.addImage(charts.revenueOverview, 'PNG', 14, yPos, 180, 90);
-    yPos += 100;
-  }
-  
-  // ─────────────────────────────────────────────────────────
-  // COLLECTION ANALYSIS
-  // ─────────────────────────────────────────────────────────
-  yPos = checkPageBreak(doc, yPos, 80);
-  
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('3. COLLECTION ANALYSIS', 14, yPos);
-  yPos += 8;
-  
-  // Payment status breakdown
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  
-  const statusData = [
-    ['Paid in Full', reportData.summary.statusCount.paid || 0],
-    ['Partial Payment', reportData.summary.statusCount.partial || 0],
-    ['Owing (No Arrears)', reportData.summary.statusCount.owing || 0],
-    ['Owing (With Arrears)', reportData.summary.statusCount.owingWithArrears || 0]
-  ];
-  
-  doc.autoTable({
-    startY: yPos,
-    head: [['Payment Status', 'Count']],
-    body: statusData,
-    theme: 'striped',
-    headStyles: { fillColor: PdfBrand.INK },
-    margin: { left: 14, right: 14 }
-  });
-  
-  yPos = doc.lastAutoTable.finalY + 12;
-  
-  // Payment methods chart
-  if (charts.paymentMethods) {
-    yPos = checkPageBreak(doc, yPos, 100);
-    
-    doc.addImage(charts.paymentMethods, 'PNG', 14, yPos, 180, 90);
-    yPos += 100;
-  }
-  
-  // ─────────────────────────────────────────────────────────
-  // STATISTICAL INSIGHTS
-  // ─────────────────────────────────────────────────────────
-  yPos = checkPageBreak(doc, yPos, 60);
-  
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('4. STATISTICAL INSIGHTS', 14, yPos);
-  yPos += 8;
-  
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  
-  const insightsData = [
-    ['Average Payment Size', `₦${analytics.avgPaymentSize.toLocaleString()}`],
-    ['Pupils with Arrears', `${analytics.arrears.count} (${analytics.arrears.percentage.toFixed(1)}%)`],
-    ['Total Arrears Amount', `₦${analytics.arrears.total.toLocaleString()}`],
-    ['Average Arrears per Pupil', `₦${analytics.arrears.average.toLocaleString()}`]
-  ];
-  
-  doc.autoTable({
-    startY: yPos,
-    head: [['Metric', 'Value']],
-    body: insightsData,
-    theme: 'grid',
-    headStyles: { fillColor: PdfBrand.INK },
-    margin: { left: 14, right: 14 }
-  });
-  
-  yPos = doc.lastAutoTable.finalY + 12;
-  
-  // ─────────────────────────────────────────────────────────
-  // CLASS-LEVEL BREAKDOWN
-  // ─────────────────────────────────────────────────────────
-  yPos = checkPageBreak(doc, yPos, 80);
-  
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('5. CLASS-LEVEL BREAKDOWN', 14, yPos);
-  yPos += 8;
-  
-  const classTableData = reportData.summary.classSummary.map(cls => [
-    cls.className,
-    cls.pupils,
-    `₦${cls.expected.toLocaleString()}`,
-    `₦${cls.collected.toLocaleString()}`,
-    `₦${cls.outstanding.toLocaleString()}`,
-    `${cls.expected > 0 ? ((cls.collected / cls.expected) * 100).toFixed(1) : 0}%`
-  ]);
-  
-  doc.autoTable({
-    startY: yPos,
-    head: [['Class', 'Pupils', 'Expected', 'Collected', 'Outstanding', 'Rate']],
-    body: classTableData,
-    theme: 'striped',
-    headStyles: { fillColor: PdfBrand.INK, fontSize: 9 },
-    bodyStyles: { fontSize: 8 },
-    margin: { left: 14, right: 14 }
-  });
-  
-  yPos = doc.lastAutoTable.finalY + 12;
-  
-  // Class efficiency chart
-  if (charts.classEfficiency) {
-    yPos = checkPageBreak(doc, yPos, 100);
-    
-    doc.addImage(charts.classEfficiency, 'PNG', 14, yPos, 180, 90);
-    yPos += 100;
-  }
-  
-  // ─────────────────────────────────────────────────────────
-  // KEY FINDINGS & RECOMMENDATIONS
-  // ─────────────────────────────────────────────────────────
-  doc.addPage();
-  yPos = 20;
-  
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('6. KEY FINDINGS & RECOMMENDATIONS', 14, yPos);
-  yPos += 10;
-  
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'normal');
-  
-  const findings = generateKeyFindings(reportData, analytics);
-  
-  findings.forEach(finding => {
-    const lines = doc.splitTextToSize(finding, 180);
-    
-    if (yPos + (lines.length * 6) > 270) {
-      doc.addPage();
-      yPos = 20;
-    }
-    
-    doc.text(lines, 14, yPos);
-    yPos += (lines.length * 6) + 4;
-  });
-  
-  // ─────────────────────────────────────────────────────────
-  // METHODOLOGY
-  // ─────────────────────────────────────────────────────────
-  yPos += 10;
-  yPos = checkPageBreak(doc, yPos, 60);
-  
-  doc.setFontSize(12);
-  doc.setFont('helvetica', 'bold');
-  doc.text('7. METHODOLOGY', 14, yPos);
-  yPos += 8;
-  
-  doc.setFontSize(9);
-  doc.setFont('helvetica', 'normal');
-  
-  const methodology = [
-    'All financial data is calculated using the canonical calculateCurrentOutstanding() function,',
-    'ensuring consistency with live system data.',
-    '',
-    'Collection Rate = (Total Collected / Total Expected) × 100',
-    'Financial Health Score = Weighted average of collection rate (40%), payment timeliness (30%),',
-    'arrears management (20%), and payment distribution (10%).',
-    '',
-    'Payment timeliness categories:',
-    '  • Early: Within 30 days of session start',
-    '  • On-time: 31-60 days',
-    '  • Late: After 60 days',
-    '',
-    'All calculations are reproducible and auditable against the database.'
-  ];
-  
-  methodology.forEach(line => {
-    if (yPos > 270) {
-      doc.addPage();
-      yPos = 20;
-    }
-    doc.text(line, 14, yPos);
-    yPos += 5;
-  });
-  
-  // ─────────────────────────────────────────────────────────
-  // FOOTER ON LAST PAGE
-  // ─────────────────────────────────────────────────────────
-  const pageCount = doc.internal.getNumberOfPages();
-  for (let i = 1; i <= pageCount; i++) {
-    doc.setPage(i);
-    doc.setFontSize(8);
-    doc.setTextColor(128);
-    doc.text(`Page ${i} of ${pageCount}`, 105, 290, { align: 'center' });
-    doc.text('CONFIDENTIAL - For Internal Use Only', 14, 290);
-  }
-  
-  console.log('✓ PDF document created');
-  
-  return doc;
-}
-
-/**
- * ═══════════════════════════════════════════════════════════
- * HELPER FUNCTIONS
- * ═══════════════════════════════════════════════════════════
- */
-
-/**
- * Check if we need a page break
- */
-function checkPageBreak(doc, yPos, requiredSpace) {
-  if (yPos + requiredSpace > 270) {
-    doc.addPage();
-    return 20;
-  }
-  return yPos;
-}
-
-/**
- * Get health score interpretation
- */
-function getHealthScoreInterpretation(score) {
-  if (score >= 90) return 'Excellent - Strong financial performance';
-  if (score >= 75) return 'Good - Healthy collection rates';
-  if (score >= 60) return 'Fair - Room for improvement';
-  if (score >= 40) return 'Poor - Requires attention';
-  return 'Critical - Immediate action needed';
-}
-
-/**
- * Generate key findings based on data analysis
- */
-function generateKeyFindings(reportData, analytics) {
-  const findings = [];
-  
-  // Collection rate finding
-  const collectionRate = reportData.summary.collectionRate;
-  if (collectionRate >= 80) {
-    findings.push(`• Strong collection performance at ${collectionRate.toFixed(1)}%, indicating effective fee collection processes.`);
-  } else if (collectionRate >= 60) {
-    findings.push(`• Collection rate of ${collectionRate.toFixed(1)}% is moderate. Consider implementing payment reminders and follow-up procedures.`);
-  } else {
-    findings.push(`• Collection rate of ${collectionRate.toFixed(1)}% is below target. Immediate action required to improve fee collection.`);
-  }
-  
-  // Arrears finding
-  if (analytics.arrears.percentage > 30) {
-    findings.push(`• ${analytics.arrears.percentage.toFixed(1)}% of pupils have outstanding arrears totaling ₦${analytics.arrears.total.toLocaleString()}. Arrears recovery strategy recommended.`);
-  } else if (analytics.arrears.count > 0) {
-    findings.push(`• ${analytics.arrears.count} pupil(s) have arrears. Total outstanding: ₦${analytics.arrears.total.toLocaleString()}.`);
-  }
-  
-  // Class performance finding
-  const bestClass = analytics.classEfficiency[0];
-  const worstClass = analytics.classEfficiency[analytics.classEfficiency.length - 1];
-  
-  if (bestClass && worstClass && bestClass !== worstClass) {
-    findings.push(`• Best performing class: ${bestClass.className} (${bestClass.collectionRate.toFixed(1)}% collection rate). Lowest: ${worstClass.className} (${worstClass.collectionRate.toFixed(1)}%).`);
-  }
-  
-  // Payment methods finding
-  const mostUsedMethod = Object.entries(reportData.paymentMethods)
-    .sort((a, b) => b[1] - a[1])[0];
-  
-  if (mostUsedMethod) {
-    findings.push(`• Most common payment method: ${mostUsedMethod[0]} (${mostUsedMethod[1]} transactions).`);
-  }
-  
-  // Recommendations
-  findings.push('');
-  findings.push('RECOMMENDATIONS:');
-  
-  if (collectionRate < 80) {
-    findings.push('• Implement automated payment reminders via SMS/email');
-    findings.push('• Consider installment payment plans for struggling families');
-  }
-  
-  if (analytics.arrears.percentage > 20) {
-    findings.push('• Launch targeted arrears recovery campaign');
-    findings.push('• Offer payment grace periods for pupils with consistent arrears');
-  }
-  
-  if (worstClass && worstClass.collectionRate < 50) {
-    findings.push(`• Focus collection efforts on ${worstClass.className} (currently ${worstClass.collectionRate.toFixed(1)}%)`);
-  }
-  
-  return findings;
-}
-
-// ═══════════════════════════════════════════════════════════
-// EXPOSE GLOBALLY
-// ═══════════════════════════════════════════════════════════
-console.log('✅ Comprehensive financial report generator loaded');
+})();
