@@ -10537,7 +10537,33 @@ async function showAnnounceForm() {
   }
 
   form.style.display = 'block';
+  updateAnnounceForm();
+  updateAnnounceReach();
   document.getElementById('announce-title')?.focus();
+}
+
+// Keep these numbers the same as LIMITS in worker/announcements.js
+const ANNOUNCE_LIMITS = {
+  phoneWords: 30, phoneChars: 180, phoneTitleChars: 65,
+  portalWords: 600, portalChars: 6000, portalTitleChars: 120
+};
+let _announceRequestId = null;
+let _announceReach = null;
+let _announceReachTicket = 0;
+
+const _annWords = t => (String(t || '').trim().match(/\S+/g) || []).length;
+const _annValue = id => (document.getElementById(id)?.value || '').trim();
+const _annChannel = () => document.querySelector('input[name="announce-channel"]:checked')?.value || 'portal';
+
+// The final "Send To" value, or '' if a teacher / class / pupil still has to be picked.
+function _announceAudience() {
+  const type = _annValue('announce-audience') || 'all';
+  const picker = {
+    'specific-teacher': 'announce-target-teacher',
+    'specific-class':   'announce-target-class',
+    'specific-pupil':   'announce-target-pupil'
+  }[type];
+  return picker ? _annValue(picker) : type;
 }
 
 function toggleAudienceFields() {
@@ -10550,22 +10576,128 @@ function toggleAudienceFields() {
   Object.keys(rows).forEach(key => {
     if (rows[key]) rows[key].style.display = (type === key) ? '' : 'none';
   });
+  updateAnnounceReach();
 }
 window.toggleAudienceFields = toggleAudienceFields;
 
+// Writes "12 / 30 words" under a box and says whether it is over the limit.
+function _annCounter(id, value, maxWords, maxChars) {
+  const el = document.getElementById(id);
+  const words = _annWords(value);
+  const overWords = maxWords && words > maxWords;
+  const overChars = value.length > maxChars;
+  const parts = [];
+  if (maxWords) parts.push(`${words} / ${maxWords} words`);
+  if (!maxWords || overChars || maxChars <= 200) parts.push(`${value.length} / ${maxChars} characters`);
+  if (el) {
+    el.textContent = parts.join(' · ') + (overWords || overChars ? ' · too long, please shorten' : '');
+    el.classList.toggle('is-over', !!(overWords || overChars));
+  }
+  return !!(overWords || overChars);
+}
+
+// Returns '' when the form may be published, otherwise the reason it may not.
+function updateAnnounceForm() {
+  const L = ANNOUNCE_LIMITS;
+  const channel = _annChannel();
+  const title = _annValue('announce-title');
+  const content = _annValue('announce-content');
+  const phoneRow = document.getElementById('announce-phone-row');
+  if (phoneRow) phoneRow.style.display = channel === 'both' ? '' : 'none';
+
+  // What the phone will show in the admin's own words ('' = the "message on your portal" notice).
+  const phoneText = channel === 'phone' ? content : channel === 'both' ? _annValue('announce-phone-text') : '';
+  const titleOnPhone = channel === 'phone' || !!phoneText;
+  const titleOver = _annCounter('announce-title-count', title, 0,
+    titleOnPhone ? L.phoneTitleChars : L.portalTitleChars);
+  const contentOver = channel === 'phone'
+    ? _annCounter('announce-content-count', content, L.phoneWords, L.phoneChars)
+    : _annCounter('announce-content-count', content, L.portalWords, L.portalChars);
+
+  let problem = titleOver ? 'The title is too long.' : contentOver ? 'The content is too long.' : '';
+
+  if (channel === 'both') {
+    const over = _annCounter('announce-phone-count', phoneText, L.phoneWords, L.phoneChars);
+    if (!phoneText) {
+      document.getElementById('announce-phone-count').textContent =
+        'Optional: leave blank and phones will say there is a message on the portal.';
+    }
+    if (over) problem = problem || 'The phone message is too long.';
+  }
+
+  const preview = document.getElementById('announce-preview');
+  if (preview) {
+    const urgent = _annValue('announce-priority') === 'urgent';
+    document.getElementById('announce-preview-title').textContent =
+      (urgent ? 'URGENT: ' : '') + (titleOnPhone ? (title || 'Your title') : 'Fahmid School');
+    document.getElementById('announce-preview-body').textContent = phoneText ||
+      (channel === 'phone' ? 'Your message' : 'Fahmid School has a message for you on your portal. Tap to open it.');
+  }
+
+  if (channel === 'phone' && _announceReach === 0) problem = problem || 'Nobody in this group has phone alerts on.';
+
+  const btn = document.getElementById('save-announcement-btn');
+  if (btn && !btn.dataset.busy) btn.disabled = !!problem;
+  return problem;
+}
+window.updateAnnounceForm = updateAnnounceForm;
+
+// Shows how many phones will get the alert.
+async function updateAnnounceReach() {
+  const note = document.getElementById('announce-reach');
+  if (!note) return;
+  const ticket = ++_announceReachTicket;
+  const channel = _annChannel();
+  const audience = _announceAudience();
+  _announceReach = null;
+  note.classList.remove('is-over');
+
+  if (!audience) { note.textContent = ''; updateAnnounceForm(); return; }
+
+  note.textContent = 'Checking phones...';
+  try {
+    const r = await window.FahmidAPI.post('/announcements/reach', { audience });
+    if (ticket !== _announceReachTicket) return;
+    if (!r.configured) {
+      note.textContent = 'Phone alerts are not set up on the server yet.';
+      note.classList.add('is-over');
+    } else {
+      _announceReach = r.devices;
+      note.textContent = r.devices
+        ? `${r.devices} phone${r.devices === 1 ? '' : 's'} or device${r.devices === 1 ? '' : 's'} will get the alert.`
+        : 'Nobody in this group has turned on phone alerts yet.';
+      note.classList.toggle('is-over', !r.devices && channel === 'phone');
+    }
+  } catch (e) {
+    if (ticket !== _announceReachTicket) return;
+    note.textContent = 'Could not check how many phones will get it.';
+  }
+  updateAnnounceForm();
+}
+window.updateAnnounceReach = updateAnnounceReach;
+
+document.addEventListener('change', e => {
+  if (e.target?.name === 'announce-channel') updateAnnounceReach();
+});
+
 async function addAnnouncement() {
-  const title   = document.getElementById('announce-title')?.value.trim();
-  const content = document.getElementById('announce-content')?.value.trim();
-  const audienceType = document.getElementById('announce-audience')?.value || 'all';
-  const priority     = document.getElementById('announce-priority')?.value  || 'normal';
-  const expiresAtInput = document.getElementById('announce-expires-at')?.value;
+  const title = _annValue('announce-title');
+  const content = _annValue('announce-content');
+  const channel = _annChannel();
+  const audience = _announceAudience();
+  const expiresAtInput = _annValue('announce-expires-at');
 
   if (!title || !content) {
     window.showToast?.('Title and content are required', 'warning');
     return;
   }
+  if (!audience) {
+    window.showToast?.('Please choose who to send it to', 'warning');
+    return;
+  }
+  const problem = updateAnnounceForm();
+  if (problem) { window.showToast?.(problem, 'warning'); return; }
 
-  // Validate expiry is in the future if provided
   let expiresAt = null;
   if (expiresAtInput) {
     const expiresDate = new Date(expiresAtInput);
@@ -10573,69 +10705,48 @@ async function addAnnouncement() {
       window.showToast?.('Expiry date must be in the future', 'warning');
       return;
     }
-    expiresAt = firebase.firestore.Timestamp.fromDate(expiresDate);
+    expiresAt = expiresDate.toISOString();
   }
 
-  // Resolve the final targetAudience value
-  let targetAudience = audienceType;
-  if (audienceType === 'specific-teacher') {
-    const val = document.getElementById('announce-target-teacher')?.value;
-    if (!val) { window.showToast?.('Please select a teacher', 'warning'); return; }
-    targetAudience = val;
-  } else if (audienceType === 'specific-class') {
-    const val = document.getElementById('announce-target-class')?.value;
-    if (!val) { window.showToast?.('Please select a class', 'warning'); return; }
-    targetAudience = val;
-  } else if (audienceType === 'specific-pupil') {
-    const val = document.getElementById('announce-target-pupil')?.value;
-    if (!val) { window.showToast?.('Please select a pupil', 'warning'); return; }
-    targetAudience = val;
-  }
+  // The same id is reused if sending fails and the admin presses Publish again,
+  // so a weak network can never create the announcement twice.
+  _announceRequestId = _announceRequestId || db.collection('announcements').doc().id;
 
   const saveBtn = document.getElementById('save-announcement-btn');
   const origHTML = saveBtn?.innerHTML;
-  if (saveBtn) { saveBtn.disabled = true; saveBtn.innerHTML = 'Publishing...'; }
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.dataset.busy = '1'; saveBtn.innerHTML = 'Publishing...'; }
 
   try {
-    const docData = {
+    const result = await window.FahmidAPI.post('/announcements/publish', {
+      requestId: _announceRequestId,
       title,
       content,
-      targetAudience,
-      priority,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-      createdBy: firebase.auth().currentUser?.uid || 'admin'
-    };
+      channel,
+      audience,
+      priority: _annValue('announce-priority') || 'normal',
+      phoneText: channel === 'both' ? _annValue('announce-phone-text') : '',
+      expiresAt
+    });
+    _announceRequestId = null;
 
-    // Only write expiresAt if the admin actually set one
-    if (expiresAt) {
-      docData.expiresAt = expiresAt;
-    }
-
-    await db.collection('announcements').add(docData);
-
-    // Clean up any already-expired announcements while we're here
-    await _deleteExpiredAnnouncements();
-
-    window.showToast?.('Announcement published successfully', 'success');
+    const message = result.devices
+      ? `Published. Alerting ${result.devices} phone${result.devices === 1 ? '' : 's'}.`
+      : 'Published. No phone in this group has alerts turned on yet.';
+    window.showToast?.(message, 'success');
     document.getElementById('announce-form').style.display = 'none';
 
-    // Reset form fields
-    ['announce-title', 'announce-content', 'announce-expires-at'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.value = '';
-    });
-    const audEl = document.getElementById('announce-audience');
-    if (audEl) { audEl.value = 'all'; toggleAudienceFields(); }
-    const priEl = document.getElementById('announce-priority');
-    if (priEl) priEl.value = 'normal';
+    document.getElementById('add-announcement-form')?.reset();
+    toggleAudienceFields();
+    updateAnnounceForm();
 
     loadAdminAnnouncements();
     loadDashboardStats();
   } catch (error) {
     console.error('Error adding announcement:', error);
-    window.handleError?.(error, 'Failed to publish announcement');
+    window.showToast?.(error.message || 'Failed to publish announcement', 'danger', 7000);
   } finally {
-    if (saveBtn) { saveBtn.disabled = false; saveBtn.innerHTML = origHTML; }
+    if (saveBtn) { delete saveBtn.dataset.busy; saveBtn.innerHTML = origHTML; saveBtn.disabled = false; }
+    window.lucide?.createIcons();
   }
 }
 
@@ -10720,6 +10831,22 @@ async function loadAdminAnnouncements() {
     </span>`;
   }
 
+  const escapeAnn = v => String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  function getChannelHTML(ann) {
+    const channel = ann.channel || 'portal';
+    const label = { portal: 'Portal', phone: 'Phone only', both: 'Portal + phone' }[channel] || 'Portal';
+    let delivery = '';
+    if (ann.push) {
+      const p = ann.push;
+      delivery = !p.total ? 'No phones had alerts on'
+        : p.status === 'sending' ? `Sending: ${p.sent} of ${p.total} phones`
+        : `Delivered to ${p.sent} of ${p.total} phones`;
+    }
+    return `<span class="ann-item-date">${label}${delivery ? ' · ' + delivery : ''}</span>`;
+  }
+
   function getAudienceIconClass(audience) {
     if (!audience || audience === 'all') return 'ph ph-megaphone';
     if (audience === 'teachers')         return 'ph ph-chalkboard-teacher';
@@ -10787,7 +10914,7 @@ async function loadAdminAnnouncements() {
         <div class="ann-item-head">
           <div class="ann-item-main">
             <div class="ann-item-title-row">
-              <span class="ann-item-title">${ann.title}</span>
+              <span class="ann-item-title">${escapeAnn(ann.title)}</span>
               ${getPriorityHTML(ann.priority)}
             </div>
             <div class="ann-item-meta">
@@ -10796,12 +10923,13 @@ async function loadAdminAnnouncements() {
                 ${badge.label}
               </span>
               <span class="ann-item-date">Posted ${postedDate}</span>
+              ${getChannelHTML(ann)}
               ${getExpiryHTML(ann)}
             </div>
           </div>
           <button class="btn btn-small btn-danger" onclick="deleteItem('announcements', '${ann.id}')">Delete</button>
         </div>
-        <p class="ann-item-body">${ann.content}</p>
+        <p class="ann-item-body">${escapeAnn(ann.content)}</p>
       `;
       return div;
       }
@@ -10813,7 +10941,7 @@ async function loadAdminAnnouncements() {
     console.error('Error loading announcements:', error);
     AdminUI.showError(list, {
       title: 'Could not load announcements',
-      action: { label: 'Try again', onclick: 'loadAnnouncements()', secondary: true }
+      action: { label: 'Try again', onclick: 'loadAdminAnnouncements()', secondary: true }
     });
   }
 }
