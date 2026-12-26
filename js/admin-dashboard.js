@@ -311,7 +311,10 @@
 
   function paintClockText(n) {
     var h = n.getHours(), mi = n.getMinutes();
-    var d = $('dxc-digital'); if (d) d.textContent = ((h % 12) || 12) + ':' + String(mi).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
+    var d = $('dxc-digital'); if (d) {
+      var cells = function (v) { return String(v).padStart(2, '0').replace(/\d/g, '<i class="dx-digit">$&</i>'); };
+      d.innerHTML = cells((h % 12) || 12) + ':' + cells(mi) + ' ' + (h >= 12 ? 'PM' : 'AM');
+    }
     var dt = $('dxc-date'); if (dt) dt.textContent = DAYS[n.getDay()] + ', ' + n.getDate() + ' ' + MONTHS[n.getMonth()] + ' ' + n.getFullYear();
     var sub = $('dxc-sub'); if (sub) sub.textContent = 'West Africa Time (Lagos)';
   }

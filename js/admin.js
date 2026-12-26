@@ -7372,23 +7372,101 @@ function renderAlumniTable(alumniData, keepPage) {
   }
   
   paginateTable(alumniData, 'alumni-table', 20, (alum, tbody) => {
-    const graduationDate = alum.graduationDate 
-      ? alum.graduationDate.toDate().toLocaleDateString('en-GB')
-      : '-';
-    
     const tr = document.createElement('tr');
+    tr.className = 'alum-row';
     tr.innerHTML = `
-      <td data-label="Name">${alum.name || 'Unknown'}</td>
-      <td data-label="Final Class">${alum.finalClass || '-'}</td>
-      <td data-label="Graduation Session">${alum.graduationSession || '-'}</td>
-      <td data-label="Graduation Date">${graduationDate}</td>
+      <td data-label="Name">
+        <button type="button" class="alum-open" aria-haspopup="dialog" title="View full record">
+          <span>${alumEsc(alum.name || 'Unknown')}</span><span class="alum-chevron" aria-hidden="true"></span>
+        </button>
+      </td>
+      <td data-label="Final Class">${alumEsc(alum.finalClass || '-')}</td>
+      <td data-label="Graduation Session">${alumEsc(alum.graduationSession || '-')}</td>
+      <td data-label="Graduation Date">${alumDate(alum.graduationDate) || '-'}</td>
       <td data-label="Actions">
         <button class="btn-small btn-danger" onclick="deleteAlumni('${alum.id}')">Delete</button>
       </td>
     `;
+    // The whole row opens the record; the Delete button keeps doing its own job
+    tr.addEventListener('click', e => {
+      if (e.target.closest('button') && !e.target.closest('.alum-open')) return;
+      openAlumniRecord(alum.id, tr.querySelector('.alum-open'));
+    });
     tbody.appendChild(tr);
   }, { keepPage });
 }
+
+/* ── Alumni record (read only) ─────────────────────────────────────────── */
+
+let alumniOpener = null;
+
+function alumEsc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Accepts a database timestamp or a plain date string. Empty text if there is none. */
+function alumDate(value) {
+  if (!value) return '';
+  const date = value.toDate ? value.toDate() : new Date(value);
+  return isNaN(date.getTime()) ? alumEsc(value) : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+/** Uses the record already on screen, so opening it costs no extra reads. */
+function openAlumniRecord(alumniId, opener) {
+  const alum = allAlumniData.find(a => a.id === alumniId);
+  const modal = document.getElementById('alumni-record-modal');
+  if (!alum || !modal) return;
+
+  const phone = String(alum.contact || '').trim();
+  const email = String(alum.parentEmail || '').trim();
+  const dial = phone.replace(/[^\d+]/g, '');
+  const item = (label, html, wide) =>
+    `<div${wide ? ' class="is-wide"' : ''}><dt>${label}</dt><dd${html ? '' : ' class="is-empty"'}>${html || 'Not recorded'}</dd></div>`;
+  const section = (title, items) => `<section><h3>${title}</h3><dl>${items.join('')}</dl></section>`;
+
+  document.getElementById('alumni-record-name').textContent = alum.name || 'Unknown';
+  document.getElementById('alumni-record-sub').textContent =
+    ['Graduated', alum.finalClass && 'from ' + alum.finalClass, alum.graduationSession && 'in ' + alum.graduationSession]
+      .filter(Boolean).join(' ');
+
+  document.getElementById('alumni-record-body').innerHTML = [
+    section('Parent or guardian', [
+      item('Name', alumEsc(alum.parentName)),
+      item('Phone', phone && (dial ? `<a href="tel:${dial}">${alumEsc(phone)}</a>` : alumEsc(phone))),
+      item('Email', email && `<a href="mailto:${alumEsc(email)}">${alumEsc(email)}</a>`, true),
+      item('Home address', alumEsc(alum.address), true)
+    ]),
+    section('Pupil', [
+      item('Admission number', alumEsc(alum.admissionNo)),
+      item('Gender', alumEsc(alum.gender)),
+      item('Date of birth', alumDate(alum.dob)),
+      item('Sign-in email', alumEsc(alum.email))
+    ]),
+    section('School record', [
+      item('Final class', alumEsc(alum.finalClass)),
+      item('Final class teacher', alumEsc(alum.finalTeacher === 'Unknown' ? '' : alum.finalTeacher)),
+      item('Admitted', alumEsc([alum.admissionTerm, alum.admissionSession].filter(Boolean).join(', '))),
+      item('Graduation date', alumDate(alum.graduationDate))
+    ])
+  ].join('');
+
+  alumniOpener = opener || null;
+  modal.style.display = 'block';
+  modal.scrollTop = 0;
+  document.body.style.overflow = 'hidden';
+  modal.querySelector('.modal-close').focus({ preventScroll: true });
+}
+
+function closeAlumniRecord() {
+  const modal = document.getElementById('alumni-record-modal');
+  if (!modal) return;
+  modal.style.display = 'none';
+  document.body.style.overflow = '';
+  if (alumniOpener?.isConnected) alumniOpener.focus({ preventScroll: true });
+  alumniOpener = null;
+}
+window.openAlumniRecord = openAlumniRecord;
+window.closeAlumniRecord = closeAlumniRecord;
 
 /**
  * Filter alumni by search term
@@ -8532,87 +8610,9 @@ async function exportTeachersPDF() {
       return;
     }
 
-    await PdfBrand.load();
-    const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ orientation: 'landscape' });
-    PdfBrand.apply(doc);
-
-    // ── Header ────────────────────────────────────────────────────────────
-    const headY = PdfBrand.header(doc, {
-      title: 'Staff directory',
-      subtitle: `${snapshot.size} staff member${snapshot.size !== 1 ? 's' : ''}`,
-      meta: `Generated ${new Date().toLocaleDateString('en-GB', { year:'numeric', month:'long', day:'numeric' })}`
-    });
-
-    // ── Table ─────────────────────────────────────────────────────────────
-    const tableData = [];
-    snapshot.forEach(doc_ => {
-      const d = doc_.data();
-      tableData.push([
-        d.name           || '—',
-        d.gender         || '—',
-        d.roleTitle      || 'Class Teacher',
-        d.qualification  || '—',
-        d.specialization || '—',
-        d.contact        || '—',
-        d.email          || '—',
-        d.employeeId     || '—',
-        d.dateJoined     || '—',
-        d.status         || 'Active'
-      ]);
-    });
-
-    doc.autoTable({
-      startY: headY,
-      head: [[
-        'Full Name',
-        'Gender',
-        'Role',
-        'Qualification',
-        'Specialization',
-        'Phone',
-        'Email',
-        'Staff No.',
-        'Date Joined',
-        'Status'
-      ]],
-      body: tableData,
-      theme: 'grid',
-      styles: {
-        fontSize: 8,
-        cellPadding: 2.5,
-        valign: 'middle',
-        overflow: 'linebreak',
-        lineColor: PdfBrand.LINE,
-        lineWidth: 0.2,
-        textColor: PdfBrand.TEXT
-      },
-      headStyles: {
-        fillColor: PdfBrand.INK,
-        textColor: 255,
-        fontStyle: 'bold',
-        fontSize: 8
-      },
-      alternateRowStyles: {
-        fillColor: PdfBrand.PAPER
-      },
-      columnStyles: {
-        0: { cellWidth: 36 },  // Name
-        1: { cellWidth: 16 },  // Gender
-        2: { cellWidth: 28 },  // Role
-        3: { cellWidth: 28 },  // Qualification
-        4: { cellWidth: 26 },  // Specialization
-        5: { cellWidth: 24 },  // Phone
-        6: { cellWidth: 40 },  // Email
-        7: { cellWidth: 22 },  // Staff No
-        8: { cellWidth: 20 },  // Date Joined
-        9: { cellWidth: 16 }   // Status
-      }
-    });
-
-    PdfBrand.footer(doc, `Total staff: ${snapshot.size}`);
-
-    doc.save(`Teachers_Directory_${new Date().toISOString().split('T')[0]}.pdf`);
+    // Layout lives in js/pdf-directory.js
+    const doc = await window.PdfDirectory.staff(snapshot.docs);
+    doc.save(`Staff_Directory_${new Date().toISOString().split('T')[0]}.pdf`);
 
     window.showToast?.(`PDF exported: ${snapshot.size} teacher(s)`, 'success');
 
