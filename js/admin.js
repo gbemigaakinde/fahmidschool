@@ -4822,6 +4822,8 @@ async function loadPaymentHistory(pupilId, session, term) {
         paymentMethod: data.paymentMethod || 'Cash',
         term: data.term || 'N/A',
         session: data.session || 'N/A',
+        reversed: !!data.reversed,
+        reversalReason: data.reversalReason || '',
         recordedBy: data.recordedBy || 'Unknown'
       });
     });
@@ -4840,12 +4842,13 @@ async function loadPaymentHistory(pupilId, session, term) {
         <div style="display:flex; justify-content:space-between; align-items:center; padding:var(--space-md); background:white; border:1px solid var(--color-gray-300); border-radius:var(--radius-sm); margin-bottom:var(--space-sm);">
           <div style="flex:1;">
             <div style="font-weight:700; font-size:var(--text-lg); margin-bottom:var(--space-xs);">
-              ₦${Number(txn.amountPaid).toLocaleString()}
+              ${txn.reversed ? `<s>₦${Number(txn.amountPaid).toLocaleString()}</s> <span style="color:#b91c1c;">CANCELLED</span>` : `₦${Number(txn.amountPaid).toLocaleString()}`}
             </div>
+            ${txn.reversed ? `<div style="font-size:var(--text-sm); color:#b91c1c;">Reason: ${AdminUI.esc(txn.reversalReason)}</div>` : ''}
             <div style="font-size:var(--text-sm); color:var(--color-gray-600);">
               ${date} • ${txn.paymentMethod} • Receipt #${txn.receiptNo} • ${txn.term}
             </div>
-            ${balanceAfter !== null ? `
+            ${balanceAfter !== null && !txn.reversed ? `
               <div style="font-size:var(--text-sm); margin-top:var(--space-xs); color:${balanceAfter <= 0 ? '#16a34a' : '#b45309'}; font-weight:600;">
                 Balance after payment: ₦${Math.max(0, balanceAfter).toLocaleString()}
                 ${balanceAfter <= 0 ? ' Fully paid' : ''}
@@ -4855,6 +4858,7 @@ async function loadPaymentHistory(pupilId, session, term) {
           <button class="btn-small btn-secondary" onclick="printReceipt('${txn.receiptNo}')">
             Print Receipt
           </button>
+          ${txn.reversed ? '' : `<button class="btn-small btn-danger" style="margin-left:8px;" onclick="cancelPayment('${txn.receiptNo}', this)">Cancel Payment</button>`}
         </div>
       `;
       }
@@ -4876,6 +4880,21 @@ async function loadPaymentHistory(pupilId, session, term) {
 
 // Make function globally available
 window.loadPaymentHistory = loadPaymentHistory;
+
+async function cancelPayment(receiptNo, button) {
+  const reason = (prompt(`CANCEL RECEIPT ${receiptNo}\n\nThe amount will be added back to what the pupil owes. The receipt is kept and marked CANCELLED. This cannot be undone.\n\nWhy are you cancelling it?`) || '').trim();
+  if (!reason) return;
+  if (button) button.disabled = true;
+  try {
+    const r = await window.finance.reversePayment(receiptNo, reason);
+    window.showToast?.(r.warning || `Receipt ${receiptNo} cancelled. ₦${r.amount.toLocaleString()} added back to the balance.`, r.warning ? 'warning' : 'success', 9000);
+    await loadPupilPaymentStatus();
+  } catch (error) {
+    window.showToast?.(`Could not cancel: ${error.message}`, 'danger', 8000);
+    if (button) button.disabled = false;
+  }
+}
+window.cancelPayment = cancelPayment;
 
 /**
  *  Load Outstanding Fees Report using canonical calculation
@@ -4904,6 +4923,7 @@ async function loadOutstandingFeesReport() {
         title: 'No pupils enrolled',
         desc: 'Once pupils are added, anyone with an unpaid balance will be listed here.'
       });
+      if (errorCount) window.showToast?.(`${errorCount} pupil(s) could not be read, so this list is incomplete. Please reload.`, 'danger', 10000);
       updateSummaryDisplay(0, 0);
       return;
     }
@@ -5189,6 +5209,7 @@ async function loadFinancialReports() {
     let totalCurrentFees  = 0;
     let totalArrears      = 0;
     let totalCollected    = 0;
+    let totalCovered      = 0;
     let totalOutstanding  = 0;
     let paidInFull        = 0;
     let partialPayments   = 0;
@@ -5232,6 +5253,7 @@ async function loadFinancialReports() {
         totalCurrentFees += result.amountDue;
         totalArrears     += result.arrears;
         totalCollected   += result.totalPaid;
+        totalCovered     += window.finance.currentFeeCovered(result);
         totalOutstanding += result.balance;
 
         if (result.balance === 0 && result.totalPaid > 0) {
@@ -5257,7 +5279,7 @@ async function loadFinancialReports() {
 
     const totalExpected = totalCurrentFees + totalArrears;
 
-    const currentTermCollected = Math.min(totalCollected, totalCurrentFees);
+    const currentTermCollected = totalCovered;
     const currentTermCollectionRate = totalCurrentFees > 0
       ? ((currentTermCollected / totalCurrentFees) * 100).toFixed(1)
       : 0;
@@ -5280,6 +5302,15 @@ async function loadFinancialReports() {
       session,
       currentTerm
     );
+
+    const [cashTerm, cashSession] = await Promise.all([
+      window.finance.getCashReceived(session, currentTerm),
+      window.finance.getCashReceived(session)
+    ]);
+    const setCash = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = `₦${v.toLocaleString()}`; };
+    setCash('report-cash-term', cashTerm);
+    setCash('report-cash-session', cashSession);
+    if (errorCount) window.showToast?.(`${errorCount} pupil(s) could not be read, so these totals are incomplete. Please reload.`, 'danger', 10000);
 
     const currentTermRateEl = document.getElementById('report-current-term-collection-rate');
     if (currentTermRateEl) {
@@ -5867,7 +5898,10 @@ async function recordPayment() {
 
     message += `\n\nNew Balance: ₦${(result.newBalance || 0).toLocaleString()}`;
 
-    window.showToast?.(message, 'success', 10000);
+    if (result.duplicate) {
+      message = `This payment was already saved (receipt #${result.receiptNo}). Nothing new was recorded.\n\nIf the parent has paid this amount a second time, press Record Payment again.`;
+    }
+    window.showToast?.(message, result.duplicate ? 'warning' : 'success', 10000);
 
     if (amountInput) amountInput.value = '';
     const notesInput = document.getElementById('payment-notes');
@@ -5875,7 +5909,7 @@ async function recordPayment() {
 
     await loadPupilPaymentStatus();
 
-    if (confirm('Payment recorded successfully!\n\nWould you like to print the receipt now?')) {
+    if (confirm((result.duplicate ? 'This payment was already saved.' : 'Payment recorded successfully!') + '\n\nWould you like to print the receipt now?')) {
       printReceipt(result.receiptNo);
     }
 
@@ -5988,6 +6022,7 @@ async function exportFinancialReport(format) {
  * Export CSV using canonical calculation
  */
 async function exportFinancialCSV(session, term) {
+    let readFailed = false;
     try {
         window.showToast?.('Preparing CSV export...', 'info', 2000);
 
@@ -6028,6 +6063,7 @@ async function exportFinancialCSV(session, term) {
 
             results.forEach(({ result, error }) => {
                 if (error) {
+                    readFailed = true;
                     skippedCount++;
                     return;
                 }
@@ -6051,6 +6087,11 @@ async function exportFinancialCSV(session, term) {
 
                 processedCount++;
             });
+        }
+
+        if (readFailed) {
+            window.showToast?.('Some pupils could not be read, so no report was made. Please try again.', 'danger', 9000);
+            return;
         }
 
         if (reportData.length === 0) {
@@ -6099,7 +6140,9 @@ async function exportFinancialCSV(session, term) {
         csvRows.push(['Pupils Processed', processedCount, '', '', '', '', '', '', '']);
         csvRows.push(['Pupils Skipped', skippedCount, '', '', '', '', '', '', '']);
         csvRows.push(['Total Expected', '', '', '', '', totalExpected, '', '', '']);
-        csvRows.push(['Total Collected', '', '', '', '', totalCollected, '', '', '']);
+        csvRows.push(['Paid On This Term Bills', '', '', '', '', totalCollected, '', '', '']);
+        csvRows.push(['Cash Received This Term', '', '', '', '', await window.finance.getCashReceived(session, term), '', '', '']);
+        csvRows.push(['Cash Received This Session', '', '', '', '', await window.finance.getCashReceived(session), '', '', '']);
         csvRows.push(['Total Outstanding', '', '', '', '', totalOutstanding, '', '', '']);
         csvRows.push(['Collection Rate', '', '', '', '', collectionRate + '%', '', '', '']);
 
@@ -6126,6 +6169,7 @@ async function exportFinancialCSV(session, term) {
  * Export PDF using canonical calculation
  */
 async function exportFinancialPDF(session, term) {
+    let readFailed = false;
     try {
         if (typeof window.jspdf === 'undefined') {
             window.showToast?.('PDF library not loaded. Please refresh.', 'danger');
@@ -6170,6 +6214,7 @@ async function exportFinancialPDF(session, term) {
 
             results.forEach(({ result, error }) => {
                 if (error) {
+                    readFailed = true;
                     skippedCount++;
                     return;
                 }
@@ -6193,6 +6238,11 @@ async function exportFinancialPDF(session, term) {
 
                 processedCount++;
             });
+        }
+
+        if (readFailed) {
+            window.showToast?.('Some pupils could not be read, so no report was made. Please try again.', 'danger', 9000);
+            return;
         }
 
         if (reportData.length === 0) {
@@ -9316,7 +9366,8 @@ async function bulkDeletePupils(pupilIds) {
     `This will permanently delete:\n` +
     `• ${pupilIds.length} pupil record(s) and sign-in account(s)\n` +
     `• All associated results and drafts\n\n` +
-    `Payment records and receipts are kept for the school's financial history.\n\n` +
+    `Payment records and receipts are kept for the school's financial history.\n` +
+    `A pupil who owes money from earlier terms, or has part-paid, will NOT be deleted.\n\n` +
     `This action CANNOT be undone!`
   );
 

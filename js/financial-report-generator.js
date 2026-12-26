@@ -179,6 +179,7 @@ async function gatherFinancialData() {
     
     transactionsSnap.forEach(doc => {
       const tx = doc.data();
+      if (tx.reversed) return;
       
       transactions.push({
         receiptNo: tx.receiptNo,

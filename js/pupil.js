@@ -1101,7 +1101,7 @@ async function loadAllPaymentHistory(pupilId) {
                 : 'N/A';
             const amountPaid = Number(txn.amountPaid || 0);
             const paymentMethodIcon = (txn.paymentMethod || 'Cash').toLowerCase() === 'cash' ? 'banknote' : 'credit-card';
-            const balanceAfter = typeof txn.balanceAfter === 'number' ? txn.balanceAfter : null;
+            const balanceAfter = typeof txn.balanceAfter === 'number' && !txn.reversed ? txn.balanceAfter : null;
 
             const itemDiv = document.createElement('div');
             itemDiv.style.cssText = `
@@ -1115,7 +1115,7 @@ async function loadAllPaymentHistory(pupilId) {
             itemDiv.innerHTML = `
                 <div style="flex: 1; min-width: 0; overflow-wrap: break-word; word-break: break-word;">
                     <div class="payment-amount" style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: var(--space-xs);">
-                           ₦${amountPaid.toLocaleString()}
+                           ${txn.reversed ? `<s>₦${amountPaid.toLocaleString()}</s> <span style="color:#b91c1c;">CANCELLED</span>` : `₦${amountPaid.toLocaleString()}`}
                       </div>
                     <div style="font-size: var(--text-sm); color: #64748b; display: flex; flex-direction: column; gap: var(--space-xs);">
                         <div style="display: flex; flex-wrap: wrap; gap: var(--space-md);">

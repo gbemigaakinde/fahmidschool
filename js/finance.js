@@ -219,18 +219,29 @@ const finance = {
   },
   clearFeeCache() { this._feeMemo = {}; this._periodMemo = null; },
 
+  // Reads one record. "No record" gives null. A failed read throws, so it can never be shown as
+  // zero. "permission-denied" counts as no record, because the database rules may answer that
+  // way for a record that does not exist.
+  async _read(collection, id) {
+    try {
+      const d = await db.collection(collection).doc(id).get();
+      return d.exists ? d.data() : null;
+    } catch (e) {
+      if (e && e.code === 'permission-denied') return null;
+      throw e;
+    }
+  },
+
   // The term the school is in right now (30 second memory). Terms before it are CLOSED.
   _periodMemo: null,
   async _currentPeriod() {
     const hit = this._periodMemo;
     if (hit && Date.now() - hit.at < 30000) return hit.value;
     let value = null;
-    try {
-      const s = await db.collection('settings').doc('current').get();
-      if (s.exists && this.sessionStartYear(s.data().session) && FINANCE_TERMS[s.data().term]) {
-        value = { session: s.data().session, term: s.data().term };
-      }
-    } catch (e) { /* no settings: treat every term as live */ }
+    const x = await this._read('settings', 'current');
+    if (x && this.sessionStartYear(x.session) && FINANCE_TERMS[x.term]) {
+      value = { session: x.session, term: x.term };
+    }
     this._periodMemo = { value, at: Date.now() };
     return value;
   },
@@ -268,10 +279,9 @@ const finance = {
     // This is the same number that was carried forward as arrears, so history can never disagree with it.
     if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term) &&
         !this.isAfterExit(pupilData, session, term)) {
-      try {
-        const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
-        if (d.exists) {
-          const x = d.data();
+      {
+        const x = await this._read('payments', this.paymentDocId(pupilId, session, term));
+        if (x) {
           const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
           if (ok(x.balance) && ok(x.totalDue) && ok(x.totalPaid)) {
             const totalDue = Math.max(0, Math.round(Number(x.totalDue)));
@@ -290,14 +300,10 @@ const finance = {
             };
           }
         }
-      } catch (e) { /* no usable record: fall through to the live calculation */ }
+      }
     }
 
-    let record = null;
-    try {
-      const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
-      if (d.exists) record = d.data();
-    } catch (e) { /* no payment record yet */ }
+    const record = await this._read('payments', this.paymentDocId(pupilId, session, term));
 
     // A pupil promoted before the year ended stays billed at the old class for that term (heldClassId).
     const held = record && record.heldClassId;
@@ -374,34 +380,26 @@ const finance = {
     }
     if (pupilData && !this.isEnrolled(pupilData, session, term)) {
       // Not a pupil that term, but they may still be carrying older arrears.
-      try {
-        const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
-        if (d.exists) {
-          const stored = Number(d.data().balance);
-          if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0 - Math.max(0, Math.round(Number(d.data().credit) || 0));
-        }
-      } catch (e) { /* ignore */ }
+      const x = await this._read('payments', this.paymentDocId(pupilId, session, term));
+      if (x) {
+        const stored = Number(x.balance);
+        if (!isNaN(stored)) return stored > 0 ? Math.round(stored) : 0 - Math.max(0, Math.round(Number(x.credit) || 0));
+      }
       return await this.calculateCompleteArrears(pupilId, session, term, depth + 1);
     }
 
-    try {
-      const d = await db.collection('payments').doc(this.paymentDocId(pupilId, session, term)).get();
-      if (d.exists) {
-        const raw = d.data().balance;
-        const n = Number(raw);
-        if (raw !== undefined && raw !== null && raw !== '' && !isNaN(n)) {
-          return n > 0 ? Math.round(n) : 0 - Math.max(0, Math.round(Number(d.data().credit) || 0));
-        }
+    const x = await this._read('payments', this.paymentDocId(pupilId, session, term));
+    if (x) {
+      const raw = x.balance;
+      const n = Number(raw);
+      if (raw !== undefined && raw !== null && raw !== '' && !isNaN(n)) {
+        return n > 0 ? Math.round(n) : 0 - Math.max(0, Math.round(Number(x.credit) || 0));
       }
-    } catch (e) { /* fall through to calculation */ }
+    }
 
     // No usable stored balance: work it out from fees, payments and the term before it
-    try {
-      const r = await this.calculateCurrentOutstanding(pupilId, session, term, depth + 1);
-      return r.balance > 0 ? r.balance : 0 - Math.max(0, r.credit || 0);
-    } catch (e) {
-      return 0;
-    }
+    const r = await this.calculateCurrentOutstanding(pupilId, session, term, depth + 1);
+    return r.balance > 0 ? r.balance : 0 - Math.max(0, r.credit || 0);
   },
 
   /**
@@ -411,7 +409,7 @@ const finance = {
    * Each term's balance already includes the terms before it, so nothing is counted twice.
    */
   async calculateCompleteArrears(pupilId, currentSession, currentTerm, _depth = 0) {
-    try {
+    {
       if (_depth > FINANCE_MAX_CHAIN) return 0;
 
       const num = this.termNumber(currentTerm);
@@ -436,9 +434,6 @@ const finance = {
       }
 
       return await this._balanceAtEndOfTerm(pupilId, prevSession, prevTerm, pupilData, _depth + 1);
-    } catch (error) {
-      console.error('calculateCompleteArrears error:', error);
-      return 0;
     }
   },
 
@@ -482,14 +477,56 @@ const finance = {
       throw new Error('The school server connection is not loaded. Please refresh the page.');
     }
 
-    return await window.FahmidAPI.post('/finance/payment', {
-      pupilId,
-      session,
-      term,
-      amountPaid: parsed,
-      paymentMethod: (paymentData && paymentData.paymentMethod) || 'Cash',
-      notes: (paymentData && paymentData.notes) || ''
-    });
+    const key = `payreq_${pupilId}_${session}_${term}_${parsed}`;
+    let requestId = null;
+    try { requestId = localStorage.getItem(key); } catch (e) { /* storage blocked */ }
+    requestId = requestId || (this._pending[key] || crypto.randomUUID());
+    this._pending[key] = requestId;
+    try { localStorage.setItem(key, requestId); } catch (e) { /* kept in memory */ }
+    const forget = () => {
+      delete this._pending[key];
+      try { localStorage.removeItem(key); } catch (e) { /* nothing to remove */ }
+    };
+
+    try {
+      const result = await window.FahmidAPI.post('/finance/payment', {
+        pupilId,
+        session,
+        term,
+        requestId,
+        amountPaid: parsed,
+        paymentMethod: (paymentData && paymentData.paymentMethod) || 'Cash',
+        notes: (paymentData && paymentData.notes) || ''
+      });
+      forget();
+      return result;
+    } catch (error) {
+      // A clear refusal means nothing was saved. No answer, or a server fault, means it might
+      // have been, so the id is kept for the retry.
+      if (error.status >= 400 && error.status < 500) forget();
+      throw error;
+    }
+  },
+  _pending: {},
+
+  /** Cancels a wrongly entered receipt. The server keeps it, marked as cancelled. */
+  async reversePayment(receiptNo, reason) {
+    return await window.FahmidAPI.post('/finance/reverse', { receiptNo, reason });
+  },
+
+  /** Money actually received in a session (and term, if given). Cancelled receipts are left out. */
+  async getCashReceived(session, term = null) {
+    let query = db.collection('payment_transactions').where('session', '==', session);
+    if (term) query = query.where('term', '==', term);
+    const snap = await query.get();
+    return snap.docs.map(d => d.data()).filter(t => !t.reversed)
+      .reduce((a, t) => a + Math.max(0, Math.round(Number(t.amountPaid) || 0)), 0);
+  },
+
+  /** How much of this term's own fee is covered. Money that cleared old debt does not count. */
+  currentFeeCovered(r) {
+    const towardFee = (r.totalPaid || 0) + (r.creditIn || 0) - (r.arrears || 0);
+    return Math.min(r.amountDue || 0, Math.max(0, towardFee));
   },
 
   async getReceiptData(receiptNo) {
@@ -588,8 +625,7 @@ const finance = {
     const runners = new Array(Math.min(limit, items.length)).fill(0).map(async () => {
       while (next < items.length) {
         const i = next++;
-        try { results[i] = await worker(items[i], i); }
-        catch (e) { results[i] = null; }
+        results[i] = await worker(items[i], i);
       }
     });
     await Promise.all(runners);
@@ -606,7 +642,7 @@ const finance = {
   },
 
   async getOutstandingFeesReport(classId = null, session, term = null) {
-    try {
+    {
       const useTerm = await this._resolveTerm(term);
       let pupilQuery = db.collection('pupils');
       if (classId) pupilQuery = pupilQuery.where('class.id', '==', classId);
@@ -638,13 +674,11 @@ const finance = {
 
       outstanding.sort((a, b) => b.balance - a.balance);
       return outstanding;
-    } catch (error) {
-      return [];
     }
   },
 
   async getFinancialSummary(session, term = null) {
-    try {
+    {
       const useTerm = await this._resolveTerm(term);
       const pupilsSnap = await db.collection('pupils').get();
 
@@ -678,8 +712,6 @@ const finance = {
         totalExpected, totalCollected, totalOutstanding, collectionRate,
         paidInFull, partialPayments, noPayment, totalPupils
       };
-    } catch (error) {
-      return null;
     }
   }
 
