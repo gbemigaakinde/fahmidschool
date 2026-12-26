@@ -10,7 +10,7 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20270122">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20270202">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20261226">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
@@ -61,8 +61,7 @@
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270122"></script>
-    <script src="js/announcements.js?v=20261129"></script>
+    <script src="js/admin.js?v=20270202"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20261226"></script>
     <script src="js/timetable-core.js?v=20261215"></script>
@@ -1649,22 +1648,10 @@
     Create Announcement
   </h3>
 
-  <form id="add-announcement-form" class="admin-form"
+  <form id="add-announcement-form" class="admin-form" novalidate
         onsubmit="event.preventDefault(); addAnnouncement();">
 
-    <div class="form-group">
-      <label for="announce-title">Title <span class="required">*</span></label>
-      <input type="text" id="announce-title"
-             placeholder="Enter announcement title" required>
-    </div>
-
-    <div class="form-group">
-      <label for="announce-content">Content <span class="required">*</span></label>
-      <textarea id="announce-content" rows="5"
-                placeholder="Write the announcement body here..." required></textarea>
-    </div>
-
-    <div class="form-row form-row-2">
+    <div class="form-row form-row-2 ann-form-top">
 
       <div class="form-group">
         <label for="announce-audience">Send To <span class="required">*</span></label>
@@ -1676,58 +1663,98 @@
           <option value="specific-class">Specific Class (all pupils in that class)</option>
           <option value="specific-pupil">Specific Pupil</option>
         </select>
-        <small>Controls who sees this announcement in their portal.</small>
+
+        <!-- The extra selection box appears right here, under "Send To" -->
+        <div id="announce-teacher-row" class="ann-sub-select" style="display:none;">
+          <label for="announce-target-teacher">Select Teacher <span class="required">*</span></label>
+          <select id="announce-target-teacher" onchange="updateAnnounceReach()">
+            <option value="">-- Select Teacher --</option>
+          </select>
+        </div>
+
+        <div id="announce-class-row" class="ann-sub-select" style="display:none;">
+          <label for="announce-target-class">Select Class <span class="required">*</span></label>
+          <select id="announce-target-class" onchange="updateAnnounceReach()">
+            <option value="">-- Select Class --</option>
+          </select>
+        </div>
+
+        <div id="announce-pupil-row" class="ann-sub-select" style="display:none;">
+          <label for="announce-target-pupil">Select Pupil <span class="required">*</span></label>
+          <select id="announce-target-pupil" onchange="updateAnnounceReach()">
+            <option value="">-- Select Pupil --</option>
+          </select>
+        </div>
+
+        <small id="announce-reach" class="ann-reach" aria-live="polite"></small>
       </div>
 
-      <div class="form-group">
-        <label for="announce-priority">Priority Level</label>
-        <select id="announce-priority">
-          <option value="normal">Normal</option>
-          <option value="important">Important</option>
-          <option value="urgent">Urgent</option>
-        </select>
-        <small>Urgent = red banner. Important = amber banner. Normal = blue banner.</small>
-      </div>
+      <fieldset class="form-group ann-channels">
+        <legend>Deliver To <span class="required">*</span></legend>
+        <label class="ann-channel">
+          <input type="radio" name="announce-channel" value="portal" checked onchange="updateAnnounceForm()">
+          <span><strong>Portal only</strong><small>A full letter, plus a "you have a message" phone alert</small></span>
+        </label>
+        <label class="ann-channel">
+          <input type="radio" name="announce-channel" value="phone" onchange="updateAnnounceForm()">
+          <span><strong>Phone only</strong><small>A short alert in the phone notification bar</small></span>
+        </label>
+        <label class="ann-channel">
+          <input type="radio" name="announce-channel" value="both" onchange="updateAnnounceForm()">
+          <span><strong>Portal and phone</strong><small>Full letter, and you may word the phone alert yourself</small></span>
+        </label>
+      </fieldset>
 
+    </div>
+
+    <div class="form-group">
+      <label for="announce-title">Title <span class="required">*</span></label>
+      <input type="text" id="announce-title" placeholder="Enter announcement title"
+             oninput="updateAnnounceForm()" required>
+      <small id="announce-title-count" class="ann-count"></small>
+    </div>
+
+    <div class="form-group">
+      <label for="announce-content">Content <span class="required">*</span></label>
+      <textarea id="announce-content" rows="6" placeholder="Write the announcement body here..."
+                oninput="updateAnnounceForm()" required></textarea>
+      <small id="announce-content-count" class="ann-count" aria-live="polite"></small>
+    </div>
+
+    <div id="announce-phone-row" class="form-group" style="display:none;">
+      <label for="announce-phone-text">Phone Alert Message (Optional)</label>
+      <textarea id="announce-phone-text" rows="2" oninput="updateAnnounceForm()"
+                placeholder="Short message for the phone notification bar"></textarea>
+      <small id="announce-phone-count" class="ann-count" aria-live="polite"></small>
+    </div>
+
+    <div id="announce-preview" class="ann-preview" aria-label="Phone notification preview">
+      <img src="icons/icon-192.png" alt="">
+      <div>
+        <div class="ann-preview-app">Fahmid School · now</div>
+        <div class="ann-preview-title" id="announce-preview-title"></div>
+        <div class="ann-preview-body" id="announce-preview-body"></div>
+      </div>
     </div>
 
     <div class="form-row form-row-2">
 
       <div class="form-group">
-        <label for="announce-expires-at">Auto-Delete After (Optional)</label>
-        <input type="datetime-local" id="announce-expires-at">
-        <small>If set, the announcement is automatically hidden and deleted after this date and time. Leave blank to keep it indefinitely.</small>
+        <label for="announce-priority">Priority Level</label>
+        <select id="announce-priority" onchange="updateAnnounceForm()">
+          <option value="normal">Normal</option>
+          <option value="important">Important</option>
+          <option value="urgent">Urgent</option>
+        </select>
+        <small>Important and Urgent letters carry a coloured stamp.</small>
       </div>
 
-    </div>
+      <div class="form-group">
+        <label for="announce-expires-at">Auto-Delete After (Optional)</label>
+        <input type="datetime-local" id="announce-expires-at">
+        <small>Hidden and deleted after this time. Leave blank to keep it.</small>
+      </div>
 
-    <!-- Conditional rows — toggled by toggleAudienceFields() -->
-
-    <div id="announce-teacher-row" class="form-group" style="display:none;">
-      <label for="announce-target-teacher">
-        Select Teacher <span class="required">*</span>
-      </label>
-      <select id="announce-target-teacher">
-        <option value="">-- Select Teacher --</option>
-      </select>
-    </div>
-
-    <div id="announce-class-row" class="form-group" style="display:none;">
-      <label for="announce-target-class">
-        Select Class <span class="required">*</span>
-      </label>
-      <select id="announce-target-class">
-        <option value="">-- Select Class --</option>
-      </select>
-    </div>
-
-    <div id="announce-pupil-row" class="form-group" style="display:none;">
-      <label for="announce-target-pupil">
-        Select Pupil <span class="required">*</span>
-      </label>
-      <select id="announce-target-pupil">
-        <option value="">-- Select Pupil --</option>
-      </select>
     </div>
 
     <div class="form-actions">

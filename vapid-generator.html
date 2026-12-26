@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>VAPID Key Generator (Fahmid School)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 620px; margin: 2rem auto; padding: 0 1rem; color: #15173a; line-height: 1.5; }
+  textarea { width: 100%; box-sizing: border-box; font-family: monospace; font-size: .8rem; padding: .6rem; border: 1px solid #c9cde0; border-radius: 8px; }
+  button { padding: .7rem 1.2rem; font-size: 1rem; border: 0; border-radius: 8px; background: #1B3A7A; color: #fff; cursor: pointer; }
+  button.copy { padding: .4rem .8rem; font-size: .85rem; margin-top: .35rem; }
+  label { display: block; margin: 1.25rem 0 .35rem; font-weight: 700; }
+</style>
+</head>
+<body>
+  <h2>VAPID Key Generator</h2>
+  <p>Do this <strong>once</strong>. Open this file on your own computer, press the button, and paste each value
+     into Cloudflare as a <strong>Secret</strong>. Keep the private key to yourself. If you make new keys later,
+     everyone has to turn phone alerts on again (the portal does this automatically when they next open it).</p>
+  <button id="go">Generate keys</button>
+
+  <label for="pub">VAPID_PUBLIC_KEY</label>
+  <textarea id="pub" rows="3" readonly></textarea>
+  <button class="copy" data-for="pub">Copy public key</button>
+
+  <label for="priv">VAPID_PRIVATE_KEY</label>
+  <textarea id="priv" rows="6" readonly></textarea>
+  <button class="copy" data-for="priv">Copy private key</button>
+
+<script>
+  function b64u(buf) {
+    return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  document.getElementById('go').onclick = async function () {
+    if (!window.crypto || !crypto.subtle) { alert('Open this file in Chrome, Edge, Firefox or Safari.'); return; }
+    var pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    document.getElementById('pub').value = b64u(await crypto.subtle.exportKey('raw', pair.publicKey));
+    document.getElementById('priv').value = JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey));
+  };
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.onclick = function () {
+      var t = document.getElementById(b.dataset.for);
+      t.select();
+      if (navigator.clipboard) navigator.clipboard.writeText(t.value); else document.execCommand('copy');
+      b.textContent = 'Copied';
+    };
+  });
+</script>
+</body>
+</html>

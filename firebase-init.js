@@ -326,6 +326,9 @@ window.login = async function(email, password) {
 };
 
 window.logout = async function() {
+  // Stop phone alerts on this device first (while still signed in), so a shared
+  // phone does not keep receiving the previous person's notices.
+  try { await window.FahmidPush?.detach(); } catch (e) {}
   try {
     window.clearLoginTimestamp();
     await window.auth.signOut();

@@ -16,6 +16,9 @@
 
   "observability": { "enabled": true },
 
+  // Cron job: every minute, send any phone alerts that are still waiting.
+  "triggers": { "crons": ["* * * * *"] },
+
   // Cloudflare's own speed limit for the public result checker:
   // at most 30 requests per minute from one internet address.
   "ratelimits": [
@@ -27,6 +30,9 @@
   // Add the Vercel address to ALLOWED_ORIGINS if you also open the site from it.
   "vars": {
     "FIREBASE_PROJECT_ID": "fahmid-school",
+
+    // Contact address sent to the phone push services (part of web push "VAPID").
+    "VAPID_SUBJECT": "https://fahmidschool.com.ng",
     "ALLOWED_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng",
 
     // Used by the public result checker. The web API key is the same public one

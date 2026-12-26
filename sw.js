@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.19.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.21.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -31,7 +31,8 @@ const PRECACHE_ASSETS = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png'
+  '/icons/apple-touch-icon.png',
+  '/icons/badge-96.png'
 ];
 
 // Runtime cache for portal pages
@@ -254,33 +255,52 @@ async function syncPendingData() {
 }
 
 /**
- * Push Notifications
+ * Push Notifications (sent by the school server, worker/announcements.js)
  */
 self.addEventListener('push', event => {
-  
-  const title = 'Fahmid School';
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { body: event.data.text() };
+  }
+
   const options = {
-    body: event.data ? event.data.text() : 'New notification',
-    icon: '/IMG_4628.jpeg',
-    badge: '/IMG_4628.jpeg',
+    body: data.body || 'You have a new notice from the school.',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     vibrate: [200, 100, 200],
-    tag: 'fahmid-notification',
-    requireInteraction: false
+    data: { url: data.url || '/login' },
+    requireInteraction: data.priority === 'urgent'
   };
-  
+  // Same announcement again = replace the old alert instead of piling up
+  if (data.tag) {
+    options.tag = data.tag;
+    options.renotify = true;
+  }
+
   event.waitUntil(
-    self.registration.showNotification(title, options)
+    self.registration.showNotification(data.title || 'Fahmid School', options)
   );
 });
 
 /**
- * Notification Click
+ * Notification Click: go to the open portal if there is one, otherwise open it.
  */
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  
+
+  const target = new URL((event.notification.data && event.notification.data.url) || '/login', self.location.origin);
+  const page = url => new URL(url).pathname.replace(/\.html$/, '');
+
   event.waitUntil(
-    clients.openWindow('/')
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      const open = list.find(c => page(c.url) === page(target.href));
+      if (!open) return clients.openWindow(target.href);
+      const id = target.searchParams.get('announcement');
+      if (id) open.postMessage({ type: 'open-announcement', id });
+      return open.focus();
+    })
   );
 });
 
