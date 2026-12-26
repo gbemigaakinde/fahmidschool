@@ -449,7 +449,7 @@ body.admin-portal {
 }
 .admin-form > .form-subhead:first-of-type, .form-section > .form-subhead:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 
-/* While a teacher or pupil form is open, only the heading and the form show */
+/* While a teacher, pupil or announcement form is open, only the heading and the form show */
 .admin-card.is-form-open > :not(.section-top-bar):not(.form-section),
 .admin-card.is-form-open .section-actions { display: none !important; }
 
@@ -1272,3 +1272,10 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 .ann-preview-title { font-size: .875rem; font-weight: 700; color: var(--text); }
 .ann-preview-body { font-size: .875rem; color: var(--text-2); white-space: pre-line; }
 .ann-item, .ann-item-title, .ann-item-body { overflow-wrap: anywhere; }
+
+/* Announcements: when to send, scheduled marker, older letters */
+.ann-when { max-width: 36rem; }
+.ann-when-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .5rem; }
+.ann-when-options .ann-channel { margin: 0; }
+.ann-scheduled { display: inline-flex; align-items: center; gap: .3rem; font-size: .875rem; font-weight: 600; color: var(--brand); font-variant-numeric: tabular-nums; }
+.ann-more { display: flex; margin: .5rem auto 0; }
