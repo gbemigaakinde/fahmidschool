@@ -1198,6 +1198,7 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 .status-badge.fee-arrears { background: #b4232f; color: #fff; }
 .status-badge.fee-owing   { background: var(--bad-soft); color: var(--bad); }
 .status-badge.fee-partial { background: var(--warn-soft); color: var(--warn); }
+.status-badge.fee-paid    { background: var(--ok-soft); color: var(--ok); }
 
 /* Outstanding Fees: class picker and class headings */
 .fee-class-filter { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; margin: 0 0 1rem; }
