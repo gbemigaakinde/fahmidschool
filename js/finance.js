@@ -232,6 +232,16 @@ const finance = {
     }
   },
 
+  async _pupil(pupilId) {
+    const d = await db.collection('pupils').doc(pupilId).get();
+    return d.exists ? d.data() : null;
+  },
+
+  async _paymentsOf(pupilId) {
+    const snap = await db.collection('payments').where('pupilId', '==', pupilId).get();
+    return snap.docs.map(d => d.data());
+  },
+
   // The term the school is in right now (30 second memory). Terms before it are CLOSED.
   _periodMemo: null,
   async _currentPeriod() {
@@ -251,9 +261,8 @@ const finance = {
    * Never throws for "normal" problems (no class, no fee); returns a `reason` instead.
    */
   async calculateCurrentOutstanding(pupilId, session, term, _depth = 0) {
-    const pupilDoc = await db.collection('pupils').doc(pupilId).get();
-    if (!pupilDoc.exists) throw new Error('Pupil not found');
-    const pupilData = pupilDoc.data();
+    const pupilData = await this._pupil(pupilId);
+    if (!pupilData) throw new Error('Pupil not found');
 
     const empty = (reason, extra) => Object.assign({
       pupilId, pupilName: pupilData.name, session, term,
@@ -265,8 +274,7 @@ const finance = {
 
     if (this.isDeparted(pupilData)) {
       // A failed read must not look like "owes nothing", so errors are left to the caller.
-      const snap = await db.collection('payments').where('pupilId', '==', pupilId).get();
-      const pos = this.departedPosition(snap.docs.map(d => d.data()), pupilData, session, term, cur);
+      const pos = this.departedPosition(await this._paymentsOf(pupilId), pupilData, session, term, cur);
       if (!pos) return empty('Alumni, nothing owed', { departed: true });
       return {
         pupilId, pupilName: pupilData.name, session, term, ...pos,
@@ -361,8 +369,7 @@ const finance = {
     const exitTerm = pupilData.exitTerm || 'Third Term';
     const atExit = await this._balanceAtEndOfTerm(pupilId, pupilData.exitSession, exitTerm, pupilData, depth + 1);
     const from = this.periodIndex(pupilData.exitSession, exitTerm), to = this.periodIndex(session, term);
-    const snap = await db.collection('payments').where('pupilId', '==', pupilId).get();
-    const paid = snap.docs.map(d => d.data())
+    const paid = (await this._paymentsOf(pupilId))
       .filter(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term])
       .filter(r => this.periodIndex(r.session, r.term) > from && this.periodIndex(r.session, r.term) <= to)
       .reduce((a, r) => a + Math.max(0, Math.round(Number(r.totalPaid) || 0)), 0);
@@ -423,8 +430,7 @@ const finance = {
         prevTerm = FINANCE_TERM_NAMES[num - 2];
       }
 
-      const doc = await db.collection('pupils').doc(pupilId).get();
-      const pupilData = doc.exists ? doc.data() : null;
+      const pupilData = await this._pupil(pupilId);
       if (!pupilData) return 0;
 
       // Nothing can be carried from before the pupil joined
@@ -641,15 +647,63 @@ const finance = {
     return 'First Term';
   },
 
+  // ───────────────────────── whole-school reports ─────────────────────────
+
+  /**
+   * Works out every pupil for one term. Pupils, payments, fees and settings are read ONCE, together,
+   * and the normal calculation above then runs on that copy, so there is no second set of fee rules.
+   * The copy lives only for this call: the next report reads fresh data again.
+   * A failed bulk read throws, so a report is never built from half the records.
+   */
+  async calculateAll(session, term, classId = null) {
+    let pupilQuery = db.collection('pupils');
+    if (classId) pupilQuery = pupilQuery.where('class.id', '==', classId);
+    const [pupilsSnap, paymentsSnap, feesSnap, settings] = await Promise.all([
+      pupilQuery.get(),
+      db.collection('payments').get(),
+      db.collection('fee_structures').get(),
+      this._read('settings', 'current')
+    ]);
+
+    const pupils = new Map(pupilsSnap.docs.map(d => [d.id, d.data()]));
+    const fees = new Map(feesSnap.docs.map(d => [d.id, d.data()]));
+    const payments = new Map(), byPupil = new Map();
+    paymentsSnap.docs.forEach(d => {
+      const data = d.data();
+      payments.set(d.id, data);
+      if (!byPupil.has(data.pupilId)) byPupil.set(data.pupilId, []);
+      byPupil.get(data.pupilId).push(data);
+    });
+    const period = settings && this.sessionStartYear(settings.session) && FINANCE_TERMS[settings.term]
+      ? { session: settings.session, term: settings.term } : null;
+
+    const calc = Object.assign(Object.create(this), {
+      _pupil: async id => pupils.get(id) || null,
+      _paymentsOf: async id => byPupil.get(id) || [],
+      _read: async (collection, id) => {
+        if (collection !== 'payments') throw new Error(`${collection} is not loaded for reports`);
+        return payments.get(id) || null;
+      },
+      _feeData: async id => fees.get(`fee_${id}`) || null,
+      _currentPeriod: async () => period
+    });
+
+    return await this._mapLimit(pupilsSnap.docs, 25, async (d) => {
+      const data = pupils.get(d.id);
+      try {
+        return { id: d.id, data, result: await calc.calculateCurrentOutstanding(d.id, session, term), error: null };
+      } catch (error) {
+        console.error(`Could not calculate fees for pupil ${d.id}:`, error.message);
+        return { id: d.id, data, result: null, error };
+      }
+    });
+  },
+
   async getOutstandingFeesReport(classId = null, session, term = null) {
     {
       const useTerm = await this._resolveTerm(term);
-      let pupilQuery = db.collection('pupils');
-      if (classId) pupilQuery = pupilQuery.where('class.id', '==', classId);
-
-      const pupilsSnap = await pupilQuery.get();
-      const results = await this._mapLimit(pupilsSnap.docs, 8,
-        (d) => this.calculateCurrentOutstanding(d.id, session, useTerm));
+      const rows = await this.calculateAll(session, useTerm, classId);
+      const results = rows.map(r => { if (r.error) throw r.error; return r.result; });
 
       const outstanding = [];
       results.forEach((result) => {
@@ -680,10 +734,8 @@ const finance = {
   async getFinancialSummary(session, term = null) {
     {
       const useTerm = await this._resolveTerm(term);
-      const pupilsSnap = await db.collection('pupils').get();
-
-      const results = await this._mapLimit(pupilsSnap.docs, 8,
-        (d) => this.calculateCurrentOutstanding(d.id, session, useTerm));
+      const rows = await this.calculateAll(session, useTerm);
+      const results = rows.map(r => { if (r.error) throw r.error; return r.result; });
 
       let totalExpected = 0, totalCollected = 0, totalOutstanding = 0;
       let paidInFull = 0, partialPayments = 0, noPayment = 0, totalPupils = 0;

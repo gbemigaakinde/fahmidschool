@@ -70,10 +70,10 @@ async function gatherFinancialData() {
     
     console.log(`Session: ${session}, Term: ${term}`);
     
-    // Get all pupils (active enrollment)
-    const pupilsSnap = await db.collection('pupils').get();
+    // Every pupil's position, from one bulk read
+    const rows = await window.finance.calculateAll(session, term);
     
-    if (pupilsSnap.empty) {
+    if (!rows.length) {
       return {
         success: false,
         error: 'No pupils found in system'
@@ -99,15 +99,12 @@ async function gatherFinancialData() {
     
     // Process each pupil
     // Former pupils are included when they still owe (or paid this term); the rest return a reason.
-    const activePupilDocs = pupilsSnap.docs;
-    for (const pupilDoc of activePupilDocs) {
-      const pupilId = pupilDoc.id;
-      const pupilData = pupilDoc.data();
+    for (const { id: pupilId, result, error } of rows) {
+      // Never print totals that silently leave somebody out
+      if (error) {
+        throw new Error('Some pupils could not be read, so no report was made. Please try again.');
+      }
       
-      try {
-        // Use canonical calculation
-        const result = await window.calculateCurrentOutstanding(pupilId, session, term);
-        
         if (result.reason) {
           continue; // Skip pupils without fees configured
         }
@@ -160,10 +157,6 @@ async function gatherFinancialData() {
         
         // Store payment record
         paymentsByPupil[pupilId] = result;
-        
-      } catch (error) {
-        console.error(`Error processing pupil ${pupilId}:`, error.message);
-      }
     }
     
     // Get payment transactions for timing analysis

@@ -5165,20 +5165,24 @@ async function loadOutstandingFeesReport() {
   AdminUI.clearPagination(tbody);
   tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading outstanding fees...</td></tr>';
 
+  // Show "working", never a zero that could be mistaken for the real figure
+  setFigures(['outstanding-count', 'outstanding-total'], '…');
+
   try {
     const settings    = await window.getCurrentSettings();
     const session     = settings.session;
     const currentTerm = settings.term;
 
-    const pupilsSnap = await db.collection('pupils').get();
+    const missing = classesMissingFee(currentTerm);
+    missing.catch(() => {});       // awaited below; this only stops an early "unhandled" warning
+    const rows = await window.finance.calculateAll(session, currentTerm);
 
-    if (pupilsSnap.empty) {
+    if (!rows.length) {
       AdminUI.showEmpty(tbody, {
         art: 'people',
         title: 'No pupils enrolled',
         desc: 'Once pupils are added, anyone with an unpaid balance will be listed here.'
       });
-      if (errorCount) window.showToast?.(`${errorCount} pupil(s) could not be read, so this list is incomplete. Please reload.`, 'danger', 10000);
       updateSummaryDisplay(0, 0);
       return;
     }
@@ -5188,59 +5192,28 @@ async function loadOutstandingFeesReport() {
     let totalOutstanding    = 0;
     let errorCount          = 0;
 
-    // Process pupils in small concurrent batches instead of strictly one at
-    // a time. calculateCurrentOutstanding() does several Firestore reads
-    // internally per pupil, so doing this one-by-one made the report take
-    // longer and longer as the school enrolled more pupils. Batching 8 at a
-    // time keeps this responsive as enrollment grows, with no change to the
-    // actual calculation logic.
-    const CONCURRENCY = 8;
-    const allDocs = pupilsSnap.docs;
+    rows.forEach(({ data, result, error }) => {
+      if (error) {
+        errorCount++;
+        return;
+      }
 
-    for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
-      const batch = allDocs.slice(i, i + CONCURRENCY);
-
-      const results = await Promise.all(batch.map(async (pupilDoc) => {
-        const pupilId   = pupilDoc.id;
-        const pupilData = pupilDoc.data();
-        const isAlumni  = pupilData.status === 'alumni' || pupilData.isActive === false;
-
-        try {
-          const result = await window.calculateCurrentOutstanding(pupilId, session, currentTerm);
-          return { isAlumni, result, error: null };
-        } catch (error) {
-          console.error(`❌ Error calculating for pupil ${pupilId}:`, error.message);
-          return { isAlumni, result: null, error };
+      if (data.status === 'alumni' || data.isActive === false) {
+        if (!result.reason && result.balance > 0) {
+          alumniWithBalance.push({ ...result, isAlumni: true });
         }
-      }));
+        return;
+      }
 
-      results.forEach(({ isAlumni, result, error }) => {
-        if (error) {
-          errorCount++;
-          return;
-        }
+      if (result.reason) return;
 
-        if (isAlumni) {
-          if (!result.reason && result.balance > 0) {
-            alumniWithBalance.push({ ...result, isAlumni: true });
-          }
-          return;
-        }
+      if (result.balance > 0) {
+        outstandingPupils.push(result);
+        totalOutstanding += result.balance;
+      }
+    });
 
-        if (result.reason) return;
-
-        if (result.balance > 0) {
-          outstandingPupils.push(result);
-          totalOutstanding += result.balance;
-        }
-
-        if (result.status === 'overpaid') {
-          console.log(`ℹ️ ${result.pupilName} has credit of ₦${result.credit.toLocaleString()}`);
-        }
-      });
-    }
-
-    const unpriced = await classesMissingFee(currentTerm);
+    const unpriced = await missing;
     if (unpriced.length) {
       window.showToast?.(`${missingFeeText(unpriced, currentTerm)} This report does not include that fee.`, 'warning', 9000);
     }
@@ -5302,10 +5275,7 @@ async function loadOutstandingFeesReport() {
           <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
           <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
           <td data-label="Status">
-            <span class="status-badge" style="background:${
-              pupil.status === 'partial'      ? '#ff9800' :
-              pupil.arrears > 0              ? '#dc3545' :
-                                               '#f44336'};">
+            <span class="status-badge ${pupil.status === 'partial' ? 'fee-partial' : pupil.arrears > 0 ? 'fee-arrears' : 'fee-owing'}">
               ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
             </span>
           </td>
@@ -5370,7 +5340,7 @@ async function loadOutstandingFeesReport() {
       desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
       action: { label: 'Try again', onclick: 'loadOutstandingFeesReport()', secondary: true }
     });
-    updateSummaryDisplay(0, 0);
+    setFigures(['outstanding-count', 'outstanding-total'], '—');
   }
 }
 
@@ -5440,7 +5410,14 @@ window.showFeeBreakdown = showFeeBreakdown;
 /**
  * Financial Reports using canonical calculation
  */
+const REPORT_FIGURES = [
+  'report-total-expected', 'report-total-collected', 'report-total-outstanding',
+  'report-collection-rate', 'report-current-term-collection-rate', 'report-cash-term',
+  'report-cash-session', 'report-paid-full', 'report-partial', 'report-owing'
+];
+
 async function loadFinancialReports() {
+  setFigures(REPORT_FIGURES, '…');
   try {
     const settings    = await window.getCurrentSettings();
     const session     = settings.session;
@@ -5452,14 +5429,23 @@ async function loadFinancialReports() {
       if (names.length) window.showToast?.(`${missingFeeText(names, currentTerm)} Totals do not include that fee.`, 'warning', 9000);
     }).catch(() => {});
 
-    const pupilsSnap = await db.collection('pupils').get();
+    // Cash totals are fetched at the same time as the balances, not after them
+    const cash = Promise.all([
+      window.finance.getCashReceived(session, currentTerm),
+      window.finance.getCashReceived(session)
+    ]);
+    cash.catch(() => {});
 
-    if (pupilsSnap.empty) {
+    const rows = await window.finance.calculateAll(session, currentTerm);
+
+    if (!rows.length) {
       updateFinancialDisplays(0, 0, 0, 0, 0, 0, 0, session, currentTerm);
+      setFigures(['report-current-term-collection-rate'], '0%');
+      setFigures(['report-cash-term', 'report-cash-session'], '₦0');
       return;
     }
 
-    console.log(`✓ Found ${pupilsSnap.size} pupils for financial report`);
+    console.log(`✓ Found ${rows.length} pupils for financial report`);
 
     let totalCurrentFees  = 0;
     let totalArrears      = 0;
@@ -5474,54 +5460,35 @@ async function loadFinancialReports() {
     let skippedCount   = 0;
     let errorCount     = 0;
 
-    const CONCURRENCY = 8;
     // Former pupils are included: their unpaid fees are still money owed to the school.
-    const activeDocs = pupilsSnap.docs;
+    rows.forEach(({ data, result, error }) => {
+      if (error) {
+        console.error(`❌ Error calculating for ${data.name}:`, error.message);
+        errorCount++;
+        return;
+      }
 
+      if (result.reason) {
+        if (!result.departed) skippedCount++;
+        return;
+      }
 
-    for (let i = 0; i < activeDocs.length; i += CONCURRENCY) {
-      const batch = activeDocs.slice(i, i + CONCURRENCY);
+      totalCurrentFees += result.amountDue;
+      totalArrears     += result.arrears;
+      totalCollected   += result.totalPaid;
+      totalCovered     += window.finance.currentFeeCovered(result);
+      totalOutstanding += result.balance;
 
-      const results = await Promise.all(batch.map(async (pupilDoc) => {
-        const pupilId   = pupilDoc.id;
-        const pupilData = pupilDoc.data();
-        try {
-          const result = await window.calculateCurrentOutstanding(pupilId, session, currentTerm);
-          return { result, error: null, pupilName: pupilData.name };
-        } catch (error) {
-          return { result: null, error, pupilName: pupilData.name };
-        }
-      }));
+      if (result.balance === 0 && result.totalPaid > 0) {
+        paidInFull++;
+      } else if (result.totalPaid > 0 && result.balance > 0) {
+        partialPayments++;
+      } else if (result.totalPaid === 0) {
+        noPayment++;
+      }
 
-      results.forEach(({ result, error, pupilName }) => {
-        if (error) {
-          console.error(`❌ Error calculating for ${pupilName}:`, error.message);
-          errorCount++;
-          return;
-        }
-
-        if (result.reason) {
-          if (!result.departed) skippedCount++;
-          return;
-        }
-
-        totalCurrentFees += result.amountDue;
-        totalArrears     += result.arrears;
-        totalCollected   += result.totalPaid;
-        totalCovered     += window.finance.currentFeeCovered(result);
-        totalOutstanding += result.balance;
-
-        if (result.balance === 0 && result.totalPaid > 0) {
-          paidInFull++;
-        } else if (result.totalPaid > 0 && result.balance > 0) {
-          partialPayments++;
-        } else if (result.totalPaid === 0) {
-          noPayment++;
-        }
-
-        processedCount++;
-      });
-    }
+      processedCount++;
+    });
 
     console.log(`\n📊 Financial Report Summary:`);
     console.log(`   Processed: ${processedCount} pupils`);
@@ -5558,10 +5525,7 @@ async function loadFinancialReports() {
       currentTerm
     );
 
-    const [cashTerm, cashSession] = await Promise.all([
-      window.finance.getCashReceived(session, currentTerm),
-      window.finance.getCashReceived(session)
-    ]);
+    const [cashTerm, cashSession] = await cash;
     const setCash = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = `₦${v.toLocaleString()}`; };
     setCash('report-cash-term', cashTerm);
     setCash('report-cash-session', cashSession);
@@ -5581,6 +5545,10 @@ async function loadFinancialReports() {
 
   } catch (error) {
     console.error('❌ Error loading financial reports:', error);
+    REPORT_FIGURES.forEach(id => {
+      const el = document.getElementById(id);
+      if (el && el.textContent === '…') el.textContent = '—';
+    });
     window.showToast?.('Failed to load financial reports', 'danger');
   }
 }
@@ -5624,6 +5592,13 @@ function updateFinancialDisplays(
     
     const termEl = document.getElementById('report-term-display');
     if (termEl) termEl.textContent = term || '—';
+}
+
+function setFigures(ids, text) {
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = text;
+    });
 }
 
 function updateSummaryDisplay(count, total) {
@@ -6281,9 +6256,9 @@ async function exportFinancialCSV(session, term) {
     try {
         window.showToast?.('Preparing CSV export...', 'info', 2000);
 
-        const pupilsSnap = await db.collection('pupils').get();
+        const rows = await window.finance.calculateAll(session, term);
         
-        if (pupilsSnap.empty) {
+        if (!rows.length) {
             window.showToast?.('No pupils found', 'warning');
             return;
         }
@@ -6293,30 +6268,9 @@ async function exportFinancialCSV(session, term) {
         let processedCount = 0;
         let skippedCount = 0;
 
-        console.log(`📊 Exporting financial data for ${pupilsSnap.size} pupils...`);
+        console.log(`📊 Exporting financial data for ${rows.length} pupils...`);
 
-        // Process pupils in small concurrent batches instead of one at a time.
-        // This keeps CSV export fast even as pupil count grows into the hundreds.
-        const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs;
-
-        for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
-            const batch = allDocs.slice(i, i + CONCURRENCY);
-
-            const results = await Promise.all(batch.map(async (pupilDoc) => {
-                const pupilId   = pupilDoc.id;
-                const pupilData = pupilDoc.data();
-
-                try {
-                    const result = await window.calculateCurrentOutstanding(pupilId, session, term);
-                    return { result, error: null };
-                } catch (error) {
-                    console.error(`Error processing ${pupilData.name}:`, error.message);
-                    return { result: null, error };
-                }
-            }));
-
-            results.forEach(({ result, error }) => {
+        rows.forEach(({ result, error }) => {
                 if (error) {
                     readFailed = true;
                     skippedCount++;
@@ -6341,8 +6295,7 @@ async function exportFinancialCSV(session, term) {
                 });
 
                 processedCount++;
-            });
-        }
+        });
 
         if (readFailed) {
             window.showToast?.('Some pupils could not be read, so no report was made. Please try again.', 'danger', 9000);
@@ -6433,9 +6386,9 @@ async function exportFinancialPDF(session, term) {
 
         window.showToast?.('Preparing PDF export...', 'info', 2000);
 
-        const pupilsSnap = await db.collection('pupils').get();
+        const rows = await window.finance.calculateAll(session, term);
         
-        if (pupilsSnap.empty) {
+        if (!rows.length) {
             window.showToast?.('No pupils found', 'warning');
             return;
         }
@@ -6445,29 +6398,9 @@ async function exportFinancialPDF(session, term) {
         let processedCount = 0;
         let skippedCount = 0;
 
-        console.log(`📊 Preparing PDF for ${pupilsSnap.size} pupils...`);
+        console.log(`📊 Preparing PDF for ${rows.length} pupils...`);
 
-        // Process pupils in small concurrent batches instead of one at a time.
-        const CONCURRENCY = 8;
-        const allDocs = pupilsSnap.docs;
-
-        for (let i = 0; i < allDocs.length; i += CONCURRENCY) {
-            const batch = allDocs.slice(i, i + CONCURRENCY);
-
-            const results = await Promise.all(batch.map(async (pupilDoc) => {
-                const pupilId   = pupilDoc.id;
-                const pupilData = pupilDoc.data();
-
-                try {
-                    const result = await window.calculateCurrentOutstanding(pupilId, session, term);
-                    return { result, error: null };
-                } catch (error) {
-                    console.error(`Error processing ${pupilData.name}:`, error.message);
-                    return { result: null, error };
-                }
-            }));
-
-            results.forEach(({ result, error }) => {
+        rows.forEach(({ result, error }) => {
                 if (error) {
                     readFailed = true;
                     skippedCount++;
@@ -6492,8 +6425,7 @@ async function exportFinancialPDF(session, term) {
                 });
 
                 processedCount++;
-            });
-        }
+        });
 
         if (readFailed) {
             window.showToast?.('Some pupils could not be read, so no report was made. Please try again.', 'danger', 9000);
