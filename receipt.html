@@ -273,7 +273,7 @@
   <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
   <script src="firebase-init.js?v=20261129"></script>
-  <script src="js/finance.js?v=20261231"></script>
+  <script src="js/finance.js?v=20270101"></script>
 
   <script>
     var receiptNo = new URLSearchParams(window.location.search).get('receipt');
@@ -397,6 +397,11 @@
       byId('stamp').classList.toggle('stamp--part', balance > 0);
       setText('stamp-title', balance > 0 ? 'Part payment' : 'Paid in full');
       setText('stamp-date', paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
+      if (data.reversed) {
+        byId('stamp').classList.add('stamp--part');
+        setText('stamp-title', 'CANCELLED');
+        setText('stamp-date', 'Not valid as proof of payment');
+      }
       setText('generated-date', new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
 
       document.title = 'Receipt ' + (data.receiptNo || receiptNo);
