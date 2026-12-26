@@ -25,11 +25,11 @@
   var OPEN_KEY = 'fahmid_open_letter';        // letter whose phone alert was tapped
   var OFF_KEY = 'fahmid_push_off';            // this person switched alerts off here
   var ASKED_KEY = 'fahmid_push_asked';         // the phone's question was shown in this visit
-  var FEED_KEY = 'fahmid_letters_';            // the letters, remembered in this tab
+  var FEED_KEY = 'fahmid_letters2_';            // the letters, remembered in this tab
   var FRESH_MS = 5 * 60 * 1000;                // ask the server again only after this long
   var COUNT_KEY = 'fahmid_unread_';            // last unread number, to show on the button at once
 
-  var state = { role: '', uid: '', items: [], error: false, view: 'list', index: 0, loaded: false, closing: false, push: 'checking', lastFocus: null };
+  var state = { role: '', uid: '', recipient: '', items: [], error: false, view: 'list', index: 0, loaded: false, closing: false, push: 'checking', lastFocus: null };
   var ui = null;
   var publicKey = null;
 
@@ -121,7 +121,8 @@
   function letterHTML(a) {
     var hasGreeting = /^\s*(dear|hello|hi|assalam|as-salam|good (morning|afternoon|evening))\b/i.test(a.content);
     var hasSignOff = /(yours (faithfully|sincerely|truly)|(kind|best|warm) regards|\bmanagement\b\.?\s*$)/i.test(a.content.slice(-160));
-    var greeting = state.role === 'teacher' ? 'Dear Teacher,' : 'Dear Parent and Pupil,';
+    // Addressed by name, as the school has it on record; general wording if there is none.
+    var greeting = 'Dear ' + (state.recipient ? esc(state.recipient) : state.role === 'teacher' ? 'Teacher' : 'Parent and Pupil') + ',';
     var stamp = a.priority === 'urgent' ? 'Urgent' : a.priority === 'important' ? 'Important' : '';
     var total = state.items.length;
 
@@ -358,7 +359,7 @@
     try { return JSON.parse(store('sessionStorage', FEED_KEY + state.uid) || 'null'); } catch (e) { return null; }
   }
   function remember(at) {
-    store('sessionStorage', FEED_KEY + state.uid, JSON.stringify({ at: at, items: state.items }));
+    store('sessionStorage', FEED_KEY + state.uid, JSON.stringify({ at: at, items: state.items, recipient: state.recipient }));
   }
 
   var loading = null;
@@ -376,6 +377,7 @@
     var saved = cached();
     if (!force && !openId && saved && Date.now() - saved.at < FRESH_MS) {
       state.items = saved.items;
+      state.recipient = saved.recipient || '';
       state.error = false;
       state.loaded = true;
     } else {
@@ -383,6 +385,7 @@
         var res = await api('/announcements/feed', { openId: openId });
         var current = state.view === 'letter' && state.items[state.index];
         state.items = res.items || [];
+        state.recipient = res.recipient || '';
         state.error = false;
         state.loaded = true;
         // A newer letter must not swap the one being read.
@@ -538,6 +541,7 @@
     state.uid = userId;
     state.loaded = false;
     state.items = [];
+    state.recipient = '';
     initPush();
     await load();
   }
