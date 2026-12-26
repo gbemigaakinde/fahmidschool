@@ -2072,6 +2072,9 @@ async function loadResultApprovals() {
   // ── Ensure tab bar exists ──────────────────────────────────────────────────
   _ensureTabBar();
 
+  const progress = document.getElementById('ra-progress');
+  if (progress && !progress.hidden) _loadTermProgress(progress);
+
   // ── Delegate ──────────────────────────────────────────────────────────────
   if (_resultApprovalsTab === 'approved') {
     await _loadApprovedResults();
@@ -2134,19 +2137,67 @@ async function switchResultApprovalsTab(tab) {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   PENDING TAB 
+   SHARED: search, dates, preview button
+───────────────────────────────────────────────────────────────────────────── */
+
+let _pendingEntries = [];
+let _approvedEntries = [];
+let _currentPeriod = { session: '', term: '' };
+// Approved groups the admin opened or closed, so a reload does not undo it
+const _approvedOpen = new Map();
+
+const RA_TERM_ORDER = { 'First Term': 1, 'Second Term': 2, 'Third Term': 3 };
+const raEsc = v => window.AdminUI.esc(v);
+const raQuery = () => (document.getElementById('ra-search')?.value || '').trim().toLowerCase();
+
+function raMatches(data, query) {
+  const text = [data.teacherName, data.className, data.subject, data.term, data.session]
+    .join(' ').toLowerCase();
+  return query.split(/\s+/).every(word => text.includes(word));
+}
+
+function raDateTime(stamp) {
+  if (!stamp || !stamp.toDate) return '-';
+  const d = stamp.toDate();
+  const date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
+  return `<span><span class="ra-date">${date}</span> <span class="ra-time">${time}</span></span>`;
+}
+
+function raBindPreview(row, id, d) {
+  row.querySelector('[data-preview]').addEventListener('click', () =>
+    toggleResultPreview(id, d.classId, d.term, d.subject, d.session, d.className));
+}
+
+function onResultSearch() {
+  if (_resultApprovalsTab === 'approved') {
+    _renderApproved();
+  } else {
+    // Ticks are cleared so nothing hidden by the search can be approved by accident
+    _resultSelection.clear();
+    _renderPending();
+  }
+}
+window.onResultSearch = onResultSearch;
+
+function raShowView(tab) {
+  document.getElementById('ra-pending').hidden = tab !== 'pending';
+  document.getElementById('ra-approved').hidden = tab !== 'approved';
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   PENDING TAB
 ───────────────────────────────────────────────────────────────────────────── */
 
 async function _loadPendingResults() {
   const tbody = document.getElementById('result-approvals-table');
-
   if (!tbody) return;
 
-  AdminUI.clearPagination(tbody);
+  raShowView('pending');
   _resultSelection.clear();
   _pendingSubmissionIds = [];
-
-  tbody.innerHTML = '<tr><td colspan="9" class="table-loading">Loading approvals...</td></tr>';
+  AdminUI.clearPagination(tbody);
+  tbody.innerHTML = '<tr><td colspan="8" class="table-loading">Loading approvals...</td></tr>';
 
   try {
     const submissionsSnap = await db.collection('result_submissions')
@@ -2154,53 +2205,11 @@ async function _loadPendingResults() {
       .orderBy('submittedAt', 'desc')
       .get();
 
-    if (submissionsSnap.empty) {
-      const existingBulkBar = document.getElementById('results-bulk-action-bar');
-      if (existingBulkBar) existingBulkBar.style.display = 'none';
-      AdminUI.showEmpty(tbody, {
-        art: 'inbox',
-        title: 'No pending approvals',
-        desc: 'You are all caught up. When teachers submit results, they will appear here for your review.'
-      });
-      return;
-    }
-
-    // Inject bulk bar
-    let bulkBar = document.getElementById('results-bulk-action-bar');
-    if (!bulkBar) {
-      bulkBar = document.createElement('div');
-      bulkBar.id = 'results-bulk-action-bar';
-      bulkBar.style.cssText = 'display:flex; gap:var(--space-md); align-items:center; flex-wrap:wrap; margin-bottom:var(--space-md); padding:var(--space-md); background:#f8fafc; border:1px solid #e2e8f0; border-radius:var(--radius-md);';
-      bulkBar.innerHTML = `
-        <label style="display:flex; align-items:center; gap:var(--space-xs); cursor:pointer; font-weight:600;">
-          <input type="checkbox" id="select-all-results" onchange="toggleAllResultsSelection(this)">
-          <span id="select-all-results-label">Select All</span>
-        </label>
-        <button id="approve-selected-results-btn" class="btn btn-success" disabled
-            onclick="approveAllPendingResults()" style="font-size:var(--text-sm);">
-          ✓ Approve Selected
-        </button>
-        <button id="approve-all-results-btn" class="btn btn-primary"
-            onclick="approveAllPendingResults(true)"
-            style="font-size:var(--text-sm);">
-          ✓ Approve All Pending
-        </button>
-      `;
-      tbody.closest('table').parentElement.insertBefore(bulkBar, tbody.closest('table'));
-    } else {
-      bulkBar.style.display = 'flex';
-      const selectAll = document.getElementById('select-all-results');
-      if (selectAll) selectAll.checked = false;
-    }
-
-    // Count the pupils in each submission. These are independent lookups, so
-    // run them a few at a time instead of one after another.
-    const CONCURRENCY = 8;
+    // Count the pupils in each submission, a few lookups at a time
     const docs = submissionsSnap.docs;
     const entries = [];
-
-    for (let i = 0; i < docs.length; i += CONCURRENCY) {
-      const part = await Promise.all(docs.slice(i, i + CONCURRENCY).map(async (submissionDoc) => {
+    for (let i = 0; i < docs.length; i += 8) {
+      const part = await Promise.all(docs.slice(i, i + 8).map(async (submissionDoc) => {
         const data = submissionDoc.data();
         let pupilCount = 0;
         try {
@@ -2210,13 +2219,7 @@ async function _loadPendingResults() {
             .where('subject', '==', data.subject || '-')
             .where('session', '==', data.session || '-')
             .get();
-
-          const uniquePupils = new Set();
-          draftsSnap.forEach(d => {
-            const pid = d.data().pupilId;
-            if (pid) uniquePupils.add(pid);
-          });
-          pupilCount = uniquePupils.size;
+          pupilCount = new Set(draftsSnap.docs.map(d => d.data().pupilId).filter(Boolean)).size;
         } catch (e) {
           pupilCount = 0;
         }
@@ -2225,18 +2228,11 @@ async function _loadPendingResults() {
       entries.push(...part);
     }
 
-    _pendingSubmissionIds = entries.map(e => e.id);
-
-    paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
-      tb.appendChild(_buildPendingResultRow(entry));
-    }, { label: 'submissions', afterRender: () => updateResultsBulkButtons() });
-
-    updateResultsBulkButtons();
-
-    console.log(`✓ Loaded ${submissionsSnap.size} pending submissions`);
+    _pendingEntries = entries;
+    _renderPending();
 
   } catch (error) {
-    console.error('❌ Error loading pending approvals:', error);
+    console.error('Error loading pending approvals:', error);
     AdminUI.showError(tbody, {
       title: 'Could not load approvals',
       action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
@@ -2245,180 +2241,292 @@ async function _loadPendingResults() {
   }
 }
 
-/**
- * One row of the Pending tab.
- */
-function _buildPendingResultRow({ id: submissionId, data: submissionData, pupilCount }) {
-  const teacherName  = submissionData.teacherName  || 'Unknown';
-  const className    = submissionData.className    || '-';
-  const subject      = submissionData.subject      || '-';
-  const term         = submissionData.term         || '-';
-  const session      = submissionData.session      || '-';
+function _ensureBulkBar() {
+  let bulkBar = document.getElementById('results-bulk-action-bar');
+  if (bulkBar) return bulkBar;
 
-  const submittedDate = submissionData.submittedAt
-    ? submissionData.submittedAt.toDate().toLocaleDateString('en-GB')
-    : '-';
+  const table = document.getElementById('result-approvals-table').closest('table');
+  bulkBar = document.createElement('div');
+  bulkBar.id = 'results-bulk-action-bar';
+  bulkBar.className = 'ra-bulk';
+  bulkBar.innerHTML = `
+    <label class="ra-bulk-all">
+      <input type="checkbox" id="select-all-results" onchange="toggleAllResultsSelection(this)">
+      <span id="select-all-results-label">Select All</span>
+    </label>
+    <button type="button" id="approve-selected-results-btn" class="btn btn-success" disabled
+      onclick="approveAllPendingResults()">✓ Approve Selected</button>
+    <button type="button" id="approve-all-results-btn" class="btn btn-primary"
+      onclick="approveAllPendingResults(true)">✓ Approve All Pending</button>
+  `;
+  table.parentElement.insertBefore(bulkBar, table);
+  return bulkBar;
+}
 
-  const pupilCountDisplay = pupilCount > 0
-    ? pupilCount
-    : `<span style="color:#dc3545; font-weight:600;">0 </span>`;
+function _renderPending() {
+  const tbody = document.getElementById('result-approvals-table');
+  const query = raQuery();
+  const entries = query ? _pendingEntries.filter(e => raMatches(e.data, query)) : _pendingEntries;
+  _pendingSubmissionIds = entries.map(e => e.id);
 
+  const bulkBar = _ensureBulkBar();
+  bulkBar.style.display = entries.length ? '' : 'none';
+  // "All pending" would include rows the search is hiding
+  document.getElementById('approve-all-results-btn').hidden = !!query;
+
+  if (!entries.length) {
+    AdminUI.showEmpty(tbody, query
+      ? { art: 'search', title: 'No match', desc: 'No pending result matches your search.' }
+      : { art: 'inbox', title: 'No pending approvals', desc: 'When teachers submit results, they will appear here for your review.' });
+    return;
+  }
+
+  paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
+    tb.appendChild(_buildPendingResultRow(entry));
+  }, { label: 'submissions', afterRender: () => updateResultsBulkButtons() });
+  updateResultsBulkButtons();
+}
+
+/** One row of the Pending tab. */
+function _buildPendingResultRow({ id, data, pupilCount }) {
   const tr = document.createElement('tr');
-  tr.dataset.submissionId = submissionId;
+  tr.dataset.submissionId = id;
   tr.innerHTML = `
     <td data-label="Select" style="text-align:center;">
-      <input type="checkbox" class="result-submission-checkbox"
-             data-submission-id="${submissionId}"
-             ${_resultSelection.has(submissionId) ? 'checked' : ''}
+      <input type="checkbox" class="result-submission-checkbox" aria-label="Select"
+             data-submission-id="${raEsc(id)}" ${_resultSelection.has(id) ? 'checked' : ''}
              onchange="onResultCheckboxChange(this)">
     </td>
-    <td data-label="Teacher">${teacherName}</td>
-    <td data-label="Class">${className}</td>
-    <td data-label="Subject">${subject}</td>
-    <td data-label="Term">${term}</td>
-    <td data-label="Pupils" style="text-align:center;">${pupilCountDisplay}</td>
-    <td data-label="Submitted">${submittedDate}</td>
-    <td data-label="Status"><span class="status-pending">Pending</span></td>
+    <td data-label="Teacher">${raEsc(data.teacherName || 'Unknown')}</td>
+    <td data-label="Class">${raEsc(data.className || '-')}</td>
+    <td data-label="Subject">${raEsc(data.subject || '-')}</td>
+    <td data-label="Term"><span>${raEsc(data.term || '-')}<span class="ra-time ra-block">${raEsc(data.session || '')}</span></span></td>
+    <td data-label="Pupils" style="text-align:center;">${pupilCount > 0 ? pupilCount : '<span class="ra-zero">0</span>'}</td>
+    <td data-label="Submitted">${raDateTime(data.submittedAt)}</td>
     <td data-label="Actions">
-      <button
-        id="preview-btn-${submissionId}"
-        class="btn-small btn-secondary"
-        onclick="toggleResultPreview(
-          '${submissionId}',
-          '${submissionData.classId}',
-          '${term}',
-          '${subject}',
-          '${session}',
-          '${className}'
-        )">
-        Preview
-      </button>
-      ${pupilCount > 0 ? `
-        <button class="btn-small btn-success" onclick="approveResultSubmission('${submissionId}')">
-          ✓ Approve
-        </button>
-        <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
-          ✗ Reject
-        </button>
-      ` : `
-        <button class="btn-small btn-danger" onclick="rejectResultSubmission('${submissionId}')">
-          ✗ Reject (No Data)
-        </button>
-        <span style="font-size:0.75rem; color:#dc3545; display:block; margin-top:4px;">
-          Teacher submitted without saved scores. Reject to send it back.
-        </span>
-      `}
+      <div class="ra-actions">
+        <button type="button" id="preview-btn-${raEsc(id)}" class="btn-small btn-secondary" data-preview>Preview</button>
+        ${pupilCount > 0 ? '<button type="button" class="btn-small btn-success" data-approve>Approve</button>' : ''}
+        <button type="button" class="btn-small btn-danger" data-reject>Reject</button>
+      </div>
+      ${pupilCount > 0 ? '' : '<span class="ra-note">No saved scores. Reject to send it back.</span>'}
     </td>
   `;
+  raBindPreview(tr, id, data);
+  tr.querySelector('[data-approve]')?.addEventListener('click', () => approveResultSubmission(id));
+  tr.querySelector('[data-reject]').addEventListener('click', () => rejectResultSubmission(id));
   return tr;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   APPROVED TAB
+   APPROVED TAB  (grouped by session, then term)
 ───────────────────────────────────────────────────────────────────────────── */
 
 async function _loadApprovedResults() {
-  const tbody = document.getElementById('result-approvals-table');
+  const host = document.getElementById('ra-approved');
+  if (!host) return;
 
-  if (!tbody) return;
-
-  // Hide bulk bar — not needed for approved view
-  const bulkBar = document.getElementById('results-bulk-action-bar');
-  if (bulkBar) bulkBar.style.display = 'none';
-
-  AdminUI.clearPagination(tbody);
-  tbody.innerHTML = '<tr><td colspan="9" class="table-loading">Loading approved results...</td></tr>';
+  raShowView('approved');
+  if (!host.children.length) host.innerHTML = '<p class="section-loading">Loading approved results...</p>';
 
   try {
-    const submissionsSnap = await db.collection('result_submissions')
-      .where('status', '==', 'approved')
-      .orderBy('approvedAt', 'desc')
-      .get();
-
-    if (submissionsSnap.empty) {
-      AdminUI.showEmpty(tbody, {
-        art: 'archive',
-        title: 'No approved results yet',
-        desc: 'Results appear here once you approve pending submissions.'
-      });
-      return;
-    }
-
-    const entries = submissionsSnap.docs.map(d => ({ id: d.id, d: d.data() }));
-
-    paginateTable(entries, 'result-approvals-table', 10, (entry, tb) => {
-      tb.appendChild(_buildApprovedResultRow(entry));
-    }, { label: 'approved submissions' });
-
-    console.log(`✓ Loaded ${submissionsSnap.size} approved submissions`);
+    const [submissionsSnap, settings] = await Promise.all([
+      db.collection('result_submissions')
+        .where('status', '==', 'approved')
+        .orderBy('approvedAt', 'desc')
+        .get(),
+      window.getCurrentSettings()
+    ]);
+    _currentPeriod = { session: settings.session || '', term: settings.term || '' };
+    _approvedEntries = submissionsSnap.docs.map(d => ({ id: d.id, d: d.data() }));
+    _renderApproved();
 
   } catch (error) {
-    console.error('❌ Error loading approved results:', error);
-    AdminUI.showError(tbody, {
-      title: 'Could not load approved results',
-      action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
-    });
+    console.error('Error loading approved results:', error);
+    host.innerHTML = '<p class="section-loading">Could not load approved results. ' +
+      '<button type="button" class="btn-small btn-secondary" onclick="loadResultApprovals()">Try again</button></p>';
     window.showToast?.('Failed to load approved results', 'danger');
   }
 }
 
-/**
- * One row of the Approved tab.
- */
+function _renderApproved() {
+  const host = document.getElementById('ra-approved');
+  const query = raQuery();
+  const current = _currentPeriod;
+  const entries = query ? _approvedEntries.filter(e => raMatches(e.d, query)) : _approvedEntries;
+
+  const sessions = new Map();
+  const termList = (session, term) => {
+    if (!sessions.has(session)) sessions.set(session, new Map());
+    const terms = sessions.get(session);
+    if (!terms.has(term)) terms.set(term, []);
+    return terms.get(term);
+  };
+  // The current term is always listed, even before anything is approved in it
+  if (!query && current.session && current.term) termList(current.session, current.term);
+  entries.forEach(e => termList(e.d.session || 'No session', e.d.term || 'No term').push(e));
+
+  host.innerHTML = '';
+  if (!sessions.size) {
+    host.innerHTML = `<p class="section-loading">${query ? 'No approved result matches your search.' : 'No approved results yet.'}</p>`;
+    return;
+  }
+
+  const count = n => `<span class="ra-count">${n} result${n === 1 ? '' : 's'}</span>`;
+  const group = (className, key, openByDefault, title) => {
+    const el = document.createElement('details');
+    el.className = className;
+    el.open = query ? true : (_approvedOpen.get(key) ?? openByDefault);
+    el.innerHTML = `<summary>${title}</summary>`;
+    el.querySelector('summary').addEventListener('click', () => {
+      if (!raQuery()) _approvedOpen.set(key, !el.open);
+    });
+    return el;
+  };
+
+  [...sessions.keys()].sort().reverse().forEach(session => {
+    const terms = sessions.get(session);
+    const isCurrentSession = session === current.session;
+    const total = [...terms.values()].reduce((a, list) => a + list.length, 0);
+    const sessionEl = group('ra-session', session, isCurrentSession,
+      `<span>${raEsc(session)} session</span>${count(total)}`);
+    host.appendChild(sessionEl);
+
+    [...terms.keys()]
+      .sort((a, b) => (RA_TERM_ORDER[b] || 0) - (RA_TERM_ORDER[a] || 0))
+      .forEach(term => {
+        const list = terms.get(term);
+        const isCurrent = isCurrentSession && term === current.term;
+        const termEl = group('ra-term', `${session}|${term}`, isCurrent,
+          `<span>${raEsc(term)}${isCurrent ? ' <em class="ra-now">Current</em>' : ''}</span>${count(list.length)}`);
+        sessionEl.appendChild(termEl);
+
+        if (!list.length) {
+          termEl.insertAdjacentHTML('beforeend', '<p class="ra-none">Nothing approved yet for this term.</p>');
+          return;
+        }
+
+        // Each term has its own table and its own page numbers
+        const bodyId = `ra-rows-${`${session}-${term}`.replace(/\W+/g, '-')}`;
+        termEl.insertAdjacentHTML('beforeend', `
+          <div class="table-container">
+            <table class="responsive-table">
+              <thead><tr><th>Teacher</th><th>Class</th><th>Subject</th><th>Pupils</th><th>Submitted</th><th>Approved</th><th>Actions</th></tr></thead>
+              <tbody id="${bodyId}"></tbody>
+            </table>
+          </div>`);
+        paginateTable(list, bodyId, 10, (entry, tb) => {
+          tb.appendChild(_buildApprovedResultRow(entry));
+        }, { label: 'results', keepPage: !query });
+      });
+  });
+}
+
+/** One row of the Approved tab. */
 function _buildApprovedResultRow({ id, d }) {
-  const approvedDate = d.approvedAt
-    ? d.approvedAt.toDate().toLocaleDateString('en-GB')
-    : '-';
-
-  const submittedDate = d.submittedAt
-    ? d.submittedAt.toDate().toLocaleDateString('en-GB')
-    : '-';
-
-  const resultsPublished = d.resultsPublished ?? '—';
-
   const tr = document.createElement('tr');
   tr.dataset.submissionId = id;
   tr.innerHTML = `
-    <td data-label="Select">—</td>
-    <td data-label="Teacher">${d.teacherName  || 'Unknown'}</td>
-    <td data-label="Class">${d.className    || '-'}</td>
-    <td data-label="Subject">${d.subject      || '-'}</td>
-    <td data-label="Term">${d.term         || '-'}</td>
-    <td data-label="Pupils" style="text-align:center;">${resultsPublished}</td>
-    <td data-label="Submitted">${submittedDate}</td>
-    <td data-label="Status">
-      <span style="
-        background:#16a34a;
-        color:white;
-        padding:3px 10px;
-        border-radius:999px;
-        font-size:var(--text-xs);
-        font-weight:700;
-      ">Approved ${approvedDate}</span>
-    </td>
+    <td data-label="Teacher">${raEsc(d.teacherName || 'Unknown')}</td>
+    <td data-label="Class">${raEsc(d.className || '-')}</td>
+    <td data-label="Subject">${raEsc(d.subject || '-')}</td>
+    <td data-label="Pupils">${raEsc(d.resultsPublished ?? '-')}</td>
+    <td data-label="Submitted">${raDateTime(d.submittedAt)}</td>
+    <td data-label="Approved">${raDateTime(d.approvedAt)}</td>
     <td data-label="Actions">
-      <button
-        id="preview-btn-${id}"
-        class="btn-small btn-secondary"
-        onclick="toggleResultPreview(
-          '${id}',
-          '${d.classId}',
-          '${d.term}',
-          '${d.subject}',
-          '${d.session}',
-          '${d.className}'
-        )">
-        Preview
-      </button>
-      <button
-        class="btn-small btn-warning"
-        style="background:#f59e0b; color:white; border:none;"
-        onclick="unlockApprovedResult('${id}')">
-        Unlock
-      </button>
+      <div class="ra-actions">
+        <button type="button" id="preview-btn-${raEsc(id)}" class="btn-small btn-secondary" data-preview>Preview</button>
+        <button type="button" class="btn-small btn-warning" data-unlock>Unlock</button>
+      </div>
     </td>
   `;
+  raBindPreview(tr, id, d);
+  tr.querySelector('[data-unlock]').addEventListener('click', () => unlockApprovedResult(id));
   return tr;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   TERM PROGRESS (current term only)
+───────────────────────────────────────────────────────────────────────────── */
+
+async function toggleTermProgress() {
+  const button = document.getElementById('ra-progress-btn');
+  const panel = document.getElementById('ra-progress');
+  if (!button || !panel) return;
+
+  const open = panel.hidden;
+  panel.hidden = !open;
+  button.setAttribute('aria-expanded', String(open));
+  if (open) await _loadTermProgress(panel);
+}
+window.toggleTermProgress = toggleTermProgress;
+
+async function _loadTermProgress(panel) {
+  panel.innerHTML = '<p class="ra-none">Loading...</p>';
+  try {
+    const { session, term } = await window.getCurrentSettings();
+    if (!session || !term) {
+      panel.innerHTML = '<p class="ra-none">Set the current session and term in School Settings first.</p>';
+      return;
+    }
+    const [classSnap, teacherSnap, submissionSnap] = await Promise.all([
+      db.collection('classes').get(),
+      db.collection('teachers').get(),
+      db.collection('result_submissions').where('session', '==', session).where('term', '==', term).get()
+    ]);
+
+    const teacherNames = new Map(teacherSnap.docs.map(d => [d.id, d.data().name || d.data().fullName]));
+    const submissions = new Map(submissionSnap.docs.map(d => [`${d.data().classId}|${d.data().subject}`, d.data()]));
+
+    const teachers = new Map();
+    classSnap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      .forEach(cls => {
+        if (!Array.isArray(cls.subjects) || !cls.subjects.length) return;
+        const key = cls.teacherId || '';
+        if (!teachers.has(key)) {
+          teachers.set(key, {
+            name: key ? (teacherNames.get(key) || cls.teacherName || 'Unknown teacher') : 'No class teacher',
+            total: 0, done: 0, pending: 0, last: null, remaining: []
+          });
+        }
+        const t = teachers.get(key);
+        const missing = [];
+        cls.subjects.forEach(subject => {
+          t.total++;
+          const s = submissions.get(`${cls.id}|${subject}`);
+          if (!s || s.status === 'rejected') {
+            missing.push(s ? `${subject} (sent back)` : subject);
+            return;
+          }
+          t.done++;
+          if (s.status !== 'approved') t.pending++;
+          if (s.submittedAt && (!t.last || s.submittedAt.toMillis() > t.last.toMillis())) t.last = s.submittedAt;
+        });
+        if (missing.length) t.remaining.push({ className: cls.name || 'Class', subjects: missing });
+      });
+
+    const list = [...teachers.values()].sort((a, b) =>
+      (b.total - b.done) - (a.total - a.done) || a.name.localeCompare(b.name));
+    const done = list.reduce((a, t) => a + t.done, 0);
+    const total = list.reduce((a, t) => a + t.total, 0);
+
+    panel.innerHTML = `
+      <p class="ra-progress-head"><strong>${raEsc(term)}, ${raEsc(session)}</strong><span>${done} of ${total} subjects submitted</span></p>
+      ${list.length ? '' : '<p class="ra-none">No classes have subjects yet.</p>'}
+      <ul>${list.map(t => `
+        <li>
+          <div class="ra-progress-line"><strong>${raEsc(t.name)}</strong><span>${t.done}/${t.total}</span></div>
+          ${t.remaining.map(r => `<div><span class="ra-time">${raEsc(r.className)}:</span> ${r.subjects.map(raEsc).join(', ')}</div>`).join('')
+            || '<div class="ra-complete">All submitted</div>'}
+          ${t.done ? `<div class="ra-time">${t.pending ? `${t.pending} awaiting approval · ` : ''}Last sent ${raDateTime(t.last)}</div>` : ''}
+        </li>`).join('')}
+      </ul>`;
+  } catch (error) {
+    console.error('Error loading term progress:', error);
+    panel.innerHTML = '<p class="ra-none">Could not load. Close and open again to retry.</p>';
+  }
 }
 
 /**
