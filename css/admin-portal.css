@@ -1187,3 +1187,14 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
   .vr-field::after, .vr-field .vr-track > span, .vr-bone, .vr-field[data-state="ready"], .vr-skeleton { animation: none !important; transition: none; }
 }
 #results-display-container { scroll-margin-top: 5rem; }
+
+/* Money must never break mid-number: shrink the figure to fit its card instead. */
+@supports (container-type: inline-size) {
+  .finance-stats .stat-card { container-type: inline-size; }
+  .finance-stats .stat-value { font-size: min(1.75rem, 13cqi); white-space: nowrap; }
+}
+
+/* Outstanding Fees status badges: every one has readable text on its background. */
+.status-badge.fee-arrears { background: #b4232f; color: #fff; }
+.status-badge.fee-owing   { background: var(--bad-soft); color: var(--bad); }
+.status-badge.fee-partial { background: var(--warn-soft); color: var(--warn); }
