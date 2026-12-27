@@ -98,3 +98,14 @@ body:has(#cbt-builder) .ltr-fab { display:none !important; }
   #cbt-builder .cb-actions .cb-btn--primary { flex:1.4; }
   .cb-item.is-closed .cb-done { display:none; }
 }
+
+/* Date and time fields (iPhone draws these too wide and blank unless told otherwise) */
+.cb-dt { position:relative; min-width:0; }
+#cbt-builder .cb-dt input { -webkit-appearance:none; appearance:none; display:block; min-width:0; max-width:100%; height:46px; padding-right:42px; text-align:left; }
+.cb-dt input::-webkit-date-and-time-value { text-align:left; margin:0; }
+.cb-dt input::-webkit-calendar-picker-indicator { opacity:0; position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer; }
+.cb .cb-dt > svg { position:absolute; right:13px; top:15px; color:var(--muted); pointer-events:none; }
+.cb-dt__hint { position:absolute; left:14px; top:12px; font-size:15px; color:#7b879e; pointer-events:none; }
+.cb-dt.has-value .cb-dt__hint, .cb-dt:focus-within .cb-dt__hint { display:none; }
+.cb-dt:not(.has-value):not(:focus-within) input::-webkit-datetime-edit { opacity:0; }
+#cbt-builder .cbt-part-del svg { width:18px; height:18px; }

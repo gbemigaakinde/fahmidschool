@@ -117,3 +117,9 @@ body:has(.res-stats) .ltr-fab { display:none !important; }
 .dlg--wide .dlg__box { font-size:13.5px; }
 .dlg #cbt-send-preview { overflow-x:auto; }
 .dlg #cbt-combine-list { max-height:140px; overflow:auto; }
+
+/* Fold-out rows use a library icon, not the browser's triangle */
+summary.fold { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; }
+summary.fold::-webkit-details-marker { display:none; }
+summary.fold svg { width:16px; height:16px; flex:none; transition:transform .2s; }
+details[open] > summary.fold svg { transform:rotate(180deg); }
