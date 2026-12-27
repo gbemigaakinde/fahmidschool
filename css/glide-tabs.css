@@ -1,0 +1,24 @@
+/* Gliding switch highlight (see js/glide-tabs.js). Timing matches the test screen. */
+.gt { position: relative; isolation: isolate; }
+.gt > .gt-thumb { position: absolute; top: 0; left: 0; z-index: -1; display: block; margin: 0; pointer-events: none; opacity: 0; }
+.gt.gt-on > .gt-thumb { opacity: 1; }
+.gt > .gt-thumb.gt-move { transition: transform .42s cubic-bezier(.22,.8,.24,1), width .42s cubic-bezier(.22,.8,.24,1), height .42s cubic-bezier(.22,.8,.24,1); }
+.gt.gt-on > button { transition: color .3s; -webkit-tap-highlight-color: transparent; }
+/* The highlight now supplies the chosen button's fill */
+.gt.gt-on > button[aria-selected="true"],
+.gt.gt-on > button[aria-pressed="true"] { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+.gt.gt-on > button:not([aria-selected="true"]):not([aria-pressed="true"]):hover { background: transparent; }
+
+.att-tabs > .gt-thumb { background: #fff; border-radius: var(--att-r-md); box-shadow: var(--att-sh-sm); }
+.tab-bar > .gt-thumb { background: var(--surface); border-radius: 9px; box-shadow: 0 1px 2px rgba(21, 23, 58, .12); }
+.ttm-seg > .gt-thumb { background: #fff; border-radius: 9px; box-shadow: 0 1px 2px rgba(21, 23, 58, .12), 0 0 0 1px var(--ftt-line); }
+.stg-seg > .gt-thumb { background: var(--brand); border-radius: 999px; }
+.login-tabs > .gt-thumb { background: var(--surface); border-radius: var(--radius-pill); box-shadow: var(--shadow-sm); }
+
+/* The class switch was separate pills; a shared track gives the highlight somewhere to travel */
+.ftt-tabs.gt { display: flex; width: fit-content; max-width: 100%; gap: 2px; padding: 4px; background: #eceef5; border-radius: 22px; }
+.ftt-tabs.gt > .ftt-tab { flex: 1 0 auto; background: transparent; border-color: transparent; }
+.ftt-tabs.gt.gt-on > .ftt-tab[aria-selected="true"] { color: #fff; }
+.ftt-tabs > .gt-thumb { background: #3a3da0; border-radius: 999px; }
+
+@media (prefers-reduced-motion: reduce) { .gt > .gt-thumb.gt-move, .gt.gt-on > button { transition: none; } }
