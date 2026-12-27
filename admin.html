@@ -10,12 +10,12 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20270210">
-    <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20270402">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20270410">
+    <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20270410">
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
     <link rel="stylesheet" href="css/timetable.css?v=20270404">
-    <link rel="stylesheet" href="css/admin-dashboard.css?v=20270406">
+    <link rel="stylesheet" href="css/admin-dashboard.css?v=20270410">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -63,11 +63,12 @@
     <script src="js/pdf-directory.js?v=20270122"></script>
     <script src="js/admin.js?v=20270210"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
-    <script src="js/school-calendar-admin.js?v=20270402"></script>
+    <script src="js/school-calendar-admin.js?v=20270410"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
     <script src="js/timetable-export.js?v=20270325"></script>
     <script src="js/timetable-admin.js?v=20270404"></script>
-    <script src="js/admin-dashboard.js?v=20270406"></script>
+    <script src="js/flipbook.js?v=20270410"></script>
+    <script src="js/admin-dashboard.js?v=20270410"></script>
     <script src="js/admin-storage.js?v=20261225"></script>
     <script src="script.js?v=20261129"></script>
 <link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
@@ -298,7 +299,7 @@
         <!-- ─────────────────────────────────────────
              DASHBOARD  (styles: css/admin-dashboard.css, behaviour: js/admin-dashboard.js)
              IDs preserved for admin.js and the inline clock: teacher-count, pupil-count, class-count,
-             announce-count, dash-session, dash-term, dash-resumption, dashboard-date-text, dashboard-clock-*.
+             announce-count.
         ───────────────────────────────────────── -->
         <div id="dashboard" class="admin-card dx">
   <div class="dx-inner">
@@ -306,80 +307,39 @@
     <header class="dx-top">
           <div>
             <h1 id="dx-greeting">Welcome back</h1>
-            <p class="dx-top-sub" id="dx-session-chip">Fahmid Nursery &amp; Primary School</p>
           </div>
-          <button type="button" class="dx-date" id="dashboard-live-date" data-dx-open="calendar" aria-haspopup="dialog" aria-label="Open the school calendar">
+          <button type="button" class="dx-date dx-datectl" id="dashboard-live-date" data-dx-open="calendar" aria-haspopup="dialog" aria-label="Open the school calendar">
             <span class="dx-date-num" id="dx-daynum">--</span>
-            <span><b id="dx-weekday">Today</b><span id="dashboard-date-text">Loading…</span></span>
-            <i data-lucide="calendar-days"></i>
+            <span class="dx-swap">
+              <span class="dx-face is-date"><b id="dx-weekday">Today</b><span id="dx-date-full">Loading…</span></span>
+              <span class="dx-face is-ev"><b data-dx-event-name></b><span data-dx-event-type></span></span>
+            </span>
+            <i class="ph ph-calendar-dots" aria-hidden="true"></i>
           </button>
         </header>
 
         <div class="dxl" id="dx-live"></div>
 
-        <div class="dx-stats" role="list" aria-label="School totals">
-      <button type="button" class="dx-stat dx-stat--indigo" role="listitem" onclick="showSection('teachers')">
-        <span class="dx-stat-icon"><i data-lucide="user-check"></i></span>
-        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="teacher-count">-</span><span class="dx-stat-label">Teachers</span></span>
-        <i class="dx-stat-go" data-lucide="arrow-right"></i>
-      </button>
-      <button type="button" class="dx-stat dx-stat--sky" role="listitem" onclick="showSection('pupils')">
-        <span class="dx-stat-icon"><i data-lucide="users-round"></i></span>
-        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="pupil-count">-</span><span class="dx-stat-label">Pupils</span></span>
-        <i class="dx-stat-go" data-lucide="arrow-right"></i>
-      </button>
-      <button type="button" class="dx-stat dx-stat--green" role="listitem" onclick="showSection('classes')">
-        <span class="dx-stat-icon"><i data-lucide="school"></i></span>
-        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="class-count">-</span><span class="dx-stat-label">Classes</span></span>
-        <i class="dx-stat-go" data-lucide="arrow-right"></i>
-      </button>
-      <button type="button" class="dx-stat dx-stat--amber" role="listitem" onclick="showSection('announcements')">
-        <span class="dx-stat-icon"><i data-lucide="megaphone"></i></span>
-        <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="announce-count">-</span><span class="dx-stat-label">Announcements</span></span>
-        <i class="dx-stat-go" data-lucide="arrow-right"></i>
-      </button>
-    </div>
+        <section class="dx-soon" aria-labelledby="dx-next-title">
+      <h2 id="dx-next-title">Coming up</h2>
+      <ul class="dx-next" id="dx-next"><li class="dx-next-empty">Loading dates…</li></ul>
+      <button type="button" class="dx-link" onclick="showSection('school-calendar')">All dates</button>
+    </section>
 
-    <div class="dx-grid">
-      <section class="dx-card" aria-labelledby="dash-session-title">
-        <header class="dx-card-head"><h2 id="dash-session-title">Current session</h2><span class="dx-pill"><i data-lucide="sparkles"></i>Live</span></header>
-        <dl class="dx-kv">
-          <div class="dx-kv-row"><dt><i data-lucide="calendar-range"></i>Session</dt><dd id="dash-session">-</dd></div>
-          <div class="dx-kv-row"><dt><i data-lucide="book-open"></i>Term</dt><dd id="dash-term">-</dd></div>
-          <div class="dx-kv-row"><dt><i data-lucide="door-open"></i>Next resumption</dt><dd id="dash-resumption">Not set</dd></div>
-        </dl>
-      </section>
-
-      <section class="dx-card" aria-labelledby="dx-next-title">
-        <header class="dx-card-head"><h2 id="dx-next-title">Coming up</h2>
-          <button type="button" class="dx-link" onclick="showSection('school-calendar')">All dates</button></header>
-        <ul class="dx-next" id="dx-next"><li class="dx-next-empty">Loading dates…</li></ul>
-      </section>
+    <div class="dx-stats" role="list" aria-label="School totals">
+      <button type="button" class="dx-stat" role="listitem" onclick="showSection('teachers')"><span class="dx-stat-num stat-number" id="teacher-count">-</span><span class="dx-stat-label">Teachers</span></button>
+      <button type="button" class="dx-stat" role="listitem" onclick="showSection('pupils')"><span class="dx-stat-num stat-number" id="pupil-count">-</span><span class="dx-stat-label">Pupils</span></button>
+      <button type="button" class="dx-stat" role="listitem" onclick="showSection('classes')"><span class="dx-stat-num stat-number" id="class-count">-</span><span class="dx-stat-label">Classes</span></button>
+      <button type="button" class="dx-stat" role="listitem" onclick="showSection('announcements')"><span class="dx-stat-num stat-number" id="announce-count">-</span><span class="dx-stat-label">Announcements</span></button>
     </div>
 
     <section aria-labelledby="dash-actions-title">
       <h2 class="dx-h2" id="dash-actions-title">Shortcuts</h2>
       <div class="dx-actions">
-        <button type="button" class="dx-action" onclick="showSection('record-payment')">
-          <span class="dx-action-icon"><i data-lucide="credit-card"></i></span>
-          <span class="dx-action-text"><span class="dx-action-title">Record payment</span><span class="dx-action-hint">Log a fee payment and print a receipt</span></span>
-          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
-        </button>
-        <button type="button" class="dx-action" onclick="showSection('result-approvals')">
-          <span class="dx-action-icon"><i data-lucide="clipboard-check"></i></span>
-          <span class="dx-action-text"><span class="dx-action-title">Approve results</span><span class="dx-action-hint">Review results submitted by teachers</span></span>
-          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
-        </button>
-        <button type="button" class="dx-action" onclick="showSection('pupils')">
-          <span class="dx-action-icon"><i data-lucide="user-plus"></i></span>
-          <span class="dx-action-text"><span class="dx-action-title">Add pupil</span><span class="dx-action-hint">Register a new pupil</span></span>
-          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
-        </button>
-        <button type="button" class="dx-action" onclick="showSection('outstanding-fees')">
-          <span class="dx-action-icon"><i data-lucide="circle-alert"></i></span>
-          <span class="dx-action-text"><span class="dx-action-title">Outstanding fees</span><span class="dx-action-hint">See who still owes for this term</span></span>
-          <i class="dx-action-go" data-lucide="arrow-up-right"></i>
-        </button>
+        <button type="button" class="dx-action" onclick="showSection('record-payment')"><i data-lucide="credit-card"></i><span>Record payment</span></button>
+        <button type="button" class="dx-action" onclick="showSection('result-approvals')"><i data-lucide="clipboard-check"></i><span>Approve results</span></button>
+        <button type="button" class="dx-action" onclick="showSection('pupils')"><i data-lucide="user-plus"></i><span>Add pupil</span></button>
+        <button type="button" class="dx-action" onclick="showSection('outstanding-fees')"><i data-lucide="circle-alert"></i><span>Outstanding fees</span></button>
       </div>
     </section>
 
@@ -2183,7 +2143,9 @@
     var capsule = (function () {
         var btn = $('identity-capsule');
         var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)');
-        var INTRO_DELAY = 1800, HOLD = 6500, HOVER_GRACE = 900, TAP_HOLD = 5000, RETURN_AFTER = 120000;
+        /* Every time it opens: term and session, then next resumption, then it closes */
+        var INTRO_DELAY = 1800, TERM_MS = 4000, RESUME_MS = 3000, RETURN_AFTER = 120000;
+        var swap = null, openedAt = 0;
         var covers = false, topbar = document.querySelector('.admin-topbar'), timer = null, info = '', who = '', hasInfo = false, hasUser = false, started = false, hiddenAt = 0;
 
         function label() {
@@ -2191,21 +2153,38 @@
             btn.setAttribute('aria-label', (info ? info + '. ' : '') + (who ? 'Signed in as ' + who + '. ' : '') + 'Show or hide session details');
             if (who) btn.title = who;
         }
+        function phase(second) {
+            var text = $('topbar-session');
+            if (!text) return;
+            text.classList.toggle('is-second', second);
+            measure();
+        }
         function set(open) {
             if (!btn || !hasInfo) return;
-            if (open) measure();
+            clearTimeout(timer); clearTimeout(swap);
+            if (open) { openedAt = Date.now(); phase(false); }
             btn.dataset.open = open ? 'true' : 'false';
             btn.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (topbar) topbar.classList.toggle('capsule-covers', !!(open && covers));
+            if (!open) return;
+            swap = setTimeout(function () {
+                phase(true);
+                if (topbar) topbar.classList.toggle('capsule-covers', !!covers);
+            }, TERM_MS);
+            timer = setTimeout(function () { set(false); }, TERM_MS + RESUME_MS);
         }
         /* Width is measured, not guessed: the reveal animates 0 -> measured px, which behaves
            the same in every browser. Capped on small screens so it never swallows the breadcrumb. */
         function measure() {
             var text = $('topbar-session');
             if (!btn || !text) return;
+            var face = text.querySelector(text.classList.contains('is-second') ? '.cap-b' : '.cap-a');
+            if (!face) return;
             var inner = text.parentNode;
             inner.style.width = 'max-content';
-            var natural = Math.ceil(text.scrollWidth) + 1;
+            face.style.maxWidth = 'none';
+            var natural = Math.ceil(face.scrollWidth) + 1;
+            face.style.maxWidth = '';
             inner.style.width = '';
             /* Small screens: may grow left as far as the hamburger. If that reaches the
                breadcrumb, the breadcrumb fades out while the capsule is open. */
@@ -2219,7 +2198,7 @@
         }
         function isOpen() { return btn && btn.dataset.open === 'true'; }
         function later(fn, ms) { clearTimeout(timer); timer = setTimeout(fn, ms); }
-        function peek(hold) { if (!hasInfo || !hasUser) return; set(true); later(function () { set(false); }, hold || HOLD); }
+        function peek() { if (hasInfo && hasUser) set(true); }
         function maybeStart() {
             if (started || !hasInfo || !hasUser || document.hidden) return;
             started = true;
@@ -2230,29 +2209,27 @@
         if (btn) {
             btn.addEventListener('click', function () {
                 if (!hasInfo) return;
-                if (isOpen()) { clearTimeout(timer); set(false); } else { peek(TAP_HOLD); }
+                if (!isOpen()) set(true);
+                else if (Date.now() - openedAt > 600) set(false);   /* hover may have just opened it */
             });
             /* Hover only on devices that really hover, so touch taps do not double-fire */
             if (window.matchMedia && matchMedia('(hover: hover)').matches) {
-                btn.addEventListener('mouseenter', function () { if (hasInfo) { clearTimeout(timer); set(true); } });
-                btn.addEventListener('mouseleave', function () { if (isOpen()) later(function () { set(false); }, HOVER_GRACE); });
+                btn.addEventListener('mouseenter', function () { if (hasInfo && !isOpen()) set(true); });
             }
             btn.addEventListener('focus', function () {
-                if (hasInfo && btn.matches(':focus-visible')) { clearTimeout(timer); set(true); }
+                if (hasInfo && !isOpen() && btn.matches(':focus-visible')) set(true);
             });
-            btn.addEventListener('blur', function () { if (isOpen()) later(function () { set(false); }, HOVER_GRACE); });
             document.addEventListener('pointerdown', function (e) {
-                if (isOpen() && !btn.contains(e.target)) { clearTimeout(timer); set(false); }
+                if (isOpen() && !btn.contains(e.target)) set(false);
             });
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape' && isOpen() && document.activeElement === btn) { clearTimeout(timer); set(false); }
+                if (e.key === 'Escape' && isOpen() && document.activeElement === btn) set(false);
             });
             /* Come back after a long absence and it greets you again; never while the tab is hidden */
             document.addEventListener('visibilitychange', function () {
-                if (document.hidden) { hiddenAt = Date.now(); clearTimeout(timer); return; }
+                if (document.hidden) { hiddenAt = Date.now(); clearTimeout(timer); set(false); return; }
                 if (!started) { maybeStart(); return; }
                 if (hiddenAt && Date.now() - hiddenAt > RETURN_AFTER) peek();
-                else if (isOpen()) later(function () { set(false); }, HOVER_GRACE);
             });
         }
         window.addEventListener('resize', function () { measure(); });
@@ -2273,17 +2250,22 @@
             var term = s.term || '';
             var chip = $('topbar-session');
             if (chip) {
-                chip.textContent = '';
-                if (term) { var t = document.createElement('strong'); t.textContent = term; chip.appendChild(t); }
-                if (term && session) { var d = document.createElement('i'); d.className = 'capsule-dot'; chip.appendChild(d); }
-                if (session) { var ss = document.createElement('span'); ss.textContent = session; chip.appendChild(ss); }
-                capsule.setInfo([term, session].filter(Boolean).join(', '));
+                var r = s.resumptionDate, d = null;
+                if (r) d = typeof r.toDate === 'function' ? r.toDate() : new Date(r);
+                var today = new Date(); today.setHours(0, 0, 0, 0);
+                /* a date already gone by is last term's, so it is not "next" any more */
+                var when = d && !isNaN(d) && d >= today ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+                var make = function (tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; };
+                var a = make('span', 'cap-face cap-a'), b = make('span', 'cap-face cap-b');
+                if (term) a.appendChild(make('strong', '', term));
+                if (term && session) a.appendChild(make('i', 'capsule-dot'));
+                if (session) a.appendChild(make('span', '', session));
+                if (when) { b.appendChild(make('span', '', 'Resumes')); b.appendChild(make('strong', '', when)); }
+                else b.appendChild(make('span', '', 'Resumption not set'));
+                chip.textContent = ''; chip.appendChild(a); chip.appendChild(b);
+                var main = [term, session].filter(Boolean).join(', ');
+                capsule.setInfo(main ? main + '. ' + (when ? 'Next resumption ' + when : 'Next resumption not set') : '');
             }
-            if ($('dash-session')) $('dash-session').textContent = session || '—';
-            if ($('dash-term')) $('dash-term').textContent = term || '—';
-            var r = s.resumptionDate, d = null;
-            if (r) d = typeof r.toDate === 'function' ? r.toDate() : new Date(r);
-            if ($('dash-resumption')) $('dash-resumption').textContent = d && !isNaN(d) ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Not set';
             reinitIcons();
         }).catch(function () {});
     }
