@@ -3008,55 +3008,83 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         .sort((a, b) => (String(b.subject) === String(test.subject)) - (String(a.subject) === String(test.subject)));
 
     const overlay = document.createElement('div');
-    overlay.className = 'dlg dlg--wide';
+    overlay.className = 'dlg send';
+    const option = (v, label, selected) => `<option value="${escHtml(v)}" ${selected ? 'selected' : ''}>${escHtml(label)}</option>`;
     overlay.innerHTML = `
-      <div class="dlg__box">
-        <h3>Send scores to Results</h3>
-        <p>
-          ${escHtml(test.title || 'Test')} for ${escHtml(cls.name)}. Scores are saved in your Results draft exactly as the pupils scored them, unless you choose to scale them. Nothing is submitted to the admin until you do that yourself.</p>
-        <div>
-          <div><label>Count it as</label>
-            <select id="cbt-send-field">
-              ${CBT_COMPONENTS.map(c => `<option value="${c.key}">${c.label} (out of ${c.max})</option>`).join('')}</select></div>
-          <div><label>Subject</label>
-            <select id="cbt-send-subject">
-              ${matchSubject ? '' : '<option value="">Choose subject</option>'}
-              ${subjects.map(s => `<option value="${escHtml(s)}" ${s === matchSubject ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}</select></div>
-          <div><label>Term</label>
-            <select id="cbt-send-term">
-              ${terms.map(t => `<option value="${t}" ${t === (test.term || settings.term) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        </div>
-        <div id="cbt-scale-row">
-          <label>How to count the score</label>
-          <select id="cbt-send-scale">
-            <option value="asis">As scored (16/20 stays 16)</option>
-            <option value="scale">Scaled up (16/20 becomes 48/60)</option>
-          </select></div>
-        ${others.length ? `
-        <div>
-          <div>Combine with other tests (optional)</div>
-          <div>Tick another test to add its marks to this one, for example an objective paper plus a theory paper that together make one Exam score.</div>
-          <div id="cbt-combine-list">
-            ${others.map(t => `<label>
-              <input type="checkbox" class="cbt-combine-cb" value="${escHtml(t.id)}">
-              <span>${escHtml(t.title || 'Test')} <span>(${escHtml(t.subject || 'No subject')})</span></span></label>`).join('')}
+      <div class="dlg__box" role="dialog" aria-modal="true" aria-labelledby="cbt-send-title">
+        <header class="send__head">
+          <div>
+            <h3 id="cbt-send-title">Send scores to Results</h3>
+            <p>${escHtml(test.title || 'Test')}, ${escHtml(cls.name)}</p>
           </div>
-          <div id="cbt-shares"></div>
-          <label id="cbt-zero-row" style="display:none;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-top:8px;cursor:pointer;">
-            <input type="checkbox" id="cbt-send-zero">
-            <span>If a pupil did not take one of these tests, count it as 0 (otherwise that pupil is skipped)</span></label>
-        </div>` : ''}
-        <label>
-          <input type="checkbox" id="cbt-send-overwrite">
-          <span>Replace scores that are already entered for pupils (typed by you, or from another test)</span></label>
-        <div id="cbt-send-preview"></div>
-        <div>
-          <button id="cbt-send-cancel">Cancel</button>
-          <button id="cbt-send-ok" class="dlg__ok" disabled>Send</button>
+          <button type="button" class="send__x" data-close aria-label="Close"><i data-lucide="x" aria-hidden="true"></i></button>
+        </header>
+        <div class="send__body">
+          <section class="send__sec">
+            <h4>Destination</h4>
+            <div class="send__fields">
+              <label class="send__field send__field--wide">Subject
+                <select id="cbt-send-subject">
+                  ${matchSubject ? '' : option('', 'Choose subject')}
+                  ${subjects.map(x => option(x, x, x === matchSubject)).join('')}</select></label>
+              <label class="send__field">Count it as
+                <select id="cbt-send-field">
+                  ${CBT_COMPONENTS.map(c => option(c.key, `${c.label} /${c.max}`)).join('')}</select></label>
+              <label class="send__field">Term
+                <select id="cbt-send-term">
+                  ${terms.map(t => option(t, t, t === (test.term || settings.term))).join('')}</select></label>
+            </div>
+          </section>
+
+          <section class="send__sec">
+            <h4>Marks</h4>
+            <div>
+              <div id="cbt-scale-row" class="send__group" role="radiogroup" aria-label="How to count the score">
+                <label class="send__choice"><input type="radio" name="cbt-scale" value="asis" checked>
+                  <span><b>Keep the score as it is</b><small id="cbt-eg-asis"></small></span></label>
+                <label class="send__choice"><input type="radio" name="cbt-scale" value="scale">
+                  <span><b>Scale to the full mark</b><small id="cbt-eg-scale"></small></span></label>
+              </div>
+              ${others.length ? `
+              <details class="send__group send__combine">
+                <summary class="fold"><span><b>Combine with other tests</b><small id="cbt-combine-count">Optional, for example objective plus theory</small></span><i data-lucide="chevron-down" aria-hidden="true"></i></summary>
+                <div id="cbt-combine-list">
+                  ${others.map(t => `<label class="send__choice"><input type="checkbox" class="cbt-combine-cb" value="${escHtml(t.id)}">
+                    <span><b>${escHtml(t.title || 'Test')}</b><small>${escHtml(t.subject || 'No subject')}</small></span></label>`).join('')}
+                </div>
+              </details>
+              <div id="cbt-shares"></div>
+              <label id="cbt-zero-row" class="send__check" style="display:none"><input type="checkbox" id="cbt-send-zero">
+                <span>Count a missed test as 0. Otherwise that pupil is skipped.</span></label>` : ''}
+            </div>
+          </section>
+
+          <section class="send__sec">
+            <h4>Scores</h4>
+            <div>
+              <div id="cbt-send-preview" aria-live="polite"></div>
+              <label class="send__check"><input type="checkbox" id="cbt-send-overwrite">
+                <span>Replace scores already entered for these pupils</span></label>
+            </div>
+          </section>
         </div>
+        <footer class="send__foot">
+          <p>Saved as a draft. Nothing goes to the admin until you submit it.</p>
+          <button type="button" id="cbt-send-cancel">Cancel</button>
+          <button type="button" id="cbt-send-ok" class="dlg__ok" disabled>Send</button>
+        </footer>
       </div>`;
     document.body.appendChild(overlay);
     overlay.querySelector('#cbt-send-field').value = cbtDefaultComponent(test.type);
+    overlay.querySelector('[data-close]').addEventListener('click', () => overlay.querySelector('#cbt-send-cancel').click());
+    // The two examples under "Marks" follow the part being filled
+    const examples = () => {
+        const max = CBT_COMPONENTS.find(c => c.key === overlay.querySelector('#cbt-send-field').value).max;
+        overlay.querySelector('#cbt-eg-asis').textContent = '16 out of 20 is saved as 16';
+        overlay.querySelector('#cbt-eg-scale').textContent = `16 out of 20 is saved as ${cbtRound5(16 / 20 * max)} out of ${max}`;
+    };
+    examples();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 
     const $ = id => overlay.querySelector(id);
     const chosen = new Set();            // other tests ticked for combining
@@ -3067,13 +3095,15 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         combine: chosen.size ? [testId, ...chosen].map(id => ({ testId: id, share: shares[id] })) : null,
         missingAsZero: !!(overlay.querySelector('#cbt-send-zero') && overlay.querySelector('#cbt-send-zero').checked),
         onlyPupilId: onlyPupilId || '',
-        scale: !!(overlay.querySelector('#cbt-send-scale') && overlay.querySelector('#cbt-send-scale').value === 'scale')
+        scale: overlay.querySelector('input[name="cbt-scale"]:checked')?.value === 'scale'
     });
     let current = null, busy = false, token = 0, shareToken = 0;
 
     // Shows the "counts for" boxes, with suggested marks
     async function resetShares() {
         const mine = ++shareToken;
+        const count = overlay.querySelector('#cbt-combine-count');
+        if (count) count.textContent = chosen.size ? `${chosen.size} other test${chosen.size === 1 ? '' : 's'} added` : 'Optional, for example objective plus theory';
         const box = overlay.querySelector('#cbt-shares');
         if (!box) return;
         const zero = overlay.querySelector('#cbt-zero-row');
@@ -3091,13 +3121,12 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         const sug = cbtDefaultShares(totals, max);
         idList.forEach((id, i) => { shares[id] = sug[i]; });
         if (zero) zero.style.display = 'flex';
-        box.innerHTML = `<div>Marks each test counts for (the total cannot go above ${max})</div>` +
-            idList.map(id => {
+        box.innerHTML = `<div class="send__group"><p class="send__cap">Marks each test counts for, up to ${max} in total</p>` +
+            idList.map((id, k) => {
                 const t = _cbtTestMap.get(id);
-                return `<div>
-                  <span>${escHtml((t && t.title) || 'Test')}</span>
-                  <input type="number" class="cbt-share-in" data-id="${escHtml(id)}" min="0.5" step="0.5" value="${sug[idList.indexOf(id)]}"></div>`;
-            }).join('');
+                return `<label class="send__share"><span>${escHtml((t && t.title) || 'Test')}</span>
+                  <input type="number" class="cbt-share-in" data-id="${escHtml(id)}" min="0.5" step="0.5" value="${sug[k]}"></label>`;
+            }).join('') + '</div>';
         box.querySelectorAll('.cbt-share-in').forEach(inp => inp.addEventListener('input', () => {
             shares[inp.dataset.id] = inp.value === '' ? NaN : Number(inp.value);
             refresh();
@@ -3109,7 +3138,10 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         const v = read();
         const okBtn = $('#cbt-send-ok');
         okBtn.disabled = true;
-        $('#cbt-send-preview').innerHTML = '<div>Checking…</div>';
+        okBtn.textContent = 'Send';
+        $('#cbt-send-preview').innerHTML = `<div class="send__list tp-loading" aria-busy="true">
+            <div class="send__listhead"><span>Pupil</span><span>CBT score</span><span>Saved as</span></div>
+            ${rows.slice(0, 8).map(() => `<div class="send__row"><span>${TeacherKit.sk(8)}</span><span>${TeacherKit.sk(2.5)}</span><b>${TeacherKit.sk(1.5)}</b></div>`).join('')}</div>`;
         let plan;
         try { plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows }); }
         catch (e) { plan = { blocked: e.message || 'Could not check the scores.', items: [] }; }
@@ -3117,31 +3149,30 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         current = plan;
         const toSend = plan.items.filter(i => i.action === 'send');
         if (plan.blocked) {
-            $('#cbt-send-preview').innerHTML = `<div>${escHtml(plan.blocked)}</div>`;
+            $('#cbt-send-preview').innerHTML = `<p class="send__blocked">${escHtml(plan.blocked)}</p>`;
             return;
         }
         const missing = Math.max(0, (window.allPupils || []).filter(p => p.class && p.class.id === cls.id).length - plan.items.length);
         $('#cbt-send-preview').innerHTML = `
-          <div><table>
-            <thead><tr>
-              <th>Pupil</th><th>CBT score${plan.combined ? 's' : ''}</th>
-              <th>Becomes (/${plan.comp.max})</th><th>Note</th></tr></thead>
-            <tbody>${plan.items.map(i => `
-              <tr>
-                <td>${escHtml(i.name)}</td>
-                <td>${escHtml(i.display || '')}</td>
-                <td>${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</td>
-                <td>${escHtml(i.reason)}</td></tr>`).join('')}
-            </tbody></table></div>
-          ${plan.info ? `<p>${escHtml(plan.info)}</p>` : ''}
-          ${missing > 0 && !onlyPupilId ? `<p>${missing} pupil(s) in this class have no result for ${plan.combined ? 'any of these tests' : 'this test'}, so nothing is sent for them.</p>` : ''}`;
+          <div class="send__list">
+            <div class="send__listhead"><span>Pupil</span><span>CBT score${plan.combined ? 's' : ''}</span><span>Saved as /${plan.comp.max}</span></div>
+            ${plan.items.map(i => `
+              <div class="send__row${i.action === 'send' ? '' : ' is-off'}">
+                <span>${escHtml(i.name)}${i.reason ? `<small>${escHtml(i.reason)}</small>` : ''}</span>
+                <span>${escHtml(i.display || '')}</span>
+                <b>${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</b></div>`).join('')}
+          </div>
+          ${plan.info ? `<p class="send__note">${escHtml(plan.info)}</p>` : ''}
+          ${missing > 0 && !onlyPupilId ? `<p class="send__note">${missing} pupil(s) in this class have no result for ${plan.combined ? 'any of these tests' : 'this test'}, so nothing is sent for them.</p>` : ''}`;
         okBtn.textContent = toSend.length ? `Send ${toSend.length} score${toSend.length === 1 ? '' : 's'}` : 'Nothing to send';
         okBtn.disabled = !toSend.length; 
     }
 
-    ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite', '#cbt-send-scale']
+    overlay.querySelectorAll('input[name="cbt-scale"]').forEach(r => r.addEventListener('change', refresh));
+    ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite']
         .forEach(id => $(id).addEventListener('change', refresh));
     $('#cbt-send-field').addEventListener('change', async () => {
+        examples();
         if (chosen.size) { try { await resetShares(); } catch (e) { window.showToast?.(e.message, 'error', 6000); } }
         refresh();
     });
