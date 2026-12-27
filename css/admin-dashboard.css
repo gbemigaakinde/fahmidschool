@@ -348,3 +348,6 @@ body.dxm-lock { overflow: hidden; }
   .dxd-card { transition: none; }
   .dxd-skel span { animation: none; }
 }
+
+.dxm [data-type="exam_period"] { --tc: #855400; --tc-soft: #fbebc2; }
+.dxm button.cx-day { cursor: pointer; font-family: inherit; }
