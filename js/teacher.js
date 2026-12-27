@@ -3349,21 +3349,18 @@ async function loadPromotionPupils() {
       const gradeClass = pupil.grade ? `grade-${pupil.grade}` : '';
 
       tr.innerHTML = `
-        <td style="text-align:center;">
+        <td class="tp-roll-tick">
           <input type="checkbox"
                  class="pupil-promote-checkbox"
                  data-pupil-id="${pupil.id}"
                  data-pupil-name="${pupil.name}"
+                 aria-label="Promote ${pupil.name}"
                  ${pupil.average >= 40 ? 'checked' : ''}>
         </td>
-        <td data-label="Name"><strong>${pupil.name}</strong></td>
-        <td data-label="Average" style="text-align:center;">${avgDisplay}</td>
-        <td data-label="Grade" style="text-align:center;" class="${gradeClass}">${pupil.grade || '-'}</td>
-        <td data-label="Status" style="text-align:center;">
-          <span class="status-badge ${pupil.average >= 40 ? 'status-promote' : 'status-hold'}">
-            ${pupil.average >= 40 ? 'Promote' : 'Review'}
-          </span>
-        </td>
+        <td class="tp-roll-name">${pupil.name}</td>
+        <td class="tp-roll-avg">${avgDisplay}</td>
+        <td class="tp-roll-grade">${pupil.grade || '-'}</td>
+        <td class="tp-roll-status"><span class="tp-yes">Promote</span><span class="tp-no">Hold back</span></td>
       `;
       tbody.appendChild(tr);
     });
@@ -3397,12 +3394,13 @@ function paintPromotionSkeleton() {
   const widths = [10, 8.5, 11.5, 9, 10.5, 8];
   tbody.innerHTML = allPupils.map((_, i) => `
     <tr>
-      <td style="text-align:center;"><input type="checkbox" class="pupil-promote-checkbox" disabled tabindex="-1"></td>
-      <td data-label="Name"><strong>${TeacherKit.sk(widths[i % widths.length])}</strong></td>
-      <td data-label="Average" style="text-align:center;">${TeacherKit.sk(3.5)}</td>
-      <td data-label="Grade" style="text-align:center;">${TeacherKit.sk(1.2)}</td>
-      <td data-label="Status" style="text-align:center;"><span class="status-badge">${TeacherKit.sk(4.5)}</span></td>
+      <td class="tp-roll-tick"><input type="checkbox" class="pupil-promote-checkbox" disabled tabindex="-1"></td>
+      <td class="tp-roll-name">${TeacherKit.sk(widths[i % widths.length])}</td>
+      <td class="tp-roll-avg">${TeacherKit.sk(3.5)}</td>
+      <td class="tp-roll-grade">${TeacherKit.sk(1.5)}</td>
+      <td class="tp-roll-status">${TeacherKit.sk(4)}</td>
     </tr>`).join('');
+  document.getElementById('promotion-count').textContent = '';
   setPromotionLoading(true);
   TeacherKit.paginate([...tbody.rows], { key: 'promotion', pageSize: 20, into: tbody.closest('.table-container'), label: 'pupils' });
 }
@@ -3477,6 +3475,7 @@ function toggleAllPupilsPromotion(masterCheckbox) {
   document.querySelectorAll('.pupil-promote-checkbox').forEach(checkbox => {
     checkbox.checked = isChecked;
   });
+  updateSelectAllCheckbox();
 }
 
 function updateSelectAllCheckbox() {
@@ -3484,11 +3483,21 @@ function updateSelectAllCheckbox() {
   const checkedBoxes = document.querySelectorAll('.pupil-promote-checkbox:checked');
   const selectAllCheckbox = document.getElementById('select-all-pupils-promo');
   
+  const count = document.getElementById('promotion-count');
+  if (count) count.textContent = `${checkedBoxes.length} of ${allCheckboxes.length} to be promoted`;
+
   if (selectAllCheckbox && allCheckboxes.length > 0) {
     selectAllCheckbox.checked = allCheckboxes.length === checkedBoxes.length;
     selectAllCheckbox.indeterminate = checkedBoxes.length > 0 && checkedBoxes.length < allCheckboxes.length;
   }
 }
+
+// Tapping anywhere on a pupil's row ticks or unticks them
+document.addEventListener('click', (e) => {
+  if (e.target.closest('input')) return;
+  const box = e.target.closest('#promotion-pupils-table tr')?.querySelector('.pupil-promote-checkbox');
+  if (box && !box.disabled) box.click();
+});
 
 // Listen to individual checkbox changes
 document.addEventListener('change', (e) => {
