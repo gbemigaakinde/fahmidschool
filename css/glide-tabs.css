@@ -21,4 +21,25 @@
 .ftt-tabs.gt.gt-on > .ftt-tab[aria-selected="true"] { color: #fff; }
 .ftt-tabs > .gt-thumb { background: #3a3da0; border-radius: 999px; }
 
-@media (prefers-reduced-motion: reduce) { .gt > .gt-thumb.gt-move, .gt.gt-on > button { transition: none; } }
+/* Filter chips: idle chips are see-through so the highlight stays visible as it travels, across rows too */
+.cx-filters.gt > .cx-filter, .stg-chips.gt > .stg-chip { background: transparent; }
+.cx-filters > .gt-thumb { background: var(--ink); border-radius: var(--r-pill); }
+.stg-chips > .gt-thumb { background: var(--brand); border-radius: 999px; }
+.stg-chips.gt.gt-on > .stg-chip[aria-pressed="true"] { color: #fff; }
+
+/* Present / Absent: one highlight slides across and turns from green to red */
+.att-seg { display: inline-grid; grid-template-columns: 1fr 1fr; position: relative; isolation: isolate; }
+.att-seg::before {
+  content: ""; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 3px;
+  width: calc((100% - 10px) / 2); border-radius: var(--att-r-md);
+  background: var(--att-green); box-shadow: 0 1px 3px rgba(15, 23, 42, .25); opacity: 0;
+  transition: transform .42s cubic-bezier(.22,.8,.24,1), background-color .42s cubic-bezier(.22,.8,.24,1);
+}
+.att-seg:has(input:checked)::before { opacity: 1; }
+.att-seg:has(.att-seg__opt--absent input:checked)::before { transform: translateX(calc(100% + 4px)); background: var(--att-red); }
+.att-seg .att-seg__opt > span { width: 100%; justify-content: center; transition: color .3s; }
+@supports selector(:has(*)) {
+  .att-seg .att-seg__opt input:checked + span { background: transparent; box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) { .gt > .gt-thumb.gt-move, .gt.gt-on > button, .att-seg::before, .att-seg .att-seg__opt > span { transition: none; } }
