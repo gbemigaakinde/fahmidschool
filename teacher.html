@@ -13,7 +13,7 @@
 
     <link rel="stylesheet" href="css/portal-base.css?v=20261129">
     <link rel="stylesheet" href="css/attendance-styles.css?v=20261211">
-    <link rel="stylesheet" href="css/teacher-ui.css?v=20261221">
+    <link rel="stylesheet" href="css/teacher-ui.css?v=20270310">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -37,7 +37,7 @@
     <link rel="stylesheet" href="css/cbt-builder.css?v=20261230">
     <link rel="stylesheet" href="css/timetable.css?v=20261216">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261216">
-    <link rel="stylesheet" href="css/teacher-states.css?v=20270228">
+    <link rel="stylesheet" href="css/teacher-states.css?v=20270310">
     <script src="vendor/lucide-1.84.0/lucide.min.js"></script>
     <script src="js/remark-templates.js?v=20261221"></script>
 <link rel="stylesheet" href="css/cbt-ui.css?v=20270301">
@@ -460,7 +460,10 @@
                                     </button>
                                 </div>
                                 <div id="suggestion-info" class="tp-suggestions-meta"></div>
-                                <div id="suggestion-buttons" class="tp-suggestion-chips"></div>
+                                <div class="tp-peek">
+                                    <div id="suggestion-buttons" class="tp-suggestion-chips"></div>
+                                    <div class="tp-rail" aria-hidden="true" hidden></div>
+                                </div>
                             </div>
                             <textarea id="teacher-remark" class="tp-textarea" rows="5"
                                 placeholder="Write your remark, or pick a suggestion above"></textarea>
@@ -480,7 +483,10 @@
                                     </button>
                                 </div>
                                 <div id="head-suggestion-info" class="tp-suggestions-meta"></div>
-                                <div id="head-suggestion-buttons" class="tp-suggestion-chips"></div>
+                                <div class="tp-peek">
+                                    <div id="head-suggestion-buttons" class="tp-suggestion-chips"></div>
+                                    <div class="tp-rail" aria-hidden="true" hidden></div>
+                                </div>
                             </div>
                             <textarea id="head-remark" class="tp-textarea" rows="5"
                                 placeholder="Write the headteacher's remark, or pick a suggestion above"></textarea>
@@ -534,37 +540,28 @@
                     </div>
                 </div>
 
-                <!-- Controls -->
-                <div class="tp-promo-controls promotion-controls" id="promotion-controls" style="display:none;">
-                    <button class="btn tp-btn-ghost" onclick="selectAllForPromotion()">
-                        <i data-lucide="check-square"></i> Select All
-                    </button>
-                    <button class="btn tp-btn-ghost" onclick="deselectAllForPromotion()">
-                        <i data-lucide="square"></i> Deselect All
-                    </button>
-                    <button class="btn tp-btn-primary" onclick="submitPromotionRequest()" id="submit-promotion-btn">
-                        <i data-lucide="send"></i> Submit Promotion List
-                    </button>
-                </div>
-
-                <!-- Pupils Table -->
-                <div class="table-container" id="promotion-table-container" style="display:none;">
-                    <table class="responsive-table">
+                <!-- Pupils -->
+                <div class="table-container tp-roll-wrap" id="promotion-table-container" style="display:none;">
+                    <table class="tp-roll">
                         <thead>
                             <tr>
-                                <th style="width:48px; text-align:center;">
-                                    <input type="checkbox" id="select-all-pupils-promo" onchange="toggleAllPupilsPromotion(this)">
-                                </th>
-                                <th>Pupil Name</th>
-                                <th>Average Score</th>
-                                <th>Grade</th>
-                                <th>Status</th>
+                                <th><input type="checkbox" id="select-all-pupils-promo" onchange="toggleAllPupilsPromotion(this)" aria-label="Select all pupils"></th>
+                                <th class="tp-roll-name"><span class="tp-roll-title">Pupil</span><span id="promotion-count" role="status"></span></th>
+                                <th class="tp-roll-avg">Average</th>
+                                <th class="tp-roll-grade">Grade</th>
+                                <th class="tp-roll-status">Decision</th>
                             </tr>
                         </thead>
                         <tbody id="promotion-pupils-table">
                             <tr><td colspan="5" class="table-loading">Loading pupils…</td></tr>
                         </tbody>
                     </table>
+                </div>
+
+                <div class="tp-promo-controls promotion-controls" id="promotion-controls" style="display:none;">
+                    <button class="btn tp-btn-primary" onclick="submitPromotionRequest()" id="submit-promotion-btn">
+                        <i data-lucide="send"></i> Submit Promotion List
+                    </button>
                 </div>
 
                 <div id="promotion-empty" hidden></div>
@@ -643,7 +640,8 @@
     <script src="js/attendance-teacher-ui.js?v=20270302"></script>
     <script src="js/timetable-core.js?v=20261224"></script>
     <script src="js/timetable-portal.js?v=20261224"></script>
-    <script src="js/teacher.js?v=20270302"></script>
+    <script src="js/teacher.js?v=20270310"></script>
+    <script src="js/remark-peek.js?v=20270310"></script>
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     
