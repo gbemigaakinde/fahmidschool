@@ -12,6 +12,62 @@ let cbtEditingTestId  = null;
 let cbtCurrentSection = 'list'; // 'list' | 'create' | 'manage'
 
 // ── Entry point — called by teacher section loader ─────────────────────────
+// ── Read saving ───────────────────────────────────────────────────────────
+// Every document downloaded from Firestore is a billed read. What was just downloaded is kept in
+// memory for a short time, so moving between CBT screens does not download it again.
+// A page reload, or the Refresh button, always fetches new data.
+const CBT_TTL = { tests: 5 * 60000, counts: 60000, results: 2 * 60000, live: 60000, review: 3 * 60000 };
+const _cbtStore = new Map();
+
+function cbtCached(key, ttl, load) {
+    const full = (window.currentUser?.uid || '') + '|' + key;
+    const hit = _cbtStore.get(full);
+    if (hit && Date.now() - hit.at < ttl) return hit.value;
+    const value = load();
+    _cbtStore.set(full, { at: Date.now(), value });
+    value.catch(() => _cbtStore.delete(full));       // never remember a failure
+    return value;
+}
+function cbtForget(prefix) {
+    const start = (window.currentUser?.uid || '') + '|' + prefix;
+    [..._cbtStore.keys()].forEach(k => { if (k.startsWith(start)) _cbtStore.delete(k); });
+}
+
+// Asks Firestore "how many?" without downloading the documents: one read per 1,000 counted.
+async function cbtCount(collection, filters) {
+    const fieldFilter = ([field, value]) => ({ fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: value } } });
+    try {
+        const project = firebase.app().options.projectId;
+        const token = await firebase.auth().currentUser.getIdToken();
+        const res = await fetch(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents:runAggregationQuery`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+            body: JSON.stringify({ structuredAggregationQuery: {
+                structuredQuery: {
+                    from: [{ collectionId: collection }],
+                    where: filters.length === 1 ? fieldFilter(filters[0]) : { compositeFilter: { op: 'AND', filters: filters.map(fieldFilter) } }
+                },
+                aggregations: [{ alias: 'n', count: {} }]
+            } })
+        });
+        if (!res.ok) throw new Error('Count failed: ' + res.status);
+        const n = Number((await res.json())[0]?.result?.aggregateFields?.n?.integerValue);
+        if (!Number.isFinite(n)) throw new Error('Count missing');
+        return n;
+    } catch (e) {
+        console.warn('Counting by download instead:', e.message);
+        let q = db.collection(collection);
+        filters.forEach(([field, value]) => { q = q.where(field, '==', value); });
+        return (await q.get()).size;
+    }
+}
+
+function cbtRefreshList() { cbtForget('tests'); cbtForget('count:'); loadCbtSection(); }
+function cbtRefreshResults() {
+    cbtForget('results:' + _cbtViewed.id); cbtForget('live:' + _cbtViewed.id); cbtForget('review:');
+    viewCbtResults(_cbtViewed.id, _cbtViewed.title);
+}
+
 async function loadCbtSection() {
     const container = document.getElementById('cbt-section-content');
     if (!container) return;
@@ -28,6 +84,7 @@ function renderCbtListView(container) {
                 <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 2px;">My Tests &amp; Exams</h3>
                 <p style="font-size:13px;color:#64748b;margin:0;">Create and manage online objective tests for your class.</p>
             </div>
+            <button type="button" class="res-back" onclick="cbtRefreshList()"><i data-lucide="refresh-cw"></i> Refresh</button>
             <button class="btn tp-btn-primary" onclick="showCbtCreateForm()">
                 <i data-lucide="plus" style="width:16px;height:16px;"></i>
                 Create New Test
@@ -241,12 +298,12 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
     else if (t.expiryDate && t.expiryDate.toDate() < now) { status = 'expired'; statusLabel = 'Expired'; }
     else if (t.scheduledDate && t.scheduledDate.toDate() > now) { status = 'upcoming'; statusLabel = 'Scheduled'; }
 
-    const [qSnap, aSnap] = await Promise.all([
-        db.collection('cbt_questions').where('testId', '==', tid).get(),
-        db.collection('cbt_attempts').where('testId', '==', tid).where('status', '==', 'completed').get()
+    // The question total is saved on the test itself; tests saved before this change are counted once
+    const [qCount, attemptCount] = await Promise.all([
+        typeof t.questionCount === 'number' ? t.questionCount
+            : cbtCached('count:q:' + tid, CBT_TTL.tests, () => cbtCount('cbt_questions', [['testId', tid]])),
+        cbtCached('count:a:' + tid, CBT_TTL.counts, () => cbtCount('cbt_attempts', [['testId', tid], ['status', 'completed']]))
     ]);
-    const qCount = qSnap.size;
-    const attemptCount = aSnap.size;
     const mapped = _cbtTestMap.get(tid);
     if (mapped) { mapped.qCount = qCount; mapped.attemptCount = attemptCount; }   // sizes the skeletons later
 
@@ -392,11 +449,12 @@ async function loadCbtTests(container) {
 
     try {
         const [snap, settings] = await Promise.all([
-            db.collection('cbt_tests').where('teacherId', '==', window.currentUser.uid).get(),
+            cbtCached('tests', CBT_TTL.tests, () => db.collection('cbt_tests').where('teacherId', '==', window.currentUser.uid).get()
+                .then(sn => sn.docs.map(doc => ({ id: doc.id, data: doc.data() })))),
             window.getCurrentSettings()
         ]);
 
-        if (snap.empty) {
+        if (!snap.length) {
             listEl.innerHTML = TeacherKit.empty({ art: 'notes', title: 'No tests yet', desc: 'Set your first online test for your class.',
                 action: { label: 'Create New Test', onclick: 'showCbtCreateForm()' } });
             return;
@@ -406,8 +464,7 @@ async function loadCbtTests(container) {
         const curTerm    = settings.term;
 
         // Newest first inside every group
-        const items = snap.docs
-            .map(doc => ({ id: doc.id, data: doc.data() }))
+        const items = [...snap]
             .sort((a, b) => (b.data.createdAt?.toMillis?.() || 0) - (a.data.createdAt?.toMillis?.() || 0));
         items.forEach(({ id, data }) => _cbtTestMap.set(id, { ...data, id }));
 
@@ -947,8 +1004,10 @@ async function cbtFindReusableTests({ classId, className, subject, term }) {
     const current = settings.session || '';
     const curYear = cbtSessionYear(current) || Number(settings.currentSession?.startYear) || 0;
     // Two simple lookups (by class, and by class name in case the class was recreated), joined together
-    const queries = [db.collection('cbt_tests').where('classId', '==', classId).where('term', '==', term).get()];
-    if (className) queries.push(db.collection('cbt_tests').where('className', '==', className).where('term', '==', term).get());
+    const look = (field, value) => cbtCached(`reuse:${field}:${value}:${term}`, CBT_TTL.tests,
+        () => db.collection('cbt_tests').where(field, '==', value).where('term', '==', term).get());
+    const queries = [look('classId', classId)];
+    if (className) queries.push(look('className', className));
     const settled = await Promise.allSettled(queries);
     if (settled.every(r => r.status === 'rejected')) throw settled[0].reason;
     const seenIds = new Set();
@@ -977,7 +1036,7 @@ async function cbtFindReusableTests({ classId, className, subject, term }) {
     // Names of the other teachers, so the teacher can see whose test it was
     const names = {};
     await Promise.all([...new Set(list.filter(t => !t._mine && t.teacherId).map(t => t.teacherId))].map(async id => {
-        try { const d = await db.collection('teachers').doc(id).get(); names[id] = (d.exists && d.data().name) || ''; }
+        try { const d = await cbtCached('teacher:' + id, CBT_TTL.tests, () => db.collection('teachers').doc(id).get()); names[id] = (d.exists && d.data().name) || ''; }
         catch (e) { names[id] = ''; }
     }));
     list.forEach(t => { t._by = t._mine ? '' : (names[t.teacherId] || 'another teacher'); });
@@ -1783,6 +1842,7 @@ async function saveCbtTest(publish = false) {
         instructions,
         published:   publish,
         passages,
+        questionCount: questions.length,
         totalMarks:  questions.reduce((t, q) => t + (Number(q.marks) || 1), 0),
         hasTheory:   questions.some(q => q.type === 'theory'),
         teacherId:   window.currentUser.uid,
@@ -1814,10 +1874,10 @@ async function saveCbtTest(publish = false) {
         }
 
         // Upsert questions (delete removed, add/update kept)
-        const existingQSnap = await db.collection('cbt_questions')
+        // A brand new test has no saved questions to look for
+        const existingQIds = !cbtEditingTestId ? [] : (await db.collection('cbt_questions')
             .where('testId', '==', testDocId)
-            .get();
-        const existingQIds = existingQSnap.docs.map(d => d.id);
+            .get()).docs.map(d => d.id);
         const keptIds       = questions.map(q => q.existingId).filter(Boolean);
         const toDelete      = existingQIds.filter(id => !keptIds.includes(id));
 
@@ -1839,6 +1899,7 @@ async function saveCbtTest(publish = false) {
         });
 
         await batch.commit();
+        cbtForget('tests'); cbtForget('count:q:' + testDocId); cbtForget('reuse:');
 
         // Test successfully saved — the autosaved draft is no longer needed
         cbtClearAutosave();
@@ -1859,6 +1920,9 @@ async function togglePublish(testId, currentlyPublished) {
             published: !currentlyPublished,
             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
         });
+        const list = await cbtCached('tests', CBT_TTL.tests, async () => []);
+        const item = list.find(x => x.id === testId);
+        if (item) item.data.published = !currentlyPublished; else cbtForget('tests');
         window.showToast?.(`Test ${!currentlyPublished ? 'published' : 'unpublished'}.`, 'success');
         await loadCbtSection();
     } catch(err) {
@@ -1956,6 +2020,7 @@ async function deleteCbtTest(testId, title) {
 
         // Remove from local map
         _cbtTestMap.delete(testId);
+        cbtForget('tests');
 
         window.showToast?.('Test deleted successfully.', 'success', 4000);
         await loadCbtSection();
@@ -1985,6 +2050,7 @@ async function viewCbtResults(testId, testTitle) {
                 <h3>${escHtml(testTitle)}</h3>
                 <p>Open a pupil to read and mark their answers.</p>
             </div>
+            <button type="button" class="res-back" onclick="cbtRefreshResults()"><i data-lucide="refresh-cw"></i> Refresh</button>
         </div>
         <div id="cbt-results-content">${cbtResultsSkeleton(testId)}</div>
         <div id="cbt-resit-panel"></div>
@@ -1998,17 +2064,20 @@ async function viewCbtResults(testId, testTitle) {
     _cbtViewed = { id: testId, title: testTitle };
 
     try {
-        const resultsSnap = await db.collection('cbt_results')
-            .where('testId', '==', testId)
-            .orderBy('submittedAt', 'desc')
-            .get();
+        const results = await cbtCached('results:' + testId, CBT_TTL.results, async () => {
+            const sn = await db.collection('cbt_results').where('testId', '==', testId).orderBy('submittedAt', 'desc').get();
+            const list = sn.docs.map(d => ({ id: d.id, ...d.data() }));
+            // Names come from the class list the portal already has; only unknown pupils are looked up
+            await Promise.all(list.map(async r => { r.pupilName = await cbtPupilName(r.pupilId); }));
+            return list;
+        });
 
         // Retake permissions and unfinished attempts. A problem here never stops the results from showing.
         await cbtRefreshResitData(testId);
 
         const content = document.getElementById('cbt-results-content');
 
-        if (resultsSnap.empty) {
+        if (!results.length) {
             _cbtResultsCache = { testId, results: [], sortBy: 'latest' };
             content.innerHTML = TeacherKit.empty({ art: 'inbox', title: 'No submissions yet', desc: 'Scores appear here as pupils hand in this test.' });
             if (typeof lucide !== 'undefined') lucide.createIcons();
@@ -2016,21 +2085,7 @@ async function viewCbtResults(testId, testTitle) {
             return;
         }
 
-        // Resolve pupil names once, up front, and cache the full results
-        // array (in the order Firestore gave us — latest first). All
-        // subsequent sort changes are pure client-side re-renders of this
-        // cached array, so switching sort order costs zero Firestore reads.
-        const results = resultsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-        await Promise.all(results.map(async r => {
-            let pupilName = r.pupilId;
-            try {
-                const pDoc = await db.collection('pupils').doc(r.pupilId).get();
-                if (pDoc.exists) pupilName = pDoc.data().name;
-            } catch(e) {}
-            r.pupilName = pupilName;
-            _cbtResultMap.set(r.id, r);
-        }));
+        results.forEach(r => _cbtResultMap.set(r.id, r));
 
         _cbtResultsCache = { testId, results, sortBy: 'latest' };
 
@@ -2412,13 +2467,17 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
         root.querySelector('.rvw-status').textContent = 'Unsaved marks';
     });
 
-    cbtFetchProctoringEvents(meta.testId, meta.pupilId).then(ev => {
+    // No page switches recorded on the result means there is nothing to download
+    (meta.tabSwitches > 0
+        ? cbtCached('review:log:' + resultId, CBT_TTL.review, () => cbtFetchProctoringEvents(meta.testId, meta.pupilId))
+        : Promise.resolve([])).then(ev => {
         root.querySelector('.rvw-log').innerHTML = cbtRenderProctoringTimeline(ev);
         if (typeof lucide !== 'undefined') lucide.createIcons();
     });
 
     try {
-        const snap = await db.collection('cbt_reviews').where('resultId', '==', resultId).limit(1).get();
+        const snap = await cbtCached('review:' + resultId, CBT_TTL.review,
+            () => db.collection('cbt_reviews').where('resultId', '==', resultId).limit(1).get());
         if (snap.empty) { list.innerHTML = '<p class="rvw-empty">No answers were saved for this submission.</p>'; return; }
         reviewDoc = snap.docs[0];
         const { list: items, asSeen } = cbtPupilOrder(reviewDoc.data().answers || [], meta);
@@ -2537,6 +2596,8 @@ async function cbtSaveTheoryMarks(reviewDoc, resultId, resultMeta, bodyEl, close
         } catch (e) { console.warn('Attempt mirror not updated:', e); }
 
         window.showToast?.(pendingMarks > 0 ? 'Marks saved. Some answers are still waiting.' : 'Marks saved. Result is final.', 'success', 5000);
+        cbtForget('review:' + resultId);
+        Object.assign(resultMeta, { score, total, percentage: pct, grade, pendingReview: pendingMarks > 0, pendingMarks });
         closeFn();
         await viewCbtResults(resultMeta.testId, _cbtViewed.title);
         return true;
@@ -2577,15 +2638,15 @@ async function cbtRefreshResitData(testId) {
     _cbtUnfinished = [];
     _cbtResitError = '';
     try {
-        const res = await cbtResitApi({ testId, action: 'list' });
+        const res = await cbtCached('live:' + testId + ':resits', CBT_TTL.live, () => cbtResitApi({ testId, action: 'list' }));
         (res.resits || []).forEach(r => _cbtResitMap.set(r.pupilId, r));
     } catch (e) {
         console.warn('Could not load retake information:', e);
         _cbtResitError = e.message || 'Could not reach the school server.';
     }
     try {
-        const snap = await db.collection('cbt_attempts')
-            .where('testId', '==', testId).where('status', '==', 'in_progress').get();
+        const snap = await cbtCached('live:' + testId + ':open', CBT_TTL.live, () => db.collection('cbt_attempts')
+            .where('testId', '==', testId).where('status', '==', 'in_progress').get());
         _cbtUnfinished = snap.docs.map(d => ({ id: d.id, ...d.data() }));
         await Promise.all(_cbtUnfinished.map(async a => { a.pupilName = await cbtPupilName(a.pupilId); }));
     } catch (e) {
@@ -2688,6 +2749,7 @@ async function cbtRenderResitPanel() {
 }
 
 async function cbtAfterResitChange(testId) {
+    cbtForget('live:' + testId); cbtForget('count:a:' + testId);
     if (_cbtViewed.id !== testId) return;
     await cbtRefreshResitData(testId);
     const content = document.getElementById('cbt-results-content');
@@ -3221,6 +3283,8 @@ function toDatetimeLocalString(date) {
 
 // ── Expose ─────────────────────────────────────────────────────────────────
 window.loadCbtSection      = loadCbtSection;
+window.cbtRefreshList      = cbtRefreshList;
+window.cbtRefreshResults   = cbtRefreshResults;
 window.showCbtCreateForm   = showCbtCreateForm;
 window.addCbtQuestion      = addCbtQuestion;
 window.cbtUploadImage      = cbtUploadImage;
