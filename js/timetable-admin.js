@@ -89,16 +89,36 @@
   }
 
   /* Same outline as the loaded page: target picker, editor, lists */
+  /* The last rendered screen (same markup, so same size), or the same structure on a first visit. */
+  var SKEL_KEY = 'fahmid_ttm_skeleton';
   function skeleton() {
-    var bar = function (w, cls) { return '<span class="ttm-bar' + (cls || '') + '" style="width:' + w + '"></span>'; };
-    var rows = ''; for (var i = 0; i < 5; i++) rows += bar('100%', ' ttm-bar--field');
-    return '<div class="ttm-skel" role="status" aria-label="Loading timetables">' +
-      '<div class="ttm-panel">' + bar('14rem') + bar('20rem') + '<div class="ttm-skel-two">' + bar('100%', ' ttm-bar--field') + bar('100%', ' ttm-bar--field') + '</div></div>' +
-      '<div class="ttm-panel">' + bar('16rem') + rows + '</div>' +
-      '<div class="ttm-panel">' + bar('10rem') + bar('100%') + bar('100%') + '</div></div>';
+    var html = '';
+    try { html = localStorage.getItem(SKEL_KEY) || ''; } catch (e) { /* optional */ }
+    if (!html) {
+      var btn = function (t, c) { return '<button type="button" class="btn ' + (c || 'btn-secondary btn-small') + '">' + t + '</button>'; };
+      var head = function (h, p, side) { return '<div class="ttm-panel-head"><div><h3>' + h + '</h3><p>' + p + '</p></div>' + (side || '') + '</div>'; };
+      var field = function (l) { return '<label class="ttm-field"><span>' + l + '</span><select></select></label>'; };
+      var rows = TT.defaultPeriods().map(function () {
+        var days = ''; for (var i = 0; i < 5; i++) days += '<td class="ttm-daycell' + (i ? '' : ' is-shown') + '"><input class="ttm-in" disabled></td>';
+        return '<tr><td class="ttm-timecell"><div class="ttm-timepick"><input disabled><input disabled></div></td>' + days + '<td class="ttm-rmcell"></td></tr>';
+      }).join('');
+      html =
+        '<section class="ttm-panel">' + head('Who is this timetable for?', 'Every class in the group shows this timetable, unless the class has its own.',
+          '<div class="ttm-seg"><button type="button">Group of classes</button><button type="button">Single class</button></div>') +
+          '<div class="ttm-fields">' + field('Group') + field('Week') + '</div></section>' +
+        '<section class="ttm-panel ttm-editor">' + head('Class timetable · Permanent', 'Pupils see this every week unless a week-specific timetable exists.',
+          '<div class="ttm-export">' + btn('Download PDF') + btn('Print') + '</div>') +
+          '<div class="ttm-panel-body"><p class="ttm-covers">Shown to the classes in this group</p><div class="ttm-gridwrap"><table class="ttm-table no-weekend">' +
+          '<thead><tr><th class="ttm-timehead">Time</th><th>Monday</th><th>Tuesday</th><th>Wednesday</th><th>Thursday</th><th>Friday</th><th class="ttm-rmhead"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+          '<div class="ttm-addrow">' + btn('Add period') + btn('Add break') + btn('Add lunch') + '</div></div>' +
+          '<div class="ttm-panel-foot"><span></span><div class="ttm-actions">' + btn('Reset to defaults', 'btn-secondary') + btn('Save permanent timetable', ' ') + '</div></div></section>' +
+        '<section class="ttm-panel">' + head('Saved timetables', 'Every timetable stored for the selected target.') + '<div class="ttm-saved"><p class="ttm-muted">Nothing saved yet for this class.</p></div></section>' +
+        '<section class="ttm-panel">' + head('Who sees what', 'The timetable each class shows this week. A class timetable overrides its group.',
+          '<div class="ttm-export">' + btn('All classes PDF') + btn('Print all') + '</div>') +
+          '<table class="ttm-cover"><thead><tr><th>Class</th><th>Showing</th><th></th></tr></thead><tbody><tr><th>Primary 1</th><td>Nothing yet</td><td></td></tr></tbody></table></section>';
+    }
+    return TT.maskSkeleton(html);
   }
-
-  /* ═══════════════ section entry ═══════════════ */
 
   async function loadTimetableSection() {
     var root = $('timetable');
@@ -192,6 +212,7 @@
       b.addEventListener('click', function () { exportAll(b.getAttribute('data-all'), b); });
     });
     refreshIcons();
+    try { localStorage.setItem(SKEL_KEY, mount.innerHTML); } catch (e) { /* optional */ }
   }
 
   /* ═══════════════ download and print ═══════════════ */

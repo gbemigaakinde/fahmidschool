@@ -32,7 +32,9 @@
   (function paintFirstLoading() {
     var el = document.getElementById('pp-timetable-content');
     if (!el) return;
-    el.innerHTML = '<div class="ftt-loading">Loading timetable</div>';
+    var last = null;
+    try { last = JSON.parse(localStorage.getItem('fahmid_pp_class') || 'null'); } catch (e) { /* optional */ }
+    el.innerHTML = TT.renderPeekSkeleton({ classId: last && last.id });
     el.setAttribute('aria-busy', 'true');
   })();
   window.mountPupilTimetable = function (classId, className) {

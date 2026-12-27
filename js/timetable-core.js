@@ -606,7 +606,7 @@
         if (!t) return '';
         var span = (t.rows > 1 ? ' rowspan="' + t.rows + '"' : '') + (t.days > 1 ? ' colspan="' + t.days + '"' : '');
         if (t.off) return '<td class="ftt-cell ftt-off" data-off="' + t.off.type + '"' + span + '><span class="ftt-label"><b>' + t.label + '</b><em>' + esc(t.off.note) + '</em></span></td>';
-        if (t.kind && t.days === cols) return '<td class="ftt-special"' + span + '><span>' + t.label + '</span></td>';
+        if (t.kind && t.days === cols) return '<td class="ftt-special' + (nowTile && nowTile.tile === t ? ' is-now' : '') + '"' + span + '><span>' + t.label + '</span></td>';
         var isCur = !!nowTile && nowTile.tile === t, isNext = !!nextTile && nextTile.tile === t;
         var isToday = todayCol >= ci && todayCol < ci + t.days;
         var c = 'ftt-cell' + (cellHasEvent(t.label) ? '' : ' is-empty') + (t.shared ? ' is-shared' : '') + (t.kind ? ' is-pause' : '') +
@@ -645,32 +645,43 @@
     '</div>';
   }
 
-  /* The real layout with every lesson shimmering. Uses the last timetable this device saved for the
-     class (so the rows match) or a typical school day. Used only while loading. */
+  /* Skeletons are the real markup with its text turned into bars, so sizes cannot drift. */
+  function maskSkeleton(html) {
+    var t = document.createElement('template');
+    t.innerHTML = html;
+    var walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT), nodes = [], n;
+    while ((n = walker.nextNode())) if (n.nodeValue.trim() && !/^(OPTION|SELECT|TEXTAREA)$/.test(n.parentNode.nodeName)) nodes.push(n);
+    nodes.forEach(function (node) {
+      var s = document.createElement('ftt-bar');
+      node.parentNode.insertBefore(s, node);
+      s.appendChild(node);
+    });
+    t.content.querySelectorAll('[style*="--s-"]').forEach(function (e) { e.removeAttribute('style'); });
+    return '<div class="ftt-skel" aria-hidden="true" inert>' + t.innerHTML + '</div>';
+  }
+
+  /* The last timetable this device saved for the class, else a typical school day with
+     different placeholders in neighbouring cells so they do not merge into one tile. */
+  function skeletonData(classId) {
+    try {
+      var saved = JSON.parse(localStorage.getItem('fahmid_tt_' + classId) || 'null');
+      if (saved.value.tt.periods.length) return saved.value.tt;
+    } catch (e) { /* first visit */ }
+    var names = ['Mathematics', 'English Studies', 'Basic Science', 'Civic Education', 'Yoruba'];
+    return { isUsingPermanent: true, periods: defaultPeriods().map(function (p, r) {
+      if (isSpecialRow(p)) return p;
+      var row = { time: p.time };
+      DAY_KEYS.forEach(function (k, i) { row[k] = breakKind(p[k]) ? p[k] : i < 5 ? names[(r + i) % 5] : ''; });
+      return row;
+    }) };
+  }
   function renderGridSkeleton(opts) {
     opts = opts || {};
-    var saved = null, periods = null;
-    try { saved = JSON.parse(localStorage.getItem('fahmid_tt_' + opts.classId) || 'null'); } catch (e) {}
-    var cached = saved && saved.value && saved.value.tt;
-    if (cached && Array.isArray(cached.periods) && cached.periods.length) periods = cached.periods;
-    if (!periods) periods = defaultPeriods();
-
-    var fake = periods.map(function (p) {
-      var special = isSpecialRow(p);
-      var row = { time: (cached && periods === cached.periods) ? p.time : 'SKTIME' };
-      DAY_KEYS.forEach(function (k, i) {
-        row[k] = special ? special : (i < 5 || (cellHasEvent(p[k]) && !breakKind(p[k])) ? 'SKCELL' : '');
-      });
-      return row;
-    });
-    var html = renderGrid({
-      periods: fake, note: '',
-      isUsingPermanent: !!(cached && cached.isUsingPermanent),
-      source: cached && cached.source, label: cached && cached.label
-    }, opts);
-    var bar = function (w) { return '<span class="tp-sk ftt-sk" style="width:' + w + 'em" aria-hidden="true">&nbsp;</span>'; };
-    return html.replace('class="ftt-widget"', 'class="ftt-widget is-loading" inert')
-      .replace(/SKTIME/g, bar(3.6)).replace(/SKCELL/g, bar(5));
+    return maskSkeleton(renderGrid(skeletonData(opts.classId), opts));
+  }
+  function renderPeekSkeleton(opts) {
+    opts = opts || {};
+    return maskSkeleton('<div class="ftt-widget">' + renderPeek(skeletonData(opts.classId), opts) + '</div>');
   }
 
   /* Pupil summary: the running and following lessons only. */
@@ -714,11 +725,69 @@
     var timer = null, last = null, dead = false;
     var ui = { view: 'day', day: null };
 
-    function draw(res) {
+    /* ── moving from one period to the next ── */
+    var NOW = '.ftt-item.is-now .ftt-item-body, .ftt-table td.is-now';
+    var TIME = '.ftt-item-time, .ftt-table .ftt-time';
+    var EASE = 'cubic-bezier(.65,0,.25,1)', MS = 800;
+    function shown(sel) { return Array.prototype.filter.call(el.querySelectorAll(sel), function (n) { return n.getClientRects().length; })[0]; }
+    function box(node) {
+      var r = node.getBoundingClientRect(), o = el.getBoundingClientRect();
+      return { left: r.left - o.left + 'px', top: r.top - o.top + 'px', width: r.width + 'px', height: r.height + 'px' };
+    }
+    function snap() {
+      var peek = shown('.ftt-peek-row');
+      if (peek) return { kind: 'peek', key: peek.querySelector('strong').textContent + peek.querySelector('.ftt-peek-time').textContent, copy: peek.cloneNode(true), at: box(peek) };
+      var time = shown('.ftt-item.is-now .ftt-item-time, .ftt-time.is-now'), tile = shown(NOW), s = tile && getComputedStyle(tile);
+      return { kind: shown('.ftt-weekview') ? 'week' : shown('.ftt-dayview') ? 'day' : '', key: time ? time.textContent : '',
+        at: tile && box(tile), color: s && s.backgroundColor, radius: s && s.borderRadius };
+    }
+    function ghost(node, at) {
+      el.style.position = 'relative';
+      node.setAttribute('aria-hidden', 'true');
+      Object.assign(node.style, { position: 'absolute', margin: 0, pointerEvents: 'none', zIndex: 3 }, at);
+      el.appendChild(node);
+      return node;
+    }
+    function glide(was) {
+      var is = snap();
+      if (!el.animate || was.kind !== is.kind || was.key === is.key || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      var timing = { duration: MS, easing: EASE };
+      if (is.kind === 'peek') {
+        /* the finished lesson leaves upwards and the next one rises into its place */
+        var rows = el.querySelectorAll('.ftt-peek-row'), step = rows[0].offsetHeight + 8;
+        var old = ghost(was.copy, was.at);
+        old.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-' + step / 2 + 'px)' }], { duration: MS / 2, easing: 'ease-out', fill: 'forwards' }).onfinish = function () { old.remove(); };
+        Array.prototype.forEach.call(rows, function (r, i) {
+          r.animate([{ opacity: i ? 0 : .2, transform: 'translateY(' + step + 'px)' }, { opacity: 1, transform: 'none' }], timing);
+        });
+        return;
+      }
+      el.querySelectorAll(TIME).forEach(function (t) {
+        var now = t.matches('.is-now, .ftt-item.is-now > *'), left = t.textContent === was.key;
+        if (!now && !left) return;
+        t.querySelectorAll('span, small').forEach(function (n) {
+          n.animate([{ color: now ? '#74777f' : '#15173a' }, { color: getComputedStyle(n).color }], timing);
+        });
+      });
+      var tile = shown(NOW);
+      if (!tile || !was.at) { if (tile) tile.animate([{ opacity: .25 }, { opacity: 1 }], timing); return; }
+      var s = getComputedStyle(tile), mark = ghost(document.createElement('div'), was.at);
+      /* a solid marker travels to the new period, then dissolves into its tile */
+      tile.animate([{ opacity: 0 }, { opacity: 0, offset: .7 }, { opacity: 1 }], { duration: MS + 250 });
+      mark.animate([
+        Object.assign({ backgroundColor: was.color, borderRadius: was.radius }, was.at),
+        Object.assign({ backgroundColor: s.backgroundColor, borderRadius: s.borderRadius }, box(tile))
+      ], { duration: MS, easing: EASE, fill: 'forwards' }).onfinish = function () {
+        mark.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' }).onfinish = function () { mark.remove(); };
+      };
+    }
+
+    function draw(res, still) {
       if (dead) return;
       last = res || last;
       if (!last) return;
       el.setAttribute('aria-busy', 'false');
+      var was = still ? null : snap();
       if (!last.tt) {
         el.innerHTML = '<div class="ftt-empty"><strong>' + (last.error === 'denied' ? 'Timetable is not available yet' : last.error === 'failed' ? 'Could not load the timetable' : 'No timetable yet') + '</strong>' +
           '<p>' + (last.error === 'denied' ? 'The school has not finished turning this feature on. Please check again later.'
@@ -726,7 +795,7 @@
                  : 'Your school has not published a timetable for this class. It will appear here as soon as it is set.') + '</p></div>';
         return;
       }
-      if (opts && opts.peek && !ui.open) { el.innerHTML = '<div class="ftt-widget">' + renderPeek(last.tt, opts) + '</div>'; return; }
+      if (opts && opts.peek && !ui.open) { el.innerHTML = '<div class="ftt-widget">' + renderPeek(last.tt, opts) + '</div>'; if (was) glide(was); return; }
       var old = el.querySelector('.ftt-scroll');
       var left = old ? old.scrollLeft : 0;
       el.innerHTML = renderGrid(last.tt, opts, ui) +
@@ -734,6 +803,7 @@
       var scroller = el.querySelector('.ftt-scroll');
       if (scroller) scroller.scrollLeft = left;
       centreLabels();
+      if (was) glide(was);
     }
 
     /* A tile several days wide can be partly scrolled away: centre its name in the part still showing */
@@ -825,14 +895,14 @@
       if (t.hasAttribute('data-ftt-view')) return showView(t.getAttribute('data-ftt-view'));
       if (t.hasAttribute('data-ftt-day')) return showDay(+t.getAttribute('data-ftt-day'));
       setClockPref(getClockPref() === '12' ? '24' : '12');
-      draw();
+      draw(null, true);
       var again = el.querySelector('[data-ftt-toggle]'); if (again) again.focus({ preventScroll: true });
     }
     el.addEventListener('click', onClick);
 
     function load(force) {
       el.innerHTML = opts && opts.peek
-        ? '<div class="ftt-loading">Loading timetable</div>'
+        ? renderPeekSkeleton(opts)
         : opts && opts.skeleton
         ? renderGridSkeleton(opts)
         : '<div class="ftt-loading"><span class="ftt-spin"></span>Loading timetable…</div>';
@@ -841,7 +911,11 @@
     }
 
     load(false);
-    timer = setInterval(function () { if (!document.hidden) draw(); }, 30000);
+    var minute = new Date().getMinutes();
+    timer = setInterval(function () {
+      var m = new Date().getMinutes();
+      if (!document.hidden && m !== minute) { minute = m; draw(); }
+    }, 1000);
     return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); if (watcher) watcher.disconnect(); if (sizes) sizes.disconnect(); el.removeEventListener('scroll', centreLabels, true); el.removeEventListener('click', onClick); } };
   }
 
@@ -855,6 +929,6 @@
     breakKind: breakKind, mergeTiles: mergeTiles, bandName: bandName, offDays: offDays, loadCalendarDays: loadCalendarDays, listText: listText, subjectTone: subjectTone, toneStyle: toneStyle, computeNowNext: computeNowNext, prettyLabel: prettyLabel,
     getClockPref: getClockPref, setClockPref: setClockPref, fmt24to12: fmt24to12, convertTimeStr: convertTimeStr,
     pickTimetable: pickTimetable, loadAll: loadAll, resolveFromAll: resolveFromAll, loadForClass: loadForClass,
-    renderGrid: renderGrid, renderGridSkeleton: renderGridSkeleton, mount: mount
+    renderGrid: renderGrid, renderGridSkeleton: renderGridSkeleton, renderPeekSkeleton: renderPeekSkeleton, maskSkeleton: maskSkeleton, mount: mount
   };
 })(window);
