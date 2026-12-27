@@ -849,9 +849,9 @@ async function showCbtCreateForm(testId = null) {
                 <div class="cb-field"><label for="cbt-timer">Time limit (minutes)</label>
                     <input type="number" id="cbt-timer" min="0" max="300" value="${existingData?.timerMinutes || 0}"><span class="cb-hint">0 means no limit</span></div>
                 <div class="cb-field"><label for="cbt-schedule">Opens (optional)</label>
-                    <input type="datetime-local" id="cbt-schedule" value="${scheduleValue}"></div>
+                    <div class="cb-dt"><input type="datetime-local" id="cbt-schedule" value="${scheduleValue}"><span class="cb-dt__hint" aria-hidden="true">Open straight away</span><i data-lucide="calendar" aria-hidden="true"></i></div></div>
                 <div class="cb-field"><label for="cbt-expiry">Closes (optional)</label>
-                    <input type="datetime-local" id="cbt-expiry" value="${expiryValue}"></div>
+                    <div class="cb-dt"><input type="datetime-local" id="cbt-expiry" value="${expiryValue}"><span class="cb-dt__hint" aria-hidden="true">No closing date</span><i data-lucide="calendar" aria-hidden="true"></i></div></div>
                 <div class="cb-field cb-wide"><label for="cbt-instructions">Instructions for pupils (optional)</label>
                     <textarea id="cbt-instructions" rows="2" placeholder="Anything pupils should read before they start">${escHtml(existingData?.instructions || '')}</textarea></div>
             </div>
@@ -995,22 +995,15 @@ async function cbtRefreshReuseBox() {
     const term = document.getElementById('cbt-term')?.value || '';
     if (!classId || !subject || !term) { box.style.display = 'none'; box.innerHTML = ''; return; }
 
-    box.style.display = 'block';
-    box.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Looking for earlier ' + escHtml(term) + ' tests…</div>';
+    box.style.display = 'none';
+    box.innerHTML = '';
     let list;
     try { list = await cbtFindReusableTests({ classId, className, subject, term }); }
-    catch (e) {
-        if (my !== _cbtReuseToken) return;
-        box.innerHTML = '<div style="color:#94a3b8;font-size:13px;">Could not look for earlier tests right now. You can still add questions by hand.</div>';
-        return;
-    }
-    if (my !== _cbtReuseToken) return;
+    catch (e) { console.warn('Could not look for earlier tests:', e); return; }
+    if (my !== _cbtReuseToken || !list.length) return;      // stays hidden unless there is an earlier test
+    box.style.display = 'block';
 
-    const head = `<h3 style="margin:0 0 4px;">Reuse questions from an earlier session</h3>`;
-    if (!list.length) {
-        box.innerHTML = head + `<p style="font-size:12.5px;color:#64748b;margin:0;">No earlier-session ${escHtml(term)} test found for ${escHtml(className || 'this class')}, ${escHtml(subject)}.</p>`;
-        return;
-    }
+    const head = `<h4 class="cb-card__title">Reuse questions from an earlier session</h4>`;
     list.forEach(t => _cbtReuseCache.set(t.id, t));
 
     const groups = [];
@@ -1036,7 +1029,8 @@ async function cbtRefreshReuseBox() {
         <p style="font-size:12.5px;color:#64748b;margin:0 0 6px;line-height:1.5;">These are ${escHtml(term)} tests for ${escHtml(className || 'this class')}, ${escHtml(subject)}, from earlier sessions, including any set by a previous teacher of the class. Questions are copied into this new test, so editing them here never changes the earlier test.</p>
         <div style="font-size:12px;font-weight:800;color:#1a56db;margin:8px 0 0;">${escHtml(first.key)}</div>
         ${first.items.map(row).join('')}
-        ${groups.slice(1).map(g => `<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#475569;">${escHtml(g.key)} (${g.items.length})</summary>${g.items.map(row).join('')}</details>`).join('')}`;
+        ${groups.slice(1).map(g => `<details style="margin-top:8px;"><summary class="fold">${escHtml(g.key)} (${g.items.length}) <i data-lucide="chevron-down" aria-hidden="true"></i></summary>${g.items.map(row).join('')}</details>`).join('')}`;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
     box.querySelectorAll('.cbt-reuse-btn').forEach(btn => btn.addEventListener('click', () => cbtImportQuestionsFrom(btn.dataset.id)));
 }
 
@@ -1159,6 +1153,16 @@ const CBT_PASSAGE_HINTS = {
     image:    'Upload a photo or diagram. Pupils can tap it to see it full screen.'
 };
 
+// Example title and example content for each kind of material
+const CBT_PASSAGE_EXAMPLES = {
+    text:     ['e.g. A Visit to the Market', 'Type or paste the story here, e.g. Early on Saturday, Amina went to the market with her mother…'],
+    cloze:    ['e.g. Fill in the missing words', 'e.g. Every morning Tunde (1) ____ up early and (2) ____ his teeth.'],
+    poem:     ['e.g. The Rain', 'Type one line of the poem on each row'],
+    dialogue: ['e.g. At the Library', 'e.g.\nLibrarian: How may I help you?\nBola: I need a book about animals.'],
+    table:    ['e.g. Fruits sold in one week', 'e.g.\nDay | Mangoes | Oranges\nMonday | 12 | 20\nTuesday | 18 | 15'],
+    image:    ['e.g. Parts of a plant', 'e.g. Study the diagram and answer questions 1 to 3.']
+};
+
 function cbtOptsHtml(list, val) {
     return list.map(([v, l]) => `<option value="${v}" ${v === val ? 'selected' : ''}>${escHtml(l)}</option>`).join('');
 }
@@ -1183,18 +1187,18 @@ function addCbtPassage(existing = null) {
             <div class="cb-field"><label>Kind</label>
                 <select class="cbt-p-type" onchange="cbtPassageTypeChanged(this)">${cbtOptsHtml(CBT_PASSAGE_TYPES, type)}</select></div>
             <div class="cb-field"><label>Title</label>
-                <input type="text" class="cbt-p-title" placeholder="e.g. Study the diagram below" value="${escHtml(existing?.title || '')}"></div>
+                <input type="text" class="cbt-p-title" placeholder="${escHtml(CBT_PASSAGE_EXAMPLES[type]?.[0] || '')}" value="${escHtml(existing?.title || '')}"></div>
             <div class="cb-field cb-wide cbt-p-imgrow" style="${type === 'image' ? '' : 'display:none;'}">
                 <label class="cb-drop">
                     <input type="file" accept="image/jpeg,image/png,image/webp" onchange="cbtUploadImage(this)">
                     <img alt="Selected picture" hidden>
                     <span class="cb-drop__text"><i data-lucide="image-up"></i><strong>Upload picture</strong><em>Tap to choose, or drop it here</em></span>
                 </label>
-                <details class="cb-link"><summary>Use a web link instead</summary>
+                <details class="cb-link"><summary class="fold">Use a web link instead <i data-lucide="chevron-down" aria-hidden="true"></i></summary>
                     <input type="url" class="cbt-p-img" placeholder="https://…" value="${escHtml(existing?.imageUrl || '')}" oninput="cbtShowPreview(this.closest('.cbt-passage-builder'))"></details>
             </div>
             <div class="cb-field cb-wide"><label class="cbt-p-textlabel">${type === 'image' ? 'Caption or note (optional)' : 'Text'}</label>
-                <textarea class="cbt-p-text" rows="${type === 'image' ? 2 : 6}">${escHtml(existing?.text || '')}</textarea>
+                <textarea class="cbt-p-text" rows="${type === 'image' ? 2 : 6}" placeholder="${escHtml(CBT_PASSAGE_EXAMPLES[type]?.[1] || '')}">${escHtml(existing?.text || '')}</textarea>
                 <span class="cb-hint cbt-p-hint">${escHtml(CBT_PASSAGE_HINTS[type])}</span></div>
         </div>`;
     container.appendChild(div);
@@ -1264,6 +1268,8 @@ function cbtPassageTypeChanged(sel) {
     const type = sel.value;
     block.querySelector('.cbt-p-imgrow').style.display = type === 'image' ? '' : 'none';
     block.querySelector('.cbt-p-textlabel').textContent = type === 'image' ? 'Caption or note (optional)' : 'Text';
+    block.querySelector('.cbt-p-title').placeholder = CBT_PASSAGE_EXAMPLES[type]?.[0] || '';
+    block.querySelector('.cbt-p-text').placeholder = CBT_PASSAGE_EXAMPLES[type]?.[1] || '';
     block.querySelector('.cbt-p-text').rows = type === 'image' ? 2 : 6;
     block.querySelector('.cbt-p-hint').textContent = CBT_PASSAGE_HINTS[type] || '';
     cbtRefreshPassageSelects();
@@ -1445,7 +1451,12 @@ function cbtAddToSection(key) {
     return addCbtQuestion({ qType: key === 'a' ? 'mcq' : 'short' });
 }
 
+function cbtSyncDates() {
+    document.querySelectorAll('#cbt-builder .cb-dt').forEach(box => box.classList.toggle('has-value', !!box.querySelector('input').value));
+}
+
 function cbtUpdateProgress() {
+    cbtSyncDates();
     const root = document.getElementById('cbt-builder');
     if (!root) return;
     const totals = {};
@@ -1490,6 +1501,9 @@ function cbtFocusQuestion(block) {
 function cbtSetupBuilder() {
     const root = document.getElementById('cbt-builder');
     root.addEventListener('input', cbtUpdateProgress);
+    root.querySelectorAll('.cb-dt input').forEach(input => input.addEventListener('click', () => {
+        try { input.showPicker(); } catch (e) { /* the phone opens its own picker */ }
+    }));
     root.addEventListener('change', e => {
         cbtUpdateProgress();
         const block = e.target.closest('.cbt-question-builder');
@@ -1572,11 +1586,13 @@ function cbtAddPart(n, pt = {}, silent) {
                 <input type="text" class="cbt-part-acc" placeholder="Accepted answers, comma separated (optional)" value="${escHtml(pt.accepted || '')}">
             </div>
         </div>
-        <button type="button" class="cbt-part-del" title="Remove part" onclick="this.closest('.cbt-part-row').remove();cbtRelabelParts(${n});cbtScheduleAutosave();">&times;</button>`;
+        <button type="button" class="cbt-part-del" title="Remove part" onclick="this.closest('.cbt-part-row').remove();cbtRelabelParts(${n});cbtScheduleAutosave();"><i data-lucide="x" aria-hidden="true"></i></button>`;
     host.appendChild(row);
     cbtRelabelParts(n);
     if (!silent) cbtScheduleAutosave();
+    if (typeof lucide !== 'undefined') lucide.createIcons();
 }
+
 function cbtRelabelParts(n) {
     document.querySelectorAll(`#cbt-q${n}-parts .cbt-part-row`).forEach((r, i) => {
         r.querySelector('.cbt-part-letter').textContent = `(${String.fromCharCode(97 + i)})`;
@@ -2302,7 +2318,7 @@ function cbtReviewQuestion(item, num, material) {
 function cbtMaterialHtml(p) {
     if (!p) return '';
     const image = /^https?:\/\//i.test(p.imageUrl || '') ? `<img src="${escHtml(p.imageUrl)}" alt="">` : '';
-    return `<details class="rvw-material"><summary>${escHtml(p.title || 'Material')}</summary>${image}<div>${escHtml(p.text || '')}</div></details>`;
+    return `<details class="rvw-material"><summary class="fold">${escHtml(p.title || 'Material')} <i data-lucide="chevron-down" aria-hidden="true"></i></summary>${image}<div>${escHtml(p.text || '')}</div></details>`;
 }
 
 async function viewPupilAttempt(resultId, scrollToFlagged) {
@@ -2322,8 +2338,8 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
         <header class="rvw-top">
             <button type="button" class="rvw-btn" data-r="close">Close</button>
             <div class="rvw-who"><strong>${escHtml(meta.pupilName || 'Pupil')}</strong><span>Pupil ${at + 1} of ${order.length}</span></div>
-            <button type="button" class="rvw-btn" data-r="prev" aria-label="Previous pupil" ${at <= 0 ? 'disabled' : ''}>‹</button>
-            <button type="button" class="rvw-btn" data-r="next" aria-label="Next pupil" ${at >= order.length - 1 ? 'disabled' : ''}>›</button>
+            <button type="button" class="rvw-btn" data-r="prev" aria-label="Previous pupil" ${at <= 0 ? 'disabled' : ''}><i data-lucide="chevron-left" aria-hidden="true"></i></button>
+            <button type="button" class="rvw-btn" data-r="next" aria-label="Next pupil" ${at >= order.length - 1 ? 'disabled' : ''}><i data-lucide="chevron-right" aria-hidden="true"></i></button>
         </header>
         <div class="rvw-scroll"><div class="rvw-grid">
             <aside class="rvw-side">
@@ -2349,6 +2365,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
             ${at < order.length - 1 ? '<button type="button" class="rvw-btn is-primary" data-r="savenext">Save and next pupil</button>' : ''}
         </footer>`;
     document.body.appendChild(root);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
     document.body.style.overflow = 'hidden';
 
     let dirty = false;
@@ -2421,6 +2438,7 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
         });
         list.innerHTML = (asSeen ? '' : '<p class="rvw-note">This older submission is shown in the test’s original order.</p>') + html + '<p class="rvw-empty" hidden>Nothing to show here.</p>';
         root.querySelector('.rvw-map').innerHTML = map;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
 
         const count = fn => items.filter(fn).length;
         const filters = [

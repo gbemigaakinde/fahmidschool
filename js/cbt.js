@@ -144,6 +144,7 @@ async function loadTestData() {
 function populateStartScreen(alreadyDone, resitGranted) {
     document.getElementById('sc-title').textContent   = testData.title;
     document.getElementById('sc-subject').textContent = testData.subject + ' — ' + testData.type;
+    document.querySelector('#start-screen .start-btn').textContent = beginLabel();
     document.getElementById('sc-qcount').textContent  = questions.length;
     document.getElementById('sc-time').textContent    = testData.timerMinutes ? testData.timerMinutes + ' min' : 'No limit';
     document.getElementById('sc-class').textContent   = testData.className || '—';
@@ -174,6 +175,9 @@ function populateStartScreen(alreadyDone, resitGranted) {
         document.getElementById('sc-already-done').style.display = 'block';
     }
 }
+
+// "Begin Exam", "Begin Quiz" and so on, from the type the teacher chose
+const beginLabel = () => 'Begin ' + (testData?.type || 'Test');
 
 async function startTest() {
     if (submitted || attemptStarted) return;
@@ -207,7 +211,7 @@ async function startTest() {
             startBtn.disabled = false;
             startBtn.style.opacity = '';
             startBtn.style.cursor = '';
-            startBtn.textContent = 'Begin test';
+            startBtn.textContent = beginLabel();
         }
         window.showToast?.(err.message || 'Could not start the test. Please check your internet and try again.', 'danger', 6000);
         return;
@@ -1155,7 +1159,7 @@ function showReview() {
         let material = '';
         if (passage) {
             const name = passage.title || PASSAGE_META[passage.type]?.label || 'Material';
-            material = `<details class="rv__material" ${shownMaterial.has(passage.id) ? '' : 'open'}><summary>${cbtEsc(name)}</summary><div>${passageBodyHtml(passage)}</div></details>`;
+            material = `<details class="rv__material" ${shownMaterial.has(passage.id) ? '' : 'open'}><summary class="fold">${cbtEsc(name)} <i data-lucide="chevron-down" aria-hidden="true"></i></summary><div>${passageBodyHtml(passage)}</div></details>`;
             shownMaterial.add(passage.id);
         }
         html += `<article class="rv" data-state="${state}" data-flag="${item.flagged ? 1 : 0}">
