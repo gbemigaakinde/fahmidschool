@@ -124,7 +124,7 @@ function cbtSkeletonCards(n) {
                 </div>
             </div>
             <div class="cbt-mgr-card__actions">
-                ${btn('edit', 'pencil', 'Edit')}${btn('results', 'bar-chart-2', 'Results')}${btn('publish', 'send', 'Publish')}${btn('delete', 'trash-2', 'Delete')}
+                ${btn('edit', 'pencil', 'Edit')}${btn('results', 'bar-chart-2', 'Results')}${btn('publish', 'eye-off', 'Unpublish')}${btn('delete', 'trash-2', 'Delete')}
             </div>
         </div>`).join('');
 }
@@ -155,85 +155,52 @@ function cbtListSkeleton() {
         </div>`;
 }
 
-// The results page: stat cards, toolbar and table, one row per submission
+// The results page. Uses the same classes and labels as renderCbtResultsTable and
+// cbtReviewQuestion, so only the values change when the data arrives.
 function cbtResultsSkeleton(testId) {
     const sk = w => TeacherKit.sk(w);
-    const n = Math.min(_cbtTestMap.get(testId)?.attemptCount || 5, 60);
-    const stat = (cls, label, w) => `<div class="stat-card ${cls}"><h3>${label}</h3><div class="stat-number">${sk(w)}</div></div>`;
+    const n = Math.min(_cbtTestMap.get(testId)?.attemptCount || 5, 15);
+    const cols = ['Pupil', 'Score', 'Percentage', 'Grade', 'Flagged', 'Tab Switches', 'Submitted', 'Retake', 'To Results'];
     const rows = Array.from({ length: n }, (_, i) => `
         <tr>
-            <td data-label="Pupil">${sk([10, 8.5, 11, 9.5][i % 4])}</td>
-            <td data-label="Score" style="text-align:center;">${sk(3)}</td>
-            <td data-label="Percentage" style="text-align:center;">${sk(3)}</td>
-            <td data-label="Grade" style="text-align:center;">${sk(1.6)}</td>
-            <td data-label="Flagged" style="text-align:center;">${sk(1)}</td>
-            <td data-label="Tab Switches" style="text-align:center;">${sk(1)}</td>
-            <td data-label="Submitted">${sk(6.5)}</td>
-            <td data-label="Retake" style="text-align:center;">${sk(4.5)}</td>
-            <td data-label="To Results" style="text-align:center;">
-                <button class="cbt-mgr-btn" tabindex="-1" disabled style="padding:4px 10px;font-size:11.5px;">Send</button>
-            </td>
+            <td data-label="Pupil">${sk([8.5, 9, 7, 6][i % 4])}</td>
+            <td data-label="Score"><span class="cbt-score-link res-open">${sk(2.6)} <span>Review</span></span></td>
+            <td data-label="Percentage">${sk(2.2)}</td>
+            <td data-label="Grade">${sk(1.3)}</td>
+            <td data-label="Flagged">${sk(.6)}</td>
+            <td data-label="Tab Switches">${sk(.6)}</td>
+            <td data-label="Submitted">${sk(5.8)}</td>
+            <td data-label="Retake"><button type="button" class="cbt-mgr-btn" tabindex="-1" disabled>Allow retake</button></td>
+            <td data-label="To Results"><button type="button" class="cbt-mgr-btn" tabindex="-1" disabled>Send</button></td>
         </tr>`).join('');
     return `
         <div class="tp-loading" aria-busy="true" aria-label="Loading results">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px;">
-                ${stat('', 'Submissions', 1.6)}${stat('stat-card-primary', 'Average', 2.4)}${stat('stat-card-primary', 'Highest', 2.4)}${stat('stat-card-orange', 'Lowest', 2.4)}${stat('', 'Flagged', 1.2)}
-            </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
-                <button type="button" class="btn tp-btn-primary" tabindex="-1" disabled style="padding:9px 16px;font-size:13px;">
-                    <i data-lucide="arrow-right-circle" style="width:15px;height:15px;"></i>
-                    Send scores to Results
-                </button>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <label style="font-size:12.5px;font-weight:600;color:#64748b;">Sort by:</label>
-                    <select tabindex="-1" disabled style="padding:6px 12px;border-radius:8px;border:1.5px solid #e2e8f0;background:#ffffff;color:#0f172a;font-size:13px;font-weight:600;">
-                        <option>Pupil name (A–Z)</option>
-                    </select>
-                </div>
+            <dl class="res-stats">${['Submitted', 'Average', 'Highest', 'Lowest', 'To mark', 'With flags']
+                .map((label, i) => `<div><dt>${label}</dt><dd>${sk(i && i < 4 ? 2 : .8)}</dd></div>`).join('')}</dl>
+            <div class="res-tools">
+                <button type="button" class="res-primary" tabindex="-1" disabled>Send scores to Results</button>
+                <label>Sort by <select tabindex="-1" disabled><option>Latest first</option></select></label>
             </div>
             <div class="table-container">
                 <table class="responsive-table">
-                    <thead>
-                        <tr>
-                            <th>Pupil</th>
-                            <th style="text-align:center;">Score</th>
-                            <th style="text-align:center;">Percentage</th>
-                            <th style="text-align:center;">Grade</th>
-                            <th style="text-align:center;">Flagged</th>
-                            <th style="text-align:center;">Tab Switches</th>
-                            <th>Submitted</th>
-                            <th style="text-align:center;">Retake</th>
-                            <th style="text-align:center;">To Results</th>
-                        </tr>
-                    </thead>
+                    <thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
             </div>
         </div>`;
 }
 
-// The attempt review: question cards with their four options, while the answers are fetched
+// The attempt review: the same question cards, while the answers are fetched
 function cbtAttemptSkeleton(testId) {
     const sk = w => TeacherKit.sk(w);
-    const n = Math.min(_cbtTestMap.get(testId)?.qCount || 3, 6);
-    const option = (letter, w) => `
-        <div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border:1.5px solid #e2e8f0;margin-bottom:6px;font-size:13px;">
-            <span style="width:22px;height:22px;min-width:22px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">${letter}</span>
-            <span>${sk(w)}</span>
-        </div>`;
+    const n = Math.min(_cbtTestMap.get(testId)?.qCount || 3, 4);
     const card = i => `
-        <div style="border:1px solid #e2e8f0;background:#ffffff;border-radius:12px;padding:16px;margin-bottom:14px;">
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${i + 1}</span>
-                <span class="tp-sk tp-sk--pill" style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;">Incorrect</span>
-            </div>
-            <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:12px;line-height:1.5;">${sk(28)}</div>
-            ${option('A', 9)}${option('B', 12)}${option('C', 7)}${option('D', 10)}
-        </div>`;
-    return `<div aria-busy="true" aria-label="Loading attempt">
-        <p style="font-size:11.5px;color:#64748b;margin:0 0 10px;">Question numbers and option letters match what the pupil saw.</p>
-        ${Array.from({ length: n }, (_, i) => card(i)).join('')}
-    </div>`;
+        <article class="rvw-q">
+            <header><span>Question ${i + 1}</span><i class="rvw-tag is-skip">${sk(3.5)}</i></header>
+            <p class="rvw-text">${sk([14, 17, 12, 15][i % 4])}</p>
+            <ul class="rvw-opts">${['A', 'B', 'C', 'D'].map((l, k) => `<li><b>${l}</b><span>${sk([4, 6, 5, 3][k])}</span></li>`).join('')}</ul>
+        </article>`;
+    return `<div class="tp-loading" aria-busy="true" aria-label="Loading attempt">${Array.from({ length: n }, (_, i) => card(i)).join('')}</div>`;
 }
 
 // Store test metadata keyed by doc ID so buttons can look it up safely
@@ -2043,14 +2010,14 @@ async function viewCbtResults(testId, testTitle) {
 
     container.innerHTML = `
         <div class="res-head">
-            <button onclick="loadCbtSection()" class="res-back">
+            <button type="button" onclick="loadCbtSection()" class="res-back res-head__back">
                 <i data-lucide="arrow-left"></i> Back
             </button>
-            <div>
+            <div class="res-head__title">
                 <h3>${escHtml(testTitle)}</h3>
                 <p>Open a pupil to read and mark their answers.</p>
             </div>
-            <button type="button" class="res-back" onclick="cbtRefreshResults()"><i data-lucide="refresh-cw"></i> Refresh</button>
+            <button type="button" class="res-back res-head__refresh" onclick="cbtRefreshResults()"><i data-lucide="refresh-cw"></i> Refresh</button>
         </div>
         <div id="cbt-results-content">${cbtResultsSkeleton(testId)}</div>
         <div id="cbt-resit-panel"></div>
@@ -2301,9 +2268,9 @@ function cbtRenderProctoringTimeline(events) {
 
     return `
         <details class="pr">
-            <summary>
-                <i data-lucide="shield-alert"></i>
-                Left the test page: ${events.length} time${events.length !== 1 ? 's' : ''}
+            <summary class="fold">
+                <span class="pr__title"><i data-lucide="shield-alert" aria-hidden="true"></i>Left the test page ${events.length} time${events.length !== 1 ? 's' : ''}</span>
+                <i data-lucide="chevron-down" aria-hidden="true"></i>
             </summary>
             <div>${rows}</div>
         </details>
@@ -2405,12 +2372,12 @@ async function viewPupilAttempt(resultId, scrollToFlagged) {
                     <div><dt>Left the page</dt><dd>${meta.tabSwitches || 0}</dd></div>
                     ${meta.resitNo > 0 ? `<div><dt>Retake</dt><dd>${Number(meta.resitNo)}</dd></div>` : ''}
                 </dl>
-                <nav class="rvw-map" aria-label="Questions"></nav>
+                <nav class="rvw-map" aria-label="Questions">${Array.from({ length: _cbtTestMap.get(meta.testId)?.qCount || 0 }, (_, i) => `<button type="button" disabled>${i + 1}</button>`).join('')}</nav>
                 <div class="rvw-log"></div>
                 ${cbtPreviousAttemptsHtml(meta.previousAttempts)}
             </aside>
             <main>
-                <div class="glide rvw-filter"></div>
+                <div class="glide rvw-filter">${['All', 'To mark', 'Missed', 'Flagged'].map(t => `<button type="button" disabled>${t}</button>`).join('')}</div>
                 <div class="rvw-list">${cbtAttemptSkeleton(meta.testId)}</div>
             </main>
         </div></div>
@@ -3062,8 +3029,8 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         <div id="cbt-scale-row">
           <label>How to count the score</label>
           <select id="cbt-send-scale">
-            <option value="asis">Use the score as it is (16 out of 20 becomes 16)</option>
-            <option value="scale">Scale to the limit of the part (16 out of 20 becomes 48 out of 60)</option>
+            <option value="asis">As scored (16/20 stays 16)</option>
+            <option value="scale">Scaled up (16/20 becomes 48/60)</option>
           </select></div>
         ${others.length ? `
         <div>
