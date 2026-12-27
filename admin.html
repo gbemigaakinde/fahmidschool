@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/admin-storage.css?v=20261225">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
     <link rel="stylesheet" href="css/timetable.css?v=20270404">
-    <link rel="stylesheet" href="css/admin-dashboard.css?v=20270402">
+    <link rel="stylesheet" href="css/admin-dashboard.css?v=20270406">
     <link rel="stylesheet" href="vendor/phosphor-2.1.2/style.css">
     <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 
@@ -67,7 +67,7 @@
     <script src="js/timetable-core.js?v=20270404"></script>
     <script src="js/timetable-export.js?v=20270325"></script>
     <script src="js/timetable-admin.js?v=20270404"></script>
-    <script src="js/admin-dashboard.js?v=20270402"></script>
+    <script src="js/admin-dashboard.js?v=20270406"></script>
     <script src="js/admin-storage.js?v=20261225"></script>
     <script src="script.js?v=20261129"></script>
 <link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
@@ -303,39 +303,21 @@
         <div id="dashboard" class="admin-card dx">
   <div class="dx-inner">
 
-    <section class="dx-hero" aria-labelledby="dx-greeting">
-      <svg class="dx-hero-art" viewBox="0 0 600 320" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" focusable="false">
-        <g fill="none" stroke="currentColor" stroke-width="1">
-          <circle cx="520" cy="60" r="90"/><circle cx="520" cy="60" r="150"/><circle cx="520" cy="60" r="210"/><circle cx="520" cy="60" r="270"/>
-        </g>
-      </svg>
-      <div class="dx-hero-main">
-        <p class="dx-eyebrow"><i data-lucide="graduation-cap"></i><span id="dx-session-chip">Fahmid Nursery &amp; Primary School</span></p>
-        <h1 id="dx-greeting">Welcome back</h1>
-        <p class="dx-sub" id="dx-sub">Here is a quick look at your school today.</p>
-        <div class="dx-hero-actions">
-          <button type="button" class="dx-ghost" onclick="showSection('timetable')"><i data-lucide="table-properties"></i>Timetable</button>
-          <button type="button" class="dx-ghost" onclick="showSection('school-calendar')"><i data-lucide="calendar-days"></i>School calendar</button>
-        </div>
-      </div>
+    <header class="dx-top">
+          <div>
+            <h1 id="dx-greeting">Welcome back</h1>
+            <p class="dx-top-sub" id="dx-session-chip">Fahmid Nursery &amp; Primary School</p>
+          </div>
+          <button type="button" class="dx-date" id="dashboard-live-date" data-dx-open="calendar" aria-haspopup="dialog" aria-label="Open the school calendar">
+            <span class="dx-date-num" id="dx-daynum">--</span>
+            <span><b id="dx-weekday">Today</b><span id="dashboard-date-text">Loading…</span></span>
+            <i data-lucide="calendar-days"></i>
+          </button>
+        </header>
 
-      <div class="dx-tiles">
-        <button type="button" class="dx-tile dx-tile--date" id="dashboard-live-date" data-dx-open="calendar" aria-haspopup="dialog" aria-label="Open the school calendar">
-          <span class="dx-tile-label"><i data-lucide="calendar"></i><span id="dx-weekday">Today</span></span>
-          <span class="dx-daynum" id="dx-daynum">--</span>
-          <span class="dx-tile-text" id="dashboard-date-text">Loading…</span>
-          <span class="dx-tile-cta">View calendar<i data-lucide="arrow-up-right"></i></span>
-        </button>
-        <button type="button" class="dx-tile dx-tile--time" id="dashboard-live-clock" data-dx-open="clock" aria-haspopup="dialog" aria-label="Open the clock and see lessons in session">
-          <span class="dx-tile-label"><i data-lucide="clock-3"></i><span>Local time</span></span>
-          <span class="clock-readout dx-time"><span class="clock-time" id="dashboard-clock-time"><span id="dashboard-clock-h">--</span><span class="clock-colon" id="dashboard-clock-colon">:</span><span id="dashboard-clock-m">--</span></span><span class="dx-ampm" id="dashboard-clock-ampm"></span></span>
-          <span class="dx-tile-text" id="dx-clock-status">Lagos</span>
-          <span class="dx-tile-cta">Open clock<i data-lucide="arrow-up-right"></i></span>
-        </button>
-      </div>
-    </section>
+        <div class="dxl" id="dx-live"></div>
 
-    <div class="dx-stats" role="list" aria-label="School totals">
+        <div class="dx-stats" role="list" aria-label="School totals">
       <button type="button" class="dx-stat dx-stat--indigo" role="listitem" onclick="showSection('teachers')">
         <span class="dx-stat-icon"><i data-lucide="user-check"></i></span>
         <span class="dx-stat-body"><span class="dx-stat-num stat-number" id="teacher-count">-</span><span class="dx-stat-label">Teachers</span></span>
