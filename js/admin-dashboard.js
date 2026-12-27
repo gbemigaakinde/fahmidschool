@@ -20,7 +20,7 @@
   var TT = window.FahmidTimetable || null;
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  var TYPE_LABEL = { public_holiday: 'Public holiday', mid_term_break: 'Mid-term break', special_break: 'Special closure', school_day: 'School day' };
+  var TYPE_LABEL = { public_holiday: 'Public holiday', mid_term_break: 'Mid-term break', special_break: 'Special closure', school_day: 'School day', exam_period: 'Exam day' };
   var NON_SCHOOL = { public_holiday: 1, mid_term_break: 1, special_break: 1 };
   var ICON_PREV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
   var ICON_NEXT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
@@ -132,7 +132,7 @@
   }
 
   document.addEventListener('keydown', function (e) {
-    if (!openModal) return;
+    if (!openModal || document.querySelector('dialog.fcd[open]')) return;
     if (e.key === 'Escape') { e.preventDefault(); close(); return; }
     if (openModal.id === 'dxm-calendar') {
       if (e.key === 'ArrowLeft') { e.preventDefault(); shiftMonth(-1); }
@@ -162,11 +162,11 @@
         '</div>' +
         '<div class="cx-grid" id="dxm-cal-grid"></div>' +
         '<div class="cx-legend">' +
-          '<span data-type="public_holiday">Public holiday</span><span data-type="mid_term_break">Mid-term break</span><span data-type="special_break">Special closure</span>' +
+          '<span data-type="public_holiday">Public holiday</span><span data-type="mid_term_break">Mid-term break</span><span data-type="special_break">Special closure</span><span data-type="exam_period">Exam day</span>' +
         '</div>' +
       '</section>' +
       '<ul class="dxm-events" id="dxm-cal-events"></ul>' +
-      '<p class="dxm-hint">Swipe left or right to change month</p><div style="height:1rem"></div>');
+      '<p class="dxm-hint">Select a day to view or add. Swipe to change month.</p><div style="height:1rem"></div>');
 
     m.querySelector('#dxm-cal-prev').addEventListener('click', function () { shiftMonth(-1); });
     m.querySelector('#dxm-cal-next').addEventListener('click', function () { shiftMonth(1); });
@@ -176,12 +176,19 @@
     });
 
     /* swipe: horizontal movement that beats vertical movement */
-    var grid = m.querySelector('#dxm-cal-grid'), sx = 0, sy = 0, tracking = false;
+    var grid = m.querySelector('#dxm-cal-grid'), sx = 0, sy = 0, tracking = false, swiped = 0;
+    grid.addEventListener('click', function (e) {
+      var day = e.target.closest('[data-date]');
+      if (!day || Date.now() - swiped < 400) return;
+      window.openCalendarDay(day.getAttribute('data-date'), { onChange: async function () {
+        await loadCalendar(true); renderMonth(); paintComingUp();
+      } });
+    });
     grid.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && e.button !== 0) return; sx = e.clientX; sy = e.clientY; tracking = true; });
     grid.addEventListener('pointerup', function (e) {
       if (!tracking) return; tracking = false;
       var dx = e.clientX - sx, dy = e.clientY - sy;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) shiftMonth(dx < 0 ? 1 : -1);
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) swiped = Date.now(), shiftMonth(dx < 0 ? 1 : -1);
     });
     grid.addEventListener('pointercancel', function () { tracking = false; });
     return m;
@@ -208,10 +215,10 @@
       var cls = ['cx-day'];
       if (dow === 0 || dow === 6) cls.push('is-weekend');
       if (key === today) cls.push('is-today');
-      if (en && NON_SCHOOL[en.type]) { cls.push('is-marked'); events.push({ d: d, en: en }); }
-      var label = d + ' ' + MONTHS[mo] + ' ' + y + (en && NON_SCHOOL[en.type] ? ': ' + (TYPE_LABEL[en.type] || en.type) + ', ' + (en.description || '') : '');
-      html += '<span class="' + cls.join(' ') + '"' + (en && NON_SCHOOL[en.type] ? ' data-type="' + esc(en.type) + '" title="' + esc(en.description || '') + '"' : '') +
-        ' role="img" aria-label="' + esc(label) + '">' + d + '</span>';
+      if (en && (NON_SCHOOL[en.type] || en.type === 'exam_period')) { cls.push('is-marked'); events.push({ d: d, en: en }); }
+      var label = d + ' ' + MONTHS[mo] + ' ' + y + (en && en.type !== 'school_day' ? ': ' + (TYPE_LABEL[en.type] || en.type) + ', ' + (en.description || '') : '');
+      html += '<button type="button" data-date="' + key + '" class="' + cls.join(' ') + '"' + (en && en.type !== 'school_day' ? ' data-type="' + esc(en.type) + '" title="' + esc(en.description || '') + '"' : '') +
+        ' aria-label="' + esc(label) + '">' + d + '</button>';
     }
     grid.innerHTML = html;
 
@@ -222,7 +229,7 @@
 
     var n = new Date();
     var tb = $('dxm-cal-today'); if (tb) tb.hidden = (n.getFullYear() === y && n.getMonth() === mo);
-    var sub = $('dxm-cal-sub'); if (sub) sub.textContent = (cal.session ? 'Session ' + cal.session + ' · ' : '') + (events.length ? events.length + ' non-school day' + (events.length === 1 ? '' : 's') + ' this month' : 'No holidays marked this month');
+    var sub = $('dxm-cal-sub'); if (sub) sub.textContent = (cal.session ? 'Session ' + cal.session + ' · ' : '') + (events.length ? events.length + ' marked day' + (events.length === 1 ? '' : 's') + ' this month' : 'Nothing marked this month');
   }
 
   function goToMonth(y, m, dir) {

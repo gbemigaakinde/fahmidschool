@@ -599,7 +599,7 @@
 
     var rows = periods.map(function (p, ri) {
       var r = parseRange(p.time || '');
-      var time = '<th scope="row" class="ftt-time">' + (r
+      var time = '<th scope="row" class="ftt-time' + (ri === curIdx && curDay < cols ? ' is-now' : '') + '">' + (r
         ? '<span>' + esc(clockOf(r.start)) + '</span><small>' + esc(clockOf(r.end)) + '</small>'
         : '<span>' + (p.time || '') + '</span>') + '</th>';
       var cells = tiles[ri].map(function (t, ci) {
@@ -673,6 +673,41 @@
       .replace(/SKTIME/g, bar(3.6)).replace(/SKCELL/g, bar(5));
   }
 
+  /* Pupil summary: the running and following lessons only. */
+  function renderPeek(tt, opts) {
+    var now = new Date(), today = (now.getDay() + 6) % 7, min = now.getHours() * 60 + now.getMinutes();
+    var off = offDays(tt.days, weekMonday(now), tt.exam), is12h = getClockPref() === '12';
+    function clock(m) { var v = minsToHHMM(m); return is12h ? fmt24to12(v) : v; }
+    function lessons(d) {
+      var out = [];
+      if (off[d]) return out;
+      (tt.periods || []).forEach(function (p) {
+        var r = parseRange(p.time || ''), val = (p[DAY_KEYS[d]] || '').trim();
+        var label = isSpecialRow(p) ? prettyLabel(val || bandName(p)) : cellHasEvent(val) ? prettyLabel(val) : '';
+        if (!r || !label) return;
+        var prev = out[out.length - 1];
+        if (prev && prev.label === label && prev.end === r.start) prev.end = r.end;
+        else out.push({ start: r.start, end: r.end, label: label });
+      });
+      return out;
+    }
+    var day = today, list = lessons(today).filter(function (l) { return l.end > min; });
+    while (!list.length && day < 6) list = lessons(++day);
+    if (!list.length && tt.isUsingPermanent) { off = {}; for (day = 0; day < 7 && !(list = lessons(day)).length; day++) {} }
+    var rows = list.slice(0, 2).map(function (l, i) {
+      var running = day === today && l.start <= min && min < l.end;
+      var first = list[0], firstRunning = day === today && first.start <= min;
+      var when = running ? 'Now, ' + (l.end - min) + ' min left' : i ? (firstRunning ? 'Next' : 'Then') : day === today ? 'Next' : DAY_LONG[day];
+      return '<span class="ftt-peek-row' + (running ? ' is-now' : '') + '"><span class="ftt-peek-time">' + esc(clock(l.start)) + '<small>' + esc(clock(l.end)) + '</small></span>' +
+        '<span class="ftt-peek-text"><small>' + when + '</small><strong>' + esc(l.label) + '</strong></span></span>';
+    }).join('');
+    var closed = off[today] ? off[today].label + ' today' : '';
+    return '<button type="button" class="ftt-peek" data-ftt-open aria-expanded="false">' +
+      (closed ? '<span class="ftt-peek-note">' + esc(closed) + '</span>' : '') +
+      (rows || '<span class="ftt-peek-note">No more lessons this week</span>') +
+      '<span class="ftt-peek-more">See full timetable</span></button>';
+  }
+
   /* Draws into `el`, keeps Now / Next fresh every 30 s, and handles the controls. */
   function mount(el, getTimetable, opts) {
     if (!el) return { stop: function () {} };
@@ -691,9 +726,11 @@
                  : 'Your school has not published a timetable for this class. It will appear here as soon as it is set.') + '</p></div>';
         return;
       }
+      if (opts && opts.peek && !ui.open) { el.innerHTML = '<div class="ftt-widget">' + renderPeek(last.tt, opts) + '</div>'; return; }
       var old = el.querySelector('.ftt-scroll');
       var left = old ? old.scrollLeft : 0;
-      el.innerHTML = renderGrid(last.tt, opts, ui);
+      el.innerHTML = renderGrid(last.tt, opts, ui) +
+        (opts && opts.peek ? '<button type="button" class="ftt-less" data-ftt-close aria-expanded="true">Show less</button>' : '');
       var scroller = el.querySelector('.ftt-scroll');
       if (scroller) scroller.scrollLeft = left;
       centreLabels();
@@ -743,7 +780,46 @@
       slideIn(el.querySelector('[data-ftt-panel="' + day + '"]'), day > was ? 1 : -1);
     }
 
+    /* Collapse once the open timetable has been scrolled out of sight, without moving what is being read */
+    var watcher = null;
+    function collapse() {
+      if (watcher) watcher.disconnect();
+      watcher = null;
+      var root = document.documentElement, above = el.getBoundingClientRect().bottom <= 0;
+      var box = el.parentElement;
+      while (box && box !== document.body && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+      var scroller = box && box !== document.body ? box : window;
+      var before = el.getBoundingClientRect().bottom;
+      root.style.overflowAnchor = 'none';
+      ui = { view: 'day', day: null, open: false };
+      draw();
+      if (above) scroller.scrollBy({ top: el.getBoundingClientRect().bottom - before, behavior: 'instant' });
+      requestAnimationFrame(function () { root.style.overflowAnchor = ''; });
+    }
+    function expand() {
+      ui.open = true;
+      draw();
+      slideIn(el.querySelector('.ftt-dayview'), 0);
+      if (!window.IntersectionObserver) return;
+      var seen = false;
+      watcher = new IntersectionObserver(function (es) {
+        var visible = es[es.length - 1].isIntersecting;
+        if (visible) seen = true; else if (seen) collapse();
+      });
+      watcher.observe(el);
+    }
+
     function onClick(e) {
+      if (opts && opts.peek && e.target.closest('[data-ftt-open]')) {
+        expand();
+        var less = el.querySelector('[data-ftt-close]'); if (less) less.focus({ preventScroll: true });
+        return;
+      }
+      if (e.target.closest('[data-ftt-close]')) {
+        collapse();
+        el.scrollIntoView({ block: 'nearest' });
+        return;
+      }
       var t = e.target.closest && e.target.closest('[data-ftt-toggle],[data-ftt-view],[data-ftt-day]');
       if (!t || !el.contains(t) || !last || !last.tt) return;
       if (t.hasAttribute('data-ftt-view')) return showView(t.getAttribute('data-ftt-view'));
@@ -755,7 +831,9 @@
     el.addEventListener('click', onClick);
 
     function load(force) {
-      el.innerHTML = opts && opts.skeleton
+      el.innerHTML = opts && opts.peek
+        ? '<div class="ftt-loading">Loading timetable</div>'
+        : opts && opts.skeleton
         ? renderGridSkeleton(opts)
         : '<div class="ftt-loading"><span class="ftt-spin"></span>Loading timetable…</div>';
       el.setAttribute('aria-busy', 'true');
@@ -764,7 +842,7 @@
 
     load(false);
     timer = setInterval(function () { if (!document.hidden) draw(); }, 30000);
-    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); if (sizes) sizes.disconnect(); el.removeEventListener('scroll', centreLabels, true); el.removeEventListener('click', onClick); } };
+    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); if (watcher) watcher.disconnect(); if (sizes) sizes.disconnect(); el.removeEventListener('scroll', centreLabels, true); el.removeEventListener('click', onClick); } };
   }
 
   global.FahmidTimetable = {

@@ -21,20 +21,18 @@
     var el = document.getElementById(mountId);
     if (!el) return;
     if (handles[id]) { handles[id].stop(); handles[id] = null; }
-    handles[id] = TT.mount(el, function (force) { return TT.loadForClass(window.db, classId, force); }, { title: title, skeleton: !!skeleton, classId: classId });
+    handles[id] = TT.mount(el, function (force) { return TT.loadForClass(window.db, classId, force); }, { title: title, skeleton: !!skeleton, classId: classId, peek: id === 'pupil' });
   }
 
   /* ───────────── pupil ───────────── */
 
   var pupilClassId = null;
 
-  // Before the pupil's class is even known, draw the grid from the last visit so the card does not jump
-  (function paintFirstSkeleton() {
+  // Hold the space while the pupil's class is still unknown
+  (function paintFirstLoading() {
     var el = document.getElementById('pp-timetable-content');
-    if (!el || !TT.renderGridSkeleton) return;
-    var last = null;
-    try { last = JSON.parse(localStorage.getItem('fahmid_pp_class') || 'null'); } catch (e) { /* optional */ }
-    el.innerHTML = TT.renderGridSkeleton({ title: last && last.name ? last.name + ' timetable' : 'Class timetable', classId: last && last.id });
+    if (!el) return;
+    el.innerHTML = '<div class="ftt-loading">Loading timetable</div>';
     el.setAttribute('aria-busy', 'true');
   })();
   window.mountPupilTimetable = function (classId, className) {

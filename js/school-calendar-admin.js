@@ -748,24 +748,7 @@ window.shiftCalendarMonth = function (delta) {
 };
 
 window.pickCalendarDay = function (iso) {
-  const entry = _allCalendarEntries.find(e => e.date === iso);
-
-  if (entry) {
-    // Already marked: show it in the list
-    const row = document.querySelector(`#cal-list [data-row-date="${iso}"]`);
-    if (row) {
-      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } else if (_calFilter) {
-      window.showToast?.('That day is hidden by the current filter. Choose All to see it.', 'info');
-    }
-    return;
-  }
-
-  // Free day: use it as the date in the form
-  const input = document.getElementById('cal-date');
-  if (!input) return;
-  input.value = iso;
-  input.dispatchEvent(new Event('change', { bubbles: true }));
+  window.openCalendarDay(iso);
 };
 
 /* ─────────────────────────────────────────────────────────────────
@@ -889,3 +872,154 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
  That's it. No other changes to admin.js.
  ═══════════════════════════════════════════════════════════════════
 */
+
+
+/* ─────────────────────────────────────────────────────────────────
+   DAY SHEET: view, add, edit or remove one day.
+   Used by the School Calendar month grid and the dashboard calendar.
+───────────────────────────────────────────────────────────────── */
+(function () {
+  let dlg, date, entry, mode, onChange, settings, ticket = 0;
+  const TYPES = ['public_holiday', 'mid_term_break', 'special_break', 'exam_period'];
+  const $ = s => dlg.querySelector(s);
+  const asDate = () => new Date(date + 'T00:00:00');
+
+  function build() {
+    dlg = document.createElement('dialog');
+    dlg.className = 'fcd';
+    dlg.setAttribute('aria-labelledby', 'fcd-title');
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', e => {
+      if (e.target === dlg) return dlg.close();
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'close') dlg.close();
+      else if (act === 'prev' || act === 'next') {
+        const d = asDate();
+        d.setDate(d.getDate() + (act === 'next' ? 1 : -1));
+        show(_toLocalISO(d));
+      }
+      else if (act === 'edit') { mode = 'form'; paint(); }
+      else if (act === 'cancel') { mode = 'view'; paint(); }
+      else if (act === 'ask') { mode = 'remove'; paint(); }
+      else if (act === 'remove') remove();
+    });
+    dlg.addEventListener('submit', save);
+  }
+
+  async function show(iso) {
+    const mine = ++ticket;
+    date = iso; entry = null; mode = 'loading';
+    paint();
+    try {
+      const [snap, s] = await Promise.all([db.collection(CALENDAR_COLLECTION).doc(iso).get(), window.getCurrentSettings()]);
+      if (mine !== ticket) return;
+      settings = s;
+      entry = snap.exists ? snap.data() : null;
+      mode = entry ? 'view' : 'form';
+    } catch (e) {
+      if (mine !== ticket) return;
+      mode = 'error';
+    }
+    paint();
+  }
+
+  function paint() {
+    const d = asDate(), weekend = d.getDay() % 6 === 0;
+    const term = entry || settings || {};
+    let body;
+    if (mode === 'loading') body = '<p class="fcd-note">Loading this day</p>';
+    else if (mode === 'error') body = '<p class="fcd-note">This day could not be loaded. Check your connection and try again.</p>';
+    else if (mode === 'view' || mode === 'remove') {
+      body = `<div class="fcd-entry" data-type="${_escapeHTML(entry.type)}">
+          <span class="fcd-kind">${_escapeHTML(DAY_TYPES[entry.type]?.label || entry.type)}</span>
+          <p>${_escapeHTML(entry.description || '')}</p>
+        </div>
+        <p class="fcd-note">${_escapeHTML([entry.session, entry.term].filter(Boolean).join(', '))}</p>
+        ${mode === 'view'
+          ? `<div class="fcd-foot"><button type="button" class="fcd-btn is-quiet" data-act="ask">Remove</button><button type="button" class="fcd-btn" data-act="edit">Edit</button></div>`
+          : `<p class="fcd-note">Remove this entry? The day will count as a school day again.</p>
+             <div class="fcd-foot"><button type="button" class="fcd-btn is-quiet" data-act="cancel">Keep it</button><button type="button" class="fcd-btn is-danger" data-act="remove">Remove entry</button></div>`}`;
+    } else {
+      const type = entry?.type || 'public_holiday';
+      body = `<form novalidate>
+          <fieldset class="fcd-types"><legend>Type</legend>${TYPES.map(t => `
+            <label data-type="${t}"><input type="radio" name="type" value="${t}"${t === type ? ' checked' : ''}><span>${DAY_TYPES[t].label}</span></label>`).join('')}
+          </fieldset>
+          <label class="fcd-field">Description
+            <input name="description" maxlength="120" placeholder="e.g. Independence Day" value="${_escapeHTML(entry?.description || '')}" autocomplete="off">
+          </label>
+          ${entry ? '' : `<label class="fcd-field">Last day, if it runs longer<input type="date" name="end" min="${date}"></label>`}
+          <p class="fcd-error" role="alert"></p>
+          <p class="fcd-note">${weekend ? 'This is a weekend, so school is already closed. ' : ''}Saves to ${_escapeHTML([term.session, term.term].filter(Boolean).join(', ') || 'the current term')}.</p>
+          <div class="fcd-foot">${entry ? '<button type="button" class="fcd-btn is-quiet" data-act="cancel">Cancel</button>' : ''}<button type="submit" class="fcd-btn">${entry ? 'Save changes' : 'Add to calendar'}</button></div>
+        </form>`;
+    }
+    dlg.innerHTML = `<div class="fcd-head">
+        <b>${d.getDate()}</b>
+        <div><h2 id="fcd-title">${d.toLocaleDateString('en-GB', { weekday: 'long' })}</h2><span>${_MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}</span></div>
+        <nav>
+          <button type="button" data-act="prev" aria-label="Previous day">${_CAL_ICON_PREV}</button>
+          <button type="button" data-act="next" aria-label="Next day">${_CAL_ICON_NEXT}</button>
+          <button type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </nav>
+      </div><div class="fcd-body">${body}</div>`;
+  }
+
+  async function done(message) {
+    window.showToast?.(message, 'success');
+    dlg.close();
+    await _loadCalendarTable();
+    await onChange?.();
+  }
+
+  async function save(e) {
+    e.preventDefault();
+    const form = e.target, btn = form.querySelector('[type="submit"]');
+    const type = form.elements.type.value;
+    const description = form.elements.description.value.trim();
+    const end = form.elements.end?.value || date;
+    const fail = m => { $('.fcd-error').textContent = m; btn.disabled = false; };
+    if (!description) return fail('Add a short description.');
+    if (end < date) return fail('The last day cannot be before the first day.');
+    btn.disabled = true;
+    try {
+      const ref = iso => db.collection(CALENDAR_COLLECTION).doc(iso);
+      if (entry) {
+        await ref(date).update({ type, description });
+        return await done('Changes saved');
+      }
+      if (!settings?.session || !settings?.term) return fail('Set the session and term in School Settings first.');
+      const dates = _expandDateRange(date, end);
+      if (dates.length > 120) return fail('Choose a range of 120 days or fewer.');
+      const found = await Promise.all(dates.map(iso => ref(iso).get()));
+      const free = dates.filter((_, i) => !found[i].exists);
+      if (!free.length) return fail('Those days already have entries.');
+      const batch = db.batch();
+      free.forEach(iso => batch.set(ref(iso), {
+        date: iso, type, description, session: settings.session, term: settings.term,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: auth.currentUser.uid
+      }));
+      await batch.commit();
+      const skipped = dates.length - free.length;
+      await done(`${free.length} day${free.length === 1 ? '' : 's'} added` + (skipped ? `, ${skipped} already marked` : ''));
+    } catch (err) {
+      fail('Could not save: ' + err.message);
+    }
+  }
+
+  async function remove() {
+    try {
+      await db.collection(CALENDAR_COLLECTION).doc(date).delete();
+      await done('Entry removed');
+    } catch (err) {
+      window.showToast?.('Could not remove: ' + err.message, 'danger');
+    }
+  }
+
+  window.openCalendarDay = function (iso, options) {
+    if (!dlg) build();
+    onChange = options?.onChange;
+    if (!dlg.open) dlg.showModal();
+    show(iso);
+  };
+})();
