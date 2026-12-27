@@ -617,7 +617,8 @@
             const session  = settings.session;
 
             const [{ dailyRecords }, nonSchool] = await Promise.all([
-                window.dailyAttendance.fetchGrid(classId, term, session, weekDates[0], weekDates[4]),
+                window.TeacherData.memo(['daily_attendance'], `week/${classId}/${session}/${term}/${weekDates[0]}`,
+                    window.TeacherData.TTL.entry, () => window.dailyAttendance.fetchGrid(classId, term, session, weekDates[0], weekDates[4])),
                 getNonSchoolDays(session, term)
             ]);
 
@@ -1256,7 +1257,7 @@
 
             const docs = await Promise.all(pupils.map(async pupil => {
                 try {
-                    const snap = await db.collection('attendance').doc(`${pupil.id}_${encoded}_${term}`).get();
+                    const snap = await window.TeacherData.doc('attendance', `${pupil.id}_${encoded}_${term}`, window.TeacherData.TTL.entry);
                     return snap.exists ? snap.data() : null;
                 } catch (err) {
                     console.warn('attendance: could not read totals for', pupil.id, err);

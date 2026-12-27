@@ -833,13 +833,16 @@ const resultsDraft = {
   legacyId(pupilId, term, subject) {
     return `${pupilId}_${this._seg(term)}_${this._seg(subject)}`;
   },
-  async find(pupilId, session, term, subject) {
-    const col = db.collection('results_draft');
+  // screen = true is for drawing a table and may reuse a saved copy; sending and saving read live
+  async find(pupilId, session, term, subject, screen) {
+    const read = id => screen
+      ? window.TeacherData.doc('results_draft', id, window.TeacherData.TTL.entry)
+      : db.collection('results_draft').doc(id).get();
     const nid = this.newId(pupilId, session, term, subject);
-    const fresh = await col.doc(nid).get();
+    const fresh = await read(nid);
     if (fresh.exists) return { id: nid, data: fresh.data() };
     const lid = this.legacyId(pupilId, term, subject);
-    const old = await col.doc(lid).get();
+    const old = await read(lid);
     if (old.exists && old.data().session === session) return { id: lid, data: old.data() };
     return { id: nid, data: null };
   }
@@ -1073,7 +1076,7 @@ async function loadResultsTable() {
     const resultsMap = {};
     
     const found = await Promise.all(classFilteredPupils.map(pupil =>
-      resultsDraft.find(pupil.id, currentSession, term, subject).then(f => ({ pupil, f }))
+      resultsDraft.find(pupil.id, currentSession, term, subject, true).then(f => ({ pupil, f }))
     ));
 
     // A newer load started while we were waiting: drop this one
@@ -1124,7 +1127,7 @@ async function loadResultsTable() {
     const submissionId = `${selectedClassId}_${encodedSession}_${term}_${subject}`;
       
     try {
-      const submissionDoc = await db.collection('result_submissions').doc(submissionId).get();
+      const submissionDoc = await window.TeacherData.doc('result_submissions', submissionId, window.TeacherData.TTL.status);
       if (submissionDoc.exists) {
         const submissionData = submissionDoc.data();
         if (submissionData.status === 'rejected' && submissionData.rejectionReason) {
@@ -1337,7 +1340,8 @@ async function checkResultLockStatus() {
         let lockStatus = { locked: false };
         
         try {
-            lockStatus = await window.resultLocking.isLocked(classId, term, subject, encodedSession);
+            lockStatus = await window.TeacherData.memo(['result_locks'], `lock/${classId}/${encodedSession}/${term}/${subject}`,
+                window.TeacherData.TTL.status, () => window.resultLocking.isLocked(classId, term, subject, encodedSession));
             
             // Note: If lock check returned 'note' field, it means permission denied or doesn't exist
             // This is SAFE - we assume unlocked and allow editing
@@ -1364,7 +1368,7 @@ async function checkResultLockStatus() {
         
         try {
             const submissionId = `${classId}_${encodedSession}_${term}_${subject}`;
-            const submissionDoc = await db.collection('result_submissions').doc(submissionId).get();
+            const submissionDoc = await window.TeacherData.doc('result_submissions', submissionId, window.TeacherData.TTL.status);
             
             if (submissionDoc.exists) {
                 submissionExists = true;
@@ -2494,8 +2498,8 @@ async function loadBulkTraitsTable() {
     await Promise.all(allPupils.map(async pupil => {
       const traitsDocId = `${pupil.id}_${encodedSession}_${term}`;
       const [traitsDoc, skillsDoc] = await Promise.all([
-        db.collection('behavioral_traits').doc(traitsDocId).get(),
-        db.collection('psychomotor_skills').doc(traitsDocId).get()
+        window.TeacherData.doc('behavioral_traits', traitsDocId, window.TeacherData.TTL.entry),
+        window.TeacherData.doc('psychomotor_skills', traitsDocId, window.TeacherData.TTL.entry)
       ]);
       if (traitsDoc.exists) traitsData[pupil.id] = traitsDoc.data();
       if (skillsDoc.exists) skillsData[pupil.id] = skillsDoc.data();
@@ -2772,7 +2776,7 @@ async function loadRemarkStatuses() {
   try { ctx = await getRemarkContext(); } catch (_) { return; }
 
   const rows = await Promise.all(allPupils.map(p =>
-    db.collection('remarks').doc(remarkDocId(p.id, ctx.encodedSession, term)).get()
+    window.TeacherData.doc('remarks', remarkDocId(p.id, ctx.encodedSession, term), window.TeacherData.TTL.entry)
       .then(snap => [p.id, snap])
       .catch(() => [p.id, null])
   ));
@@ -3056,7 +3060,10 @@ function renderSuggestions(key, result, templates, note) {
 
 async function fetchRemarkSuggestions(pupilId, term) {
   try {
-    return await window.remarkTemplates.getAllSuggestions(pupilId, term);
+    const result = await window.TeacherData.memo(['custom_remark_templates'], `suggest/${pupilId}/${term}`,
+      window.TeacherData.TTL.entry, () => window.remarkTemplates.getAllSuggestions(pupilId, term));
+    if (!result.success) window.TeacherData.changed('custom_remark_templates');   // try again next time
+    return result;
   } catch (err) {
     console.error('Error loading suggestions:', err);
     return { success: false, failed: true, message: 'Suggestions could not be loaded. Try refreshing.' };
@@ -3090,7 +3097,7 @@ async function loadRemarksData() {
   try {
     const ctx = await getRemarkContext();
     const [docSnap, suggestions] = await Promise.all([
-      db.collection('remarks').doc(remarkDocId(pupilId, ctx.encodedSession, term)).get(),
+      window.TeacherData.doc('remarks', remarkDocId(pupilId, ctx.encodedSession, term), window.TeacherData.TTL.entry),
       fetchRemarkSuggestions(pupilId, term)
     ]);
     if (token !== remarksState.token) return; // pupil or term changed meanwhile
@@ -3267,11 +3274,13 @@ async function loadPromotionSection() {
     }
     
     // Get next class in hierarchy
-    const nextClass = await window.classHierarchy.getNextClass(currentClass.name);
+    const nextClass = await window.TeacherData.memo(['classes', 'settings'], `hierarchy/getNextClass/${currentClass.name}`,
+      window.TeacherData.TTL.slow, () => window.classHierarchy.getNextClass(currentClass.name));
     promotionData.nextClassName = nextClass;
     
     // Check if terminal class
-    promotionData.isTerminalClass = await window.classHierarchy.isTerminalClass(currentClass.name);
+    promotionData.isTerminalClass = await window.TeacherData.memo(['classes', 'settings'], `hierarchy/isTerminalClass/${currentClass.name}`,
+      window.TeacherData.TTL.slow, () => window.classHierarchy.isTerminalClass(currentClass.name));
     
     if (promotionData.isTerminalClass) {
       document.getElementById('promotion-next-class').textContent = 'Graduation (Alumni)';
@@ -3401,22 +3410,13 @@ function paintPromotionSkeleton() {
 // BUG 4 FIX: Added `session` parameter — only returns results from the current school year
 async function calculatePupilAverage(pupilId, term, session) {
   try {
-    let resultsSnap;
-
-    if (session) {
-      // With session: only this year's approved results for this term
-      resultsSnap = await db.collection('results')
-        .where('pupilId', '==', pupilId)
-        .where('term', '==', term)
-        .where('session', '==', session)
-        .get();
-    } else {
-      // Fallback if session not provided (original behaviour — kept for safety)
-      resultsSnap = await db.collection('results')
-        .where('pupilId', '==', pupilId)
-        .where('term', '==', term)
-        .get();
-    }
+    const resultsSnap = await window.TeacherData.memo(['results'], `results/${pupilId}/${term}/${session || ''}`,
+      window.TeacherData.TTL.entry, () => {
+        // With session: only this year's approved results for this term
+        let query = db.collection('results').where('pupilId', '==', pupilId).where('term', '==', term);
+        if (session) query = query.where('session', '==', session);
+        return query.get();
+      });
 
     if (resultsSnap.empty) {
       return { average: 0, grade: null };

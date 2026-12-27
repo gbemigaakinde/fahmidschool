@@ -246,11 +246,8 @@ async function _lnLoadNotesList() {
     const teacherId = window.currentUser?.uid;
     if (!teacherId) throw new Error('User not authenticated');
 
-    const snap = await window.db
-      .collection('lesson_notes')
-      .where('teacherId', '==', teacherId)
-      .orderBy('updatedAt', 'desc')
-      .get();
+    const snap = await window.TeacherData.memo(['lesson_notes'], 'lesson_notes/mine', window.TeacherData.TTL.list,
+      () => window.db.collection('lesson_notes').where('teacherId', '==', teacherId).orderBy('updatedAt', 'desc').get());
 
     _ln_allNotes = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     try { localStorage.setItem('fahmid_ln_count', String(_ln_allNotes.length)); } catch (e) { /* optional */ }
@@ -453,7 +450,7 @@ async function _lnGetClassSubjects(classId) {
 
   // Fallback: fetch directly from Firestore
   try {
-    const classDoc = await window.db.collection('classes').doc(classId).get();
+    const classDoc = await window.TeacherData.doc('classes', classId, window.TeacherData.TTL.slow);
     if (!classDoc.exists) return [];
     return Array.isArray(classDoc.data().subjects) ? classDoc.data().subjects : [];
   } catch (error) {
