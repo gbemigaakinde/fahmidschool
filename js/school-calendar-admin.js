@@ -904,6 +904,10 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
       else if (act === 'remove') remove();
     });
     dlg.addEventListener('submit', save);
+    /* a date field has no placeholder of its own, so one is shown while it is empty */
+    const marked = e => { if (e.target.type === 'date') e.target.parentNode.classList.toggle('has-value', !!e.target.value); };
+    dlg.addEventListener('input', marked);
+    dlg.addEventListener('change', marked);
   }
 
   async function show(iso) {
@@ -948,7 +952,7 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
           <label class="fcd-field">Description
             <input name="description" maxlength="120" placeholder="e.g. Independence Day" value="${_escapeHTML(entry?.description || '')}" autocomplete="off">
           </label>
-          ${entry ? '' : `<label class="fcd-field">Last day, if it runs longer<input type="date" name="end" min="${date}"></label>`}
+          ${entry ? '' : `<label class="fcd-field">Last day, if it runs longer<span class="fcd-date"><input type="date" name="end" min="${date}"><span class="fcd-ph" aria-hidden="true">Optional: tap to pick a date</span></span></label>`}
           <p class="fcd-error" role="alert"></p>
           <p class="fcd-note">${weekend ? 'This is a weekend, so school is already closed. ' : ''}Saves to ${_escapeHTML([term.session, term.term].filter(Boolean).join(', ') || 'the current term')}.</p>
           <div class="fcd-foot">${entry ? '<button type="button" class="fcd-btn is-quiet" data-act="cancel">Cancel</button>' : ''}<button type="submit" class="fcd-btn">${entry ? 'Save changes' : 'Add to calendar'}</button></div>

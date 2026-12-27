@@ -4,7 +4,7 @@
  *
  * @version 1.0.0
  * @description
- *   - Fills the hero (greeting, big date, session chip) and the "Coming up" card
+ *   - Fills the greeting, the date control (with today's event) and "Coming up"
  *   - Date tile  -> month calendar modal. Same grid and colours as School Calendar,
  *                   holidays included, swipe or buttons to change month
  *   - Time tile  -> analogue clock modal with the lesson in session for every class,
@@ -51,15 +51,29 @@
     var el = $('dx-greeting'); if (el) el.textContent = g;
     var wd = $('dx-weekday'); if (wd) wd.textContent = DAYS[now.getDay()];
     var dn = $('dx-daynum'); if (dn) dn.textContent = now.getDate();
-    var txt = $('dashboard-date-text');
-    if (txt) txt.textContent = now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    var txt = $('dx-date-full');
+    if (txt) txt.textContent = now.getDate() + ' ' + MONTHS[now.getMonth()] + ' ' + now.getFullYear();
+    paintEvent();
   }
 
-  function paintSessionChip() {
-    window.getCurrentSettings().then(function (s) {
-      var chip = $('dx-session-chip');
-      if (chip && s && (s.session || s.term)) chip.textContent = [s.session, s.term].filter(Boolean).join(' · ');
-    }).catch(function () {});
+  /* On a day with an event, the date control takes turns: event, date, event... */
+  var EVENT_SWAP_MS = 3 * 60 * 1000;
+  var ev = { key: '', since: 0 };
+  function paintEvent() {
+    var today = iso(new Date()), en = entryFor(today);
+    if (en && en.type === 'school_day') en = null;
+    var key = en ? today + '|' + en.type + '|' + (en.description || '') : '';
+    if (key !== ev.key) { ev.key = key; ev.since = Date.now(); }
+    var show = !!en && Math.floor((Date.now() - ev.since) / EVENT_SWAP_MS) % 2 === 0;
+    var name = en ? en.description || TYPE_LABEL[en.type] || 'Event' : '';
+    var kind = en ? TYPE_LABEL[en.type] || 'Event' : '';
+    document.querySelectorAll('[data-dx-event-name]').forEach(function (e) { e.textContent = name; });
+    document.querySelectorAll('[data-dx-event-type]').forEach(function (e) { e.textContent = kind + ' today'; });
+    document.querySelectorAll('.dx-datectl').forEach(function (b) {
+      b.classList.toggle('is-event', show);
+      var d = new Date();
+      b.setAttribute('aria-label', DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + (en ? ', ' + kind + ' today: ' + name : '') + '. Open the school calendar');
+    });
   }
 
   /* ───────────── calendar data ───────────── */
@@ -73,6 +87,7 @@
     snap.forEach(function (d) { out.push(Object.assign({ id: d.id }, d.data())); });
     out.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
     cal.entries = out; cal.loadedAt = Date.now();
+    paintEvent();
     return out;
   }
 
@@ -84,7 +99,7 @@
   function paintComingUp() {
     var ul = $('dx-next'); if (!ul) return;
     var today = iso(new Date());
-    var upcoming = cal.entries.filter(function (e) { return e.date >= today && NON_SCHOOL[e.type]; }).slice(0, 4);
+    var upcoming = cal.entries.filter(function (e) { return e.date >= today && NON_SCHOOL[e.type]; }).slice(0, 3);
     if (!upcoming.length) {
       ul.innerHTML = '<li class="dx-next-empty">No holidays or breaks are marked ahead this session.</li>';
       return;
@@ -181,6 +196,7 @@
       if (!day || Date.now() - swiped < 400) return;
       window.openCalendarDay(day.getAttribute('data-date'), { onChange: async function () {
         await loadCalendar(true); renderMonth(); paintComingUp();
+        var b = $('dxc-body'); if (b) renderLessons(new Date());
       } });
     });
     grid.addEventListener('pointerdown', function (e) { if (e.pointerType === 'mouse' && e.button !== 0) return; sx = e.clientX; sy = e.clientY; tracking = true; });
@@ -300,8 +316,7 @@
     if (widest) document.documentElement.style.setProperty('--dx-digit-w', (Math.ceil(widest) / 100) + 'em');
   }
 
-  var deck = { index: 0, placed: false, paused: false, timer: 0, items: [], sig: '' };
-  var DECK_MS = 7000;
+  var deck = { placed: false, paused: false, items: [], sig: '', book: null };
 
   /* The clock and the lessons in session sit on the dashboard and only run while on screen. */
   var live = false;
@@ -310,7 +325,12 @@
     host.innerHTML =
       '<section class="dxl-clock" aria-label="Current time">' +
         '<div class="dxc-face-wrap">' + faceSvg() + '</div>' +
-        '<div class="dxc-digital"><b id="dxc-digital" role="timer"></b><span id="dxc-date"></span><small id="dxc-sub"></small></div>' +
+        '<div class="dxc-digital"><b id="dxc-digital" role="timer"></b>' +
+          '<button type="button" class="dxc-datebtn dx-datectl" data-dx-open="calendar" aria-haspopup="dialog">' +
+            '<span class="dx-swap"><span class="dx-face is-date"><span id="dxc-date"></span></span>' +
+            '<span class="dx-face is-ev"><b data-dx-event-name></b><span data-dx-event-type></span></span></span>' +
+            '<i class="ph ph-calendar-dots" aria-hidden="true"></i></button>' +
+          '<small id="dxc-sub"></small></div>' +
       '</section>' +
       '<section class="dxc-session" aria-labelledby="dxc-h">' +
         '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><p id="dxc-count"></p></header>' +
@@ -318,6 +338,7 @@
       '</section>';
     wireDeck(host.querySelector('#dxc-body'));
     deck.paused = reduced();
+    paintEvent();
     fitDigits();
     paintClockText(new Date());
     if (!window.IntersectionObserver) return startLive();
@@ -330,7 +351,7 @@
     live = true;
     clk.minuteKey = '';
     clk.raf = requestAnimationFrame(tickHands);
-    if (deck.items.length) startDeck();
+    if (deck.book) deck.book.start();
     whenReady(async function () {
       try { await Promise.all([loadCalendar(false).catch(function () {}), loadTimetables(false)]); } catch (e) {}
       clk.minuteKey = '';
@@ -353,8 +374,7 @@
     live = false;
     if (clk.raf) cancelAnimationFrame(clk.raf);
     clk.raf = 0; clk.minuteKey = '';
-    clearInterval(deck.timer); deck.timer = 0;
-    deck.held = false; clearPeel(); endFlip(true);
+    if (deck.book) deck.book.stop();
   }
 
   function paintClockText(n) {
@@ -407,13 +427,13 @@
       return;
     }
     if (clk.state !== 'ready') {
-      deck.sig = ''; deck.items = [];
+      deck.sig = ''; deck.items = []; dropBook();
       if (body) body.innerHTML = deckMessage(clk.state === 'denied'
         ? 'Firestore has not been told about the timetable yet.<br><button type="button" class="dx-link" data-dx-go="timetable">Open Timetable for the two rules to add</button>'
         : 'Timetables could not be loaded. Check your connection and reload the page.');
       return;
     }
-    if (!clk.classes.length) { if (body) { deck.sig = ''; body.innerHTML = deckMessage('No classes yet.'); } return; }
+    if (!clk.classes.length) { if (body) { deck.sig = ''; dropBook(); body.innerHTML = deckMessage('No classes yet.'); } return; }
 
     var todayIdx = (n.getDay() + 6) % 7, nowMin = n.getHours() * 60 + n.getMinutes();
     var en = entryFor(iso(n));
@@ -452,11 +472,7 @@
     paintDeck(body, items);
   }
 
-  /* ───────────── one class at a time: a top-bound jotter ─────────────
-     A turning page is SLICES thin strips, each hinged to the one above, so it can bend.
-     angle 0 = lying flat, 180 = turned over the binding. */
-  var SLICES = 14, CURL = 58;
-  var flip = null, peel = null;   /* flip: { dir, from, to, angle, el, raf } */
+  /* ───────────── one class at a time: a top-bound jotter (js/flipbook.js) ───────────── */
 
   function reduced() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
   function cardInner(it, i, total) {
@@ -468,119 +484,34 @@
       '</div>';
   }
   function tone(it) { return it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep + ';' : ''; }
-  function pageHTML(i) {
+  function page(i) {
     var it = deck.items[i];
-    return '<article class="dxp is-' + it.kind + '" style="' + tone(it) + '">' + cardInner(it, i, deck.items.length) + '</article>';
+    return {
+      html: '<article class="dxp is-' + it.kind + '" style="' + tone(it) + '">' + cardInner(it, i, deck.items.length) + '</article>',
+      back: it.kind === 'live' ? mix(TT.subjectTone(it.label).deep) : '#f1efe8'
+    };
   }
-  function stage() { return document.querySelector('#dxc-body .dxd-stage'); }
-
-  function buildLeaf(i) {
-    var st = stage(), h = st.clientHeight / SLICES, html = pageHTML(i), it = deck.items[i];
-    var leaf = document.createElement('div');
-    leaf.className = 'dxp-leaf is-' + it.kind;
-    leaf.style.cssText = tone(it) + '--h:' + h + 'px';
-    leaf.setAttribute('aria-hidden', 'true');
-    var parent = leaf;
-    for (var n = 0; n < SLICES; n++) {
-      var s = document.createElement('div');
-      s.className = 'dxp-slice';
-      s.innerHTML = '<div class="dxp-front"><div class="dxp-window" style="top:' + (-n * h) + 'px;height:' + st.clientHeight + 'px">' + html + '</div><i></i></div><div class="dxp-back"><i></i></div>';
-      parent.appendChild(s);
-      parent = s;
-    }
-    st.appendChild(leaf);
-    return leaf;
+  /* the back of a coloured page: the same colour showing faintly through white paper */
+  function mix(hex) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
+    if (!m) return '#e9e8e4';
+    return 'rgb(' + [1, 2, 3].map(function (k) { return Math.round(parseInt(m[k], 16) * .2 + 244 * .8); }).join(',') + ')';
   }
-  /* lay the strips along a curve: the free edge trails the binding, most at mid-turn */
-  function bend(leaf, angle) {
-    var curl = CURL * Math.sin(angle * Math.PI / 180), prev = 0;
-    var at = function (n) { return Math.max(0, angle - curl * Math.pow(n / SLICES, 1.6)); };
-    var shade = function (a) { var r = a * Math.PI / 180; return (Math.sin(r) * .34).toFixed(3); };
-    var fade = angle > 140 ? Math.max(0, (178 - angle) / 38) : 1;
-    var s = leaf.firstChild;
-    for (var n = 0; n < SLICES; n++) {
-      var a = at(n), g = 'linear-gradient(rgba(10,12,30,' + shade(a) + '),rgba(10,12,30,' + shade(at(n + 1)) + '))';
-      s.style.transform = 'rotateX(' + (a - prev) + 'deg)';
-      var front = s.children[0], back = s.children[1];
-      front.lastChild.style.background = back.firstChild.style.background = g;
-      front.style.opacity = back.style.opacity = fade;
-      prev = a; s = s.children[2];
-    }
-    var cast = stage().querySelector('.dxp-cast');
-    cast.style.opacity = Math.sin(angle * Math.PI / 180) * .8;
-  }
-  function setBase(i) { var b = stage() && stage().querySelector('.dxp-base'); if (b) { var h = pageHTML(i); if (b._h !== h) b.innerHTML = b._h = h; } }
-
-  function clearPeel() {
-    if (!peel) return;
-    cancelAnimationFrame(peel.raf); peel.el.remove(); peel = null;
-    var c = document.querySelector('.dxp-cast'); if (c) c.style.opacity = 0;
-  }
-  /* open a turn from the current page towards `to`; dir 1 lifts this page, -1 brings one back down */
-  function beginFlip(dir, to) {
-    clearPeel();
-    var from = deck.index;
-    flip = { dir: dir, from: from, to: to, angle: dir > 0 ? 0 : 180, raf: 0 };
-    flip.el = buildLeaf(dir > 0 ? from : to);
-    setBase(dir > 0 ? to : from);
-    bend(flip.el, flip.angle);
-  }
-  function endFlip(done) {
-    if (!flip) return;
-    var f = flip; flip = null;
-    cancelAnimationFrame(f.raf); f.el.remove();
-    deck.index = done ? f.to : f.from;
-    if (!stage()) return;
-    stage().querySelector('.dxp-cast').style.opacity = 0;
-    setBase(deck.index);
-    paintPosition();
-  }
-  function settle(done, ms) {
-    if (!flip) return;
-    cancelAnimationFrame(flip.raf);
-    var f = flip, start = f.angle, end = (f.dir > 0) === done ? 180 : 0, t0 = performance.now();
-    var time = ms || Math.max(260, 900 * Math.abs(end - start) / 180);
-    f.done = done;
-    (function step(now) {
-      if (flip !== f) return;
-      var p = Math.min(1, Math.max(0, (now - t0) / time));
-      var e = p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      f.angle = start + (end - start) * e;
-      bend(f.el, f.angle);
-      if (p < 1) f.raf = requestAnimationFrame(step); else endFlip(done);
-    })(t0);
-  }
-  function goTo(to, dir) {
-    var total = deck.items.length; if (!total || !stage()) return;
-    if (flip) {
-      /* asking to go back while a page is mid-air simply lays it back */
-      if (to === flip.from) return settle(false);
-      endFlip(flip.done !== false);
-    }
-    to = (to + total) % total;
-    if (to === deck.index) return;
-    if (reduced()) { deck.index = to; setBase(to); paintPosition(); return; }
-    beginFlip(dir, to);
-    paintPosition(to);
-    settle(true);
-  }
-  function moveDeck(step) {
-    var at = flip && flip.done !== false ? flip.to : deck.index;
-    goTo((at + step + deck.items.length) % deck.items.length, step);
-  }
+  function dropBook() { if (deck.book) { deck.book.stop(); deck.book = null; } }
 
   function paintDeck(body, items) {
     deck.items = items;
-    if (!body) return;
+    if (!body || !window.FahmidFlipbook) return;
     var sig = items.map(function (x) { return x.name; }).join('|');
-    if (sig !== deck.sig || !body.querySelector('.dxd')) {
-      deck.sig = sig; flip = null; peel = null;
-      if (deck.index >= items.length) deck.index = 0;
+    if (sig !== deck.sig || !deck.book || !body.querySelector('.dxd')) {
+      var keep = deck.book ? deck.book.index : 0;
+      dropBook();
+      deck.sig = sig;
       var rings = new Array(12).join('<i></i>');
       body.innerHTML =
         '<div class="dxd" aria-roledescription="carousel">' +
           '<div class="dxd-book"><div class="dxd-rings" aria-hidden="true">' + rings + '</div>' +
-          '<div class="dxd-stage" tabindex="0" aria-label="Classes. Drag up or down, or use the arrow keys, to turn pages"><div class="dxp-base"></div><div class="dxp-cast"></div><div class="dxp-grab"></div></div></div>' +
+          '<div class="dxd-stage" tabindex="0" aria-label="Classes. Pull a page up or left for the next class, down or right for the one before"></div></div>' +
           '<div class="dxd-controls">' +
             '<button type="button" class="dxd-btn" data-deck="-1" aria-label="Previous class">' + ICON_PREV + '</button>' +
             '<button type="button" class="dxd-play" data-deck="play"></button>' +
@@ -589,130 +520,52 @@
           '<div class="dxd-rail">' + items.map(function (it, i) { return '<button type="button" data-go="' + i + '"><i></i>' + esc(it.name) + '</button>'; }).join('') + '</div>' +
           '<p class="dxc-note"><button type="button" class="dx-link" data-dx-go="timetable">Manage timetable</button></p>' +
         '</div>';
-    }
-    if (!deck.placed) {   /* open on the first class that has something running */
-      deck.placed = true;
-      endFlip(false);
-      var first = items.findIndex(function (x) { return x.kind === 'live'; });
-      deck.index = first > 0 ? first : 0;
-    }
+      deck.book = window.FahmidFlipbook.create({
+        stage: body.querySelector('.dxd-stage'),
+        total: function () { return deck.items.length; },
+        page: page,
+        onShow: paintPosition,
+        busy: function () { return document.hidden || !!openModal || !!document.querySelector('dialog[open]'); }
+      });
+      deck.book.setPaused(deck.paused);
+      var at = keep < items.length ? keep : 0;
+      if (!deck.placed) {   /* open on the first class that has something running */
+        deck.placed = true;
+        at = Math.max(0, items.findIndex(function (x) { return x.kind === 'live'; }));
+      }
+      deck.book.set(at);
+      if (live) deck.book.start();
+    } else deck.book.refresh();
     body.querySelectorAll('[data-go]').forEach(function (b, i) { b.className = 'is-' + items[i].kind; b.style.cssText = tone(items[i]); });
-    /* fresh minute: the flat page updates in place; a page in the air keeps what it shows until it lands */
-    setBase(flip && flip.dir > 0 ? flip.to : deck.index);
-    paintPosition(flip ? flip.to : deck.index);
-    if (!deck.timer && live) startDeck();
-  }
-  function paintPosition(shown) {
-    var body = $('dxc-body'); if (!body) return;
-    var at = shown == null ? deck.index : shown;
-    body.querySelectorAll('[data-go]').forEach(function (b, i) {
-      b.setAttribute('aria-current', String(i === at));
-      if (i === at) { var rail = b.parentNode; rail.scrollTo({ left: b.offsetLeft - rail.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
-    });
     paintPlay();
+  }
+  function paintPosition(at) {
+    var body = $('dxc-body'); if (!body) return;
+    body.querySelectorAll('[data-go]').forEach(function (b, i) {
+      var on = i === at, was = b.getAttribute('aria-current') === 'true';
+      b.setAttribute('aria-current', String(on));
+      if (on && !was) { var rail = b.parentNode; rail.scrollTo({ left: b.offsetLeft - rail.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
+    });
   }
   function paintPlay() {
     var b = document.querySelector('.dxd-play'); if (!b) return;
     b.textContent = deck.paused ? 'Play' : 'Pause';
     b.setAttribute('aria-label', deck.paused ? 'Start moving through classes' : 'Stop moving through classes');
   }
-  function startDeck() {
-    clearInterval(deck.timer);
-    deck.timer = setInterval(function () {
-      if (!deck.paused && !deck.held && !document.hidden && !openModal && !flip && deck.items.length > 1) moveDeck(1);
-    }, DECK_MS);
-  }
-
-  /* hovering near the free edge lifts it a little, like a thumb under the page */
-  function lift(target) {
-    if (flip || reduced() || deck.items.length < 2 || !stage()) return;
-    if (!peel) {
-      if (!target) return;
-      peel = { el: buildLeaf(deck.index), angle: 0, raf: 0 };
-      setBase((deck.index + 1) % deck.items.length);
-    }
-    var p = peel;
-    cancelAnimationFrame(p.raf);
-    (function step() {
-      if (peel !== p) return;
-      p.angle += (target - p.angle) * .18;
-      bend(p.el, p.angle);
-      if (Math.abs(target - p.angle) > .2) p.raf = requestAnimationFrame(step);
-      else if (!target) { clearPeel(); setBase(deck.index); }
-    })();
-  }
 
   function wireDeck(body) {
-    var drag = null;
     body.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-deck],[data-go]'); if (!b) return;
-      if (b.getAttribute('data-deck') === 'play') { deck.paused = !deck.paused; paintPlay(); startDeck(); return; }
-      if (b.hasAttribute('data-go')) { var to = +b.getAttribute('data-go'); goTo(to, to > deck.index ? 1 : -1); }
-      else moveDeck(+b.getAttribute('data-deck'));
-      startDeck();
-    });
-    body.addEventListener('pointerdown', function (e) {
-      var st = e.target.closest('.dxd-stage');
-      if (!st || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      drag = { id: e.pointerId, y: e.clientY, x: e.clientX, h: st.clientHeight, moved: false, v: 0, last: 0, t: e.timeStamp, start: null };
-      deck.held = true;
-      if (flip) { cancelAnimationFrame(flip.raf); drag.start = flip.angle; drag.moved = true; }   /* catch it mid-turn */
-      try { st.setPointerCapture(e.pointerId); } catch (err) { /* optional */ }
-    });
-    body.addEventListener('pointermove', function (e) {
-      if (!drag) {
-        if (e.pointerType !== 'mouse' || !e.target.closest('.dxd-stage')) return;
-        var r = stage().getBoundingClientRect(), near = (e.clientY - r.top) / r.height;
-        deck.held = true;
-        return lift(near > .45 ? 4 + (near - .45) * 34 : 0);
-      }
-      if (e.pointerId !== drag.id) return;
-      var up = drag.y - e.clientY, along = Math.abs(up) > Math.abs(drag.x - e.clientX) ? up : drag.x - e.clientX;
-      if (!drag.moved && Math.abs(along) < 6) return;
-      if (deck.items.length < 2) return;
-      drag.moved = true;
-      if (!flip) {
-        var dir = along > 0 ? 1 : -1, total = deck.items.length;
-        beginFlip(dir, (deck.index + dir + total) % total);
-        drag.start = flip.angle;
-      }
-      var angle = Math.max(0, Math.min(178, drag.start + along / (drag.h * 1.15) * 180));
-      drag.v = (angle - flip.angle) / Math.max(1, e.timeStamp - drag.t);
-      drag.t = e.timeStamp; drag.last = e.timeStamp;
-      flip.angle = angle; flip.done = undefined;
-      bend(flip.el, angle);
-    });
-    function release(e, cancelled) {
-      if (!drag || e.pointerId !== drag.id) return;
-      var d = drag; drag = null; deck.held = false;
-      if (!d.moved) { if (!cancelled) moveDeck(1); }
-      else if (flip) {
-        var v = e.timeStamp - d.last < 90 ? d.v : 0;                   /* degrees per ms */
-        var turned = flip.dir > 0 ? flip.angle : 180 - flip.angle;
-        var done = !cancelled && (v * flip.dir > .25 || (turned > 70 && v * flip.dir > -.25));
-        paintPosition(done ? flip.to : flip.from);
-        settle(done);
-      }
-      startDeck();
-    }
-    body.addEventListener('pointerup', function (e) { release(e, false); });
-    body.addEventListener('pointercancel', function (e) { release(e, true); });
-    body.addEventListener('pointerout', function (e) {
-      var st = e.target.closest('.dxd-stage');
-      if (!st || drag || e.pointerType !== 'mouse' || st.contains(e.relatedTarget)) return;
-      deck.held = false; lift(0);
-    });
-    body.addEventListener('keydown', function (e) {
-      var step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
-      if (step) { e.preventDefault(); moveDeck(step); startDeck(); }
+      var b = e.target.closest('[data-deck],[data-go]'); if (!b || !deck.book) return;
+      if (b.getAttribute('data-deck') === 'play') { deck.paused = !deck.paused; deck.book.setPaused(deck.paused); paintPlay(); return; }
+      if (b.hasAttribute('data-go')) { var to = +b.getAttribute('data-go'); deck.book.go(to, to > deck.book.index ? 1 : -1); }
+      else deck.book.step(+b.getAttribute('data-deck'));
     });
     var width = window.innerWidth;
     window.addEventListener('resize', function () {
       if (window.innerWidth === width) return;   /* phone toolbars change only the height */
-      width = window.innerWidth; clearPeel(); endFlip(true);
+      width = window.innerWidth; if (deck.book) deck.book.resize();
     });
   }
-
 
   /* Close the modal and jump when a link inside it asks to */
   document.addEventListener('click', function (e) {
@@ -730,10 +583,9 @@
     paintHero();
     mountClock();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitDigits);
-    setInterval(function () { if (!document.hidden) paintHero(); }, 30000);
+    setInterval(function () { if (!document.hidden) paintHero(); }, 5000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) paintHero(); });
     whenReady(function () {
-      paintSessionChip();
       loadCalendar(false).then(paintComingUp).catch(function (err) { console.warn('[dashboard] calendar preview skipped', err && err.message); });
       loadTimetables(false).then(function () { renderLessons(new Date()); }).catch(function () {});
       /* keep the tile status fresh without opening the clock */
