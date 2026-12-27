@@ -250,18 +250,6 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
     const mapped = _cbtTestMap.get(tid);
     if (mapped) { mapped.qCount = qCount; mapped.attemptCount = attemptCount; }   // sizes the skeletons later
 
-    const statusColors = {
-        open:     { bg: '#dbeafe', color: '#1e40af' },
-        draft:    { bg: '#f1f5f9', color: '#475569' },
-        upcoming: { bg: '#fef3c7', color: '#92400e' },
-        expired:  { bg: '#fee2e2', color: '#991b1b' }
-    };
-    const sc = statusColors[status] || statusColors.open;
-
-    const publishBtnStyle = t.published
-        ? 'background:#fef3c7;border:1px solid #f59e0b;color:#92400e;'
-        : 'background:#dcfce7;border:1px solid #16a34a;color:#14532d;';
-
     const scheduleHTML = t.scheduledDate
         ? `<div class="cbt-card-date">Opens: ${t.scheduledDate.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })}</div>`
         : '';
@@ -278,7 +266,7 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
         <div class="cbt-mgr-card__top">
             <div class="cbt-mgr-card__title-row">
                 <span class="cbt-mgr-card__title" data-title-slot></span>
-                <span class="cbt-mgr-status-pill" style="background:${sc.bg};color:${sc.color};">
+                <span class="cbt-mgr-status-pill is-${status}">
                     <span class="cbt-status-dot" aria-hidden="true"></span>${statusLabel}
                 </span>
             </div>
@@ -300,7 +288,7 @@ async function cbtBuildTestCard({ id: tid, data: t }, isCurrent) {
                 <i data-lucide="bar-chart-2" style="width:13px;height:13px;" aria-hidden="true"></i>
                 Results
             </button>
-            <button class="cbt-mgr-btn cbt-mgr-btn--publish" data-tid="${tid}" data-action="publish" style="${publishBtnStyle}">
+            <button class="cbt-mgr-btn cbt-mgr-btn--publish" data-tid="${tid}" data-action="publish">
                 <i data-lucide="${t.published ? 'eye-off' : 'send'}" style="width:13px;height:13px;" aria-hidden="true"></i>
                 ${t.published ? 'Unpublish' : 'Publish'}
             </button>
@@ -602,44 +590,24 @@ function cbtAttachAutosaveListeners() {
 function cbtShowConfirmDialog({ icon = 'help-circle', title, message, confirmLabel = 'Yes', cancelLabel = 'Cancel', confirmColor = '#1a56db' }) {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
-        overlay.style.cssText = `
-            position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
-            background: rgba(15,23,42,0.7);
-            display: flex; align-items: center; justify-content: center;
-            padding: 20px; backdrop-filter: blur(3px);
-        `;
+        overlay.className = 'dlg';
 
         const box = document.createElement('div');
-        box.style.cssText = `
-            background: #ffffff; border-radius: 18px;
-            padding: 32px 28px; max-width: 420px; width: 100%;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.25);
-            text-align: center; font-family: 'DM Sans', sans-serif;
-        `;
+        box.className = 'dlg__box' + (confirmColor === '#dc2626' ? ' is-danger' : '');
 
         box.innerHTML = `
-            <div style="width:56px;height:56px;border-radius:50%;background:#eff6ff;color:${confirmColor};
-                        display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
-                <i data-lucide="${icon}" style="width:26px;height:26px;"></i>
+            <div class="dlg__icon">
+                <i data-lucide="${icon}"></i>
             </div>
-            <h3 style="font-family:'Plus Jakarta Sans',sans-serif; font-size:1.1rem; font-weight:800;
-                       color:#0f172a; margin:0 0 8px;">${escHtml(title)}</h3>
-            <p style="font-size:13.5px; color:#64748b; margin:0 0 24px; line-height:1.5;">
+            <h3>${escHtml(title)}</h3>
+            <p>
                 ${escHtml(message)}
             </p>
-            <div style="display:flex; gap:10px; justify-content:center;">
-                <button id="cbt-confirm-cancel" style="
-                    flex:1; max-width:170px; padding:11px;
-                    border-radius:9999px; border:1.5px solid #e2e8f0;
-                    background:#ffffff; color:#475569;
-                    font-size:14px; font-weight:600; cursor:pointer;">
+            <div>
+                <button id="cbt-confirm-cancel">
                     ${escHtml(cancelLabel)}
                 </button>
-                <button id="cbt-confirm-ok" style="
-                    flex:1; max-width:170px; padding:11px;
-                    border-radius:9999px; border:none;
-                    background:${confirmColor}; color:#ffffff;
-                    font-size:14px; font-weight:700; cursor:pointer;">
+                <button id="cbt-confirm-ok" class="dlg__ok">
                     ${escHtml(confirmLabel)}
                 </button>
             </div>
@@ -1887,52 +1855,31 @@ async function deleteCbtTest(testId, title) {
     // Build a custom confirmation overlay — never rely on browser confirm()
     // which is blocked silently in many mobile and cross-origin contexts
     const overlay = document.createElement('div');
-    overlay.style.cssText = `
-        position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
-        background: rgba(15,23,42,0.7);
-        display: flex; align-items: center; justify-content: center;
-        padding: 20px; backdrop-filter: blur(3px);
-    `;
+    overlay.className = 'dlg';
 
     const box = document.createElement('div');
-    box.style.cssText = `
-        background: #ffffff; border-radius: 18px;
-        padding: 32px 28px; max-width: 400px; width: 100%;
-        box-shadow: 0 20px 60px rgba(0,0,0,0.25);
-        text-align: center; font-family: 'DM Sans', sans-serif;
-    `;
+    box.className = 'dlg__box is-danger';
 
     box.innerHTML = `
-        <div style="width:56px;height:56px;border-radius:50%;background:#fef2f2;color:#dc2626;
-                    display:flex;align-items:center;justify-content:center;margin:0 auto 14px;">
-            <i data-lucide="trash-2" style="width:26px;height:26px;"></i>
+        <div class="dlg__icon">
+            <i data-lucide="trash-2"></i>
         </div>
-        <h3 style="font-family:'Plus Jakarta Sans',sans-serif; font-size:1.1rem; font-weight:800;
-                   color:#0f172a; margin:0 0 8px;">Delete Test?</h3>
-        <p style="font-size:13.5px; color:#64748b; margin:0 0 6px; line-height:1.5;">
+        <h3>Delete Test?</h3>
+        <p>
             You are about to permanently delete:
         </p>
-        <p style="font-size:14px; font-weight:700; color:#0f172a; margin:0 0 16px;
-                  background:#f1f5f9; border-radius:8px; padding:10px 14px;">
+        <p>
             ${escHtml(title)}
         </p>
-        <p style="font-size:12.5px; color:#dc2626; margin:0 0 24px; line-height:1.5;">
+        <p>
             This will delete all questions, all pupil scores, and all submission records.
             This <strong>cannot be undone</strong>.
         </p>
-        <div style="display:flex; gap:10px; justify-content:center;">
-            <button id="cbt-del-cancel" style="
-                flex:1; max-width:150px; padding:11px;
-                border-radius:9999px; border:1.5px solid #e2e8f0;
-                background:#ffffff; color:#475569;
-                font-size:14px; font-weight:600; cursor:pointer;">
+        <div>
+            <button id="cbt-del-cancel">
                 Cancel
             </button>
-            <button id="cbt-del-confirm" style="
-                flex:1; max-width:150px; padding:11px;
-                border-radius:9999px; border:none;
-                background:#dc2626; color:#ffffff;
-                font-size:14px; font-weight:700; cursor:pointer;">
+            <button id="cbt-del-confirm" class="dlg__ok">
                 Yes, Delete
             </button>
         </div>
@@ -2014,17 +1961,17 @@ async function viewCbtResults(testId, testTitle) {
     if (!container) return;
 
     container.innerHTML = `
-        <div style="display:flex;align-items:center;gap:12px;margin-bottom:24px;">
-            <button onclick="loadCbtSection()" class="btn-small btn-secondary">
-                <i data-lucide="arrow-left" style="width:13px;height:13px;"></i> Back
+        <div class="res-head">
+            <button onclick="loadCbtSection()" class="res-back">
+                <i data-lucide="arrow-left"></i> Back
             </button>
             <div>
-                <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 2px;">${escHtml(testTitle)} — Results</h3>
-                <p style="font-size:12px;color:#64748b;margin:0;">All submissions for this test. Click a pupil's score to review their full attempt.</p>
+                <h3>${escHtml(testTitle)}</h3>
+                <p>Open a pupil to read and mark their answers.</p>
             </div>
         </div>
         <div id="cbt-results-content">${cbtResultsSkeleton(testId)}</div>
-        <div id="cbt-resit-panel" style="margin-top:28px;"></div>
+        <div id="cbt-resit-panel"></div>
     `;
     if (typeof lucide !== 'undefined') lucide.createIcons();
     {
@@ -2126,72 +2073,62 @@ function renderCbtResultsTable(content) {
         const submittedDate = r.submittedAt?.toDate().toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' }) || '—';
         const flaggedCount  = r.flaggedCount || 0;
         const flaggedCell   = flaggedCount > 0
-            ? `<button class="cbt-mgr-btn" data-action="view-flags" data-result-id="${r.id}"
-                   style="padding:4px 10px;font-size:11.5px;background:#fef3c7;border-color:#f59e0b;color:#92400e;">
-                   <i data-lucide="flag" style="width:12px;height:12px;" aria-hidden="true"></i> ${flaggedCount}
+            ? `<button class="cbt-mgr-btn" data-action="view-flags" data-result-id="${r.id}">
+                   <i data-lucide="flag" aria-hidden="true"></i> ${flaggedCount}
                </button>`
-            : `<span style="color:#94a3b8;">0</span>`;
+            : `<span>0</span>`;
 
         tableRows += `
             <tr>
                 <td data-label="Pupil">${escHtml(r.pupilName)}</td>
-                <td data-label="Score" style="text-align:center;">
-                    <button class="cbt-score-link" data-action="view-attempt" data-result-id="${r.id}"
-                        style="background:none;border:none;padding:0;cursor:pointer;font-weight:700;
-                               font-size:13.5px;color:#1a56db;text-decoration:underline;text-underline-offset:2px;">
-                        ${r.score}/${r.total}
+                <td data-label="Score">
+                    <button class="cbt-score-link res-open" data-action="view-attempt" data-result-id="${r.id}">
+                        ${r.score}/${r.total} <span>Review</span>
                     </button>
-                    ${r.pendingReview ? '<div style="font-size:10.5px;font-weight:700;color:#b45309;background:#fef3c7;border-radius:9999px;padding:2px 8px;margin-top:4px;display:inline-block;">Awaiting marking</div>' : ''}
+                    ${r.pendingReview ? '<span class="res-wait">Needs marking</span>' : ''}
                 </td>
-                <td data-label="Percentage" style="text-align:center;font-weight:700;color:${r.percentage >= 50 ? '#16a34a' : '#dc2626'};">${r.percentage}%</td>
-                <td data-label="Grade" style="text-align:center;" class="grade-${r.grade}">${r.grade}</td>
-                <td data-label="Flagged" style="text-align:center;">${flaggedCell}</td>
-                <td data-label="Tab Switches" style="text-align:center;color:${(r.tabSwitches || 0) > 3 ? '#dc2626' : '#64748b'};">${r.tabSwitches || 0}</td>
+                <td data-label="Percentage" class="${r.percentage >= 50 ? 'res-pass' : 'res-fail'}">${r.percentage}%</td>
+                <td data-label="Grade" class="grade-${r.grade}">${r.grade}</td>
+                <td data-label="Flagged">${flaggedCell}</td>
+                <td data-label="Tab Switches">${r.tabSwitches || 0}</td>
                 <td data-label="Submitted">${submittedDate}</td>
-                <td data-label="Retake" style="text-align:center;">${cbtRetakeCellHtml(r)}</td>
-                <td data-label="To Results" style="text-align:center;">
+                <td data-label="Retake">${cbtRetakeCellHtml(r)}</td>
+                <td data-label="To Results">
                     <button class="cbt-mgr-btn" data-action="send-one" data-pupil-id="${escHtml(r.pupilId)}"
-                        title="Send this pupil's score to your Results page"
-                        style="padding:4px 10px;font-size:11.5px;">Send</button>
+                        title="Send this pupil's score to your Results page">Send</button>
                 </td>
             </tr>`;
     }
 
+    const waiting = results.filter(r => r.pendingReview).length;
     content.innerHTML = `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px;">
-            <div class="stat-card"><h3>Submissions</h3><div class="stat-number">${results.length}</div></div>
-            <div class="stat-card stat-card-primary"><h3>Average</h3><div class="stat-number" style="color:#1a56db!important;-webkit-text-fill-color:#1a56db!important;">${avgPct}%</div></div>
-            <div class="stat-card stat-card-primary"><h3>Highest</h3><div class="stat-number" style="color:#16a34a!important;-webkit-text-fill-color:#16a34a!important;">${highest}%</div></div>
-            <div class="stat-card stat-card-orange"><h3>Lowest</h3><div class="stat-number">${lowest}%</div></div>
-            <div class="stat-card"><h3>Flagged</h3><div class="stat-number" style="color:#f59e0b!important;-webkit-text-fill-color:#f59e0b!important;">${flaggedSubmissions}</div></div>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
-            <button type="button" class="btn tp-btn-primary" data-action="send-all" style="padding:9px 16px;font-size:13px;">
-                <i data-lucide="arrow-right-circle" style="width:15px;height:15px;"></i>
-                Send scores to Results
-            </button>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <label for="cbt-results-sort" style="font-size:12.5px;font-weight:600;color:#64748b;">Sort by:</label>
-                <select id="cbt-results-sort" style="
-                    padding:6px 12px;border-radius:8px;border:1.5px solid #e2e8f0;
-                    background:#ffffff;color:#0f172a;font-size:13px;font-weight:600;cursor:pointer;">
-                    ${sortOptions.map(o => `<option value="${o.value}" ${o.value === sortBy ? 'selected' : ''}>${o.label}</option>`).join('')}
-                </select>
-            </div>
+        <dl class="res-stats">
+            <div><dt>Submitted</dt><dd>${results.length}</dd></div>
+            <div><dt>Average</dt><dd>${avgPct}%</dd></div>
+            <div><dt>Highest</dt><dd>${highest}%</dd></div>
+            <div><dt>Lowest</dt><dd>${lowest}%</dd></div>
+            <div><dt>To mark</dt><dd>${waiting}</dd></div>
+            <div><dt>With flags</dt><dd>${flaggedSubmissions}</dd></div>
+        </dl>
+        <div class="res-tools">
+            <button type="button" class="res-primary" data-action="send-all">Send scores to Results</button>
+            <label for="cbt-results-sort">Sort by
+                <select id="cbt-results-sort">${sortOptions.map(o => `<option value="${o.value}" ${o.value === sortBy ? 'selected' : ''}>${o.label}</option>`).join('')}</select>
+            </label>
         </div>
         <div class="table-container">
             <table class="responsive-table">
                 <thead>
                     <tr>
                         <th>Pupil</th>
-                        <th style="text-align:center;">Score</th>
-                        <th style="text-align:center;">Percentage</th>
-                        <th style="text-align:center;">Grade</th>
-                        <th style="text-align:center;">Flagged</th>
-                        <th style="text-align:center;">Tab Switches</th>
+                        <th>Score</th>
+                        <th>Percentage</th>
+                        <th>Grade</th>
+                        <th>Flagged</th>
+                        <th>Tab Switches</th>
                         <th>Submitted</th>
-                        <th style="text-align:center;">Retake</th>
-                        <th style="text-align:center;">To Results</th>
+                        <th>Retake</th>
+                        <th>To Results</th>
                     </tr>
                 </thead>
                 <tbody>${tableRows}</tbody>
@@ -2263,9 +2200,9 @@ async function cbtFetchProctoringEvents(testId, pupilId) {
 function cbtRenderProctoringTimeline(events) {
     if (!events || events.length === 0) {
         return `
-            <div style="display:flex;align-items:center;gap:8px;padding:12px 14px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;margin-bottom:18px;">
-                <i data-lucide="shield-check" style="width:16px;height:16px;color:#16a34a;flex-shrink:0;"></i>
-                <span style="font-size:12.5px;color:#14532d;font-weight:600;">No tab-switch or focus-loss events were recorded during this attempt.</span>
+            <div class="pr pr--ok">
+                <i data-lucide="shield-check"></i>
+                <span>No tab-switch or focus-loss events were recorded during this attempt.</span>
             </div>
         `;
     }
@@ -2281,23 +2218,23 @@ function cbtRenderProctoringTimeline(events) {
             ? ev.timestamp.toDate().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
             : '—';
         return `
-            <div style="display:flex;align-items:center;gap:10px;padding:8px 0;${idx < events.length - 1 ? 'border-bottom:1px dashed #fde68a;' : ''}">
-                <span style="width:26px;height:26px;min-width:26px;border-radius:50%;background:#fef3c7;color:#92400e;display:flex;align-items:center;justify-content:center;">
-                    <i data-lucide="${meta.icon}" style="width:13px;height:13px;"></i>
+            <div class="pr__row">
+                <span>
+                    <i data-lucide="${meta.icon}"></i>
                 </span>
-                <span style="font-size:12.5px;color:#78350f;font-weight:600;flex:1;">${escHtml(meta.label)}</span>
-                <span style="font-size:11.5px;color:#92400e;font-weight:700;font-family:monospace;">${time}</span>
-                <span style="font-size:10.5px;color:#a16207;">#${ev.switchCount || (idx + 1)}</span>
+                <span>${escHtml(meta.label)}</span>
+                <span>${time}</span>
+                <span></span>
             </div>`;
     }).join('');
 
     return `
-        <details style="margin-bottom:18px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:14px 16px;" open>
-            <summary style="cursor:pointer;font-size:12.5px;font-weight:700;color:#92400e;display:flex;align-items:center;gap:6px;list-style:none;">
-                <i data-lucide="shield-alert" style="width:14px;height:14px;"></i>
-                Proctoring Timeline &nbsp;·&nbsp; ${events.length} event${events.length !== 1 ? 's' : ''}
+        <details class="pr">
+            <summary>
+                <i data-lucide="shield-alert"></i>
+                Left the test page: ${events.length} time${events.length !== 1 ? 's' : ''}
             </summary>
-            <div style="margin-top:10px;">${rows}</div>
+            <div>${rows}</div>
         </details>
     `;
 }
@@ -2321,235 +2258,198 @@ function cbtPupilOrder(reviewData, resultMeta) {
     return { list: resultMeta.sectioned ? cbtSectionOrder(shown) : shown, asSeen: true };
 }
 
-// ── View a pupil's full attempt ──────────────────────────────────────────
-// Opens a modal showing every question from that submission — the pupil's
-// answer vs. the correct one, in the order they appeared on the pupil's
-// screen — plus a summary header (score, time taken, tab switches) and,
-// now, the full chronological proctoring timeline (every tab-switch /
-// focus-loss event, not just the running count). Any question the pupil
-// flagged is marked and, if scrollToFlagged is true (i.e. opened via the
-// Flagged badge rather than the score), the view jumps straight to it.
-async function viewPupilAttempt(resultId, scrollToFlagged) {
-    const resultMeta = _cbtResultMap.get(resultId);
-    const pupilName  = resultMeta?.pupilName || 'Pupil';
+// ── Review and mark one pupil's attempt (full screen) ──────────────────────
+const cbtReviewState = it => it.type === 'theory'
+    ? (it.pending ? 'wait' : it.earned >= it.marks ? 'ok' : it.earned > 0 ? 'part' : 'bad')
+    : (it.isCorrect ? 'ok' : it.pupilAnswer ? 'bad' : 'skip');
+const CBT_STATE_LABEL = { ok: 'Correct', bad: 'Wrong', part: 'Part marks', wait: 'Needs marking', skip: 'Not answered' };
 
-    const overlay = document.createElement('div');
-    overlay.style.cssText = `
-        position: fixed; top: 0; right: 0; bottom: 0; left: 0; inset: 0; z-index: 99999;
-        background: rgba(15,23,42,0.7);
-        display: flex; align-items: center; justify-content: center;
-        padding: 20px; backdrop-filter: blur(3px);
-    `;
-
-    const box = document.createElement('div');
-    box.style.cssText = `
-        background: #ffffff; border-radius: 18px;
-        padding: 28px; max-width: 700px; width: 100%;
-        max-height: 86vh; overflow-y: auto;
-        box-shadow: 0 20px 60px rgba(0,0,0,0.25);
-        font-family: 'DM Sans', sans-serif;
-    `;
-
-    // ── Header: pupil name + summary stats (already have this data in
-    //    _cbtResultMap — no Firestore round trip needed for it) ──────────
-    let headerStatsHTML = '';
-    if (resultMeta) {
-        const mins = resultMeta.timeTakenSec != null ? Math.floor(resultMeta.timeTakenSec / 60) : null;
-        const secs = resultMeta.timeTakenSec != null ? resultMeta.timeTakenSec % 60 : null;
-        const timeStr = resultMeta.timeTakenSec != null
-            ? `${mins}m ${secs}s`
-            : 'No timer';
-        const submittedStr = resultMeta.submittedAt?.toDate
-            ? resultMeta.submittedAt.toDate().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })
-            : '—';
-
-        headerStatsHTML = `
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin-bottom:18px;">
-                <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;text-align:center;">
-                    <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;">Score</div>
-                    <div style="font-size:15px;font-weight:800;color:#0f172a;">${resultMeta.score}/${resultMeta.total}</div>
+function cbtReviewQuestion(item, num, material) {
+    const state = cbtReviewState(item);
+    const label = item.type === 'theory' && state !== 'wait' ? `${item.earned} of ${item.marks}` : CBT_STATE_LABEL[state];
+    let body = '';
+    if (item.type === 'theory') {
+        if (item.gapTemplate) body += `<p class="rvw-sentence">${escHtml(String(item.gapTemplate).replace(/\{\{(\d+)\}\}/g, (m, g) => '(' + (Number(g) + 1) + ') ______'))}</p>`;
+        body += (item.items || []).map((it, ii) => `
+            <div class="rvw-written">
+                ${it.label ? `<div class="rvw-label">${escHtml(it.label)}</div>` : ''}
+                <div class="rvw-ans">${it.answer ? escHtml(it.answer) : '<em>No answer</em>'}</div>
+                ${(it.accepted || []).length ? `<div class="rvw-key">Accepted: ${escHtml(it.accepted.join(' / '))}</div>` : ''}
+                <div class="rvw-mark">
+                    <input type="number" class="cbt-mark-input" aria-label="Marks" data-qi="${item.index}" data-ii="${ii}" min="0" max="${it.max}" step="0.5" value="${it.pending ? '' : it.earned}" placeholder="–">
+                    <span>/ ${it.max}</span>
+                    <button type="button" data-give="0">Zero</button>
+                    <button type="button" data-give="${it.max / 2}">Half</button>
+                    <button type="button" data-give="${it.max}">Full</button>
+                    ${it.auto && !it.pending ? '<small>Marked automatically</small>' : ''}
                 </div>
-                <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;text-align:center;">
-                    <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;">Percentage</div>
-                    <div style="font-size:15px;font-weight:800;color:${resultMeta.percentage >= 50 ? '#16a34a' : '#dc2626'};">${resultMeta.percentage}%</div>
-                </div>
-                <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;text-align:center;">
-                    <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;">Grade</div>
-                    <div style="font-size:15px;font-weight:800;color:#0f172a;">${resultMeta.grade}</div>
-                </div>
-                <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;text-align:center;">
-                    <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;">Time Taken</div>
-                    <div style="font-size:13px;font-weight:700;color:#0f172a;">${timeStr}</div>
-                </div>
-                <div style="background:#f8fafc;border-radius:10px;padding:10px 12px;text-align:center;">
-                    <div style="font-size:10.5px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.05em;">Tab Switches</div>
-                    <div style="font-size:13px;font-weight:700;color:${(resultMeta.tabSwitches || 0) > 3 ? '#dc2626' : '#0f172a'};">${resultMeta.tabSwitches || 0}</div>
-                </div>
-            </div>
-            <div style="font-size:11.5px;color:#94a3b8;margin-bottom:18px;">Submitted ${submittedStr}${resultMeta.resitNo > 0 ? ' · Retake ' + resultMeta.resitNo : ''}</div>
-            ${cbtPreviousAttemptsHtml(resultMeta.previousAttempts)}
-        `;
+            </div>`).join('');
+        if (item.modelAnswer) body += `<div class="rvw-guide"><strong>Marking guide</strong>${escHtml(item.modelAnswer)}</div>`;
+    } else {
+        body = '<ul class="rvw-opts">' + ['A', 'B', 'C', 'D'].map(l => {
+            const text = item['option' + l];
+            if (!text) return '';
+            const mine = item.pupilAnswer === l, right = item.correctAnswer === l;
+            const note = mine && right ? 'Pupil chose this, correct' : mine ? 'Pupil’s answer' : right ? 'Correct answer' : '';
+            return `<li class="${right ? 'is-right' : mine ? 'is-wrong' : ''}"><b>${l}</b><span>${escHtml(text)}</span>${note ? `<em>${note}</em>` : ''}</li>`;
+        }).join('') + '</ul>';
     }
+    return `<article class="rvw-q" id="rvw-q-${item.index}" data-state="${state}" data-flag="${item.flagged ? 1 : 0}">
+        <header><span>Question ${num}</span>${item.flagged ? '<i class="rvw-tag is-wait">Flagged</i>' : ''}<i class="rvw-tag is-${state}">${label}</i></header>
+        ${material}<p class="rvw-text">${escHtml(item.questionText)}</p>${body}</article>`;
+}
 
-    box.innerHTML = `
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:6px;gap:12px;">
-            <div style="min-width:0;">
-                <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 2px;">
-                    <i data-lucide="file-text" style="width:16px;height:16px;vertical-align:-3px;color:#1a56db;"></i>
-                    Full Attempt Review
-                </h3>
-                <p style="font-size:12.5px;color:#64748b;margin:0;">${escHtml(pupilName)}</p>
-            </div>
-            <button id="cbt-attempt-close" style="
-                width:30px;height:30px;border-radius:50%;border:none;
-                background:#eef2f7;color:#475569;display:flex;align-items:center;
-                justify-content:center;cursor:pointer;flex-shrink:0;">
-                <i data-lucide="x" style="width:15px;height:15px;"></i>
-            </button>
-        </div>
-        ${headerStatsHTML}
-        <div id="cbt-proctoring-timeline">
-            <div style="text-align:center;padding:10px;color:#94a3b8;font-size:12px;">Loading proctoring log…</div>
-        </div>
-        <div id="cbt-attempt-body">${cbtAttemptSkeleton(resultMeta ? resultMeta.testId : null)}</div>
-    `;
+function cbtMaterialHtml(p) {
+    if (!p) return '';
+    const image = /^https?:\/\//i.test(p.imageUrl || '') ? `<img src="${escHtml(p.imageUrl)}" alt="">` : '';
+    return `<details class="rvw-material"><summary>${escHtml(p.title || 'Material')}</summary>${image}<div>${escHtml(p.text || '')}</div></details>`;
+}
 
-    overlay.appendChild(box);
-    document.body.appendChild(overlay);
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+async function viewPupilAttempt(resultId, scrollToFlagged) {
+    const meta = _cbtResultMap.get(resultId);
+    if (!meta) return;
+    const order = cbtSortResults(_cbtResultsCache.results, _cbtResultsCache.sortBy).map(r => r.id);
+    const at = order.indexOf(resultId);
+    const fmtDate = meta.submittedAt?.toDate?.().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) || '—';
+    const time = meta.timeTakenSec != null ? `${Math.floor(meta.timeTakenSec / 60)}m ${meta.timeTakenSec % 60}s` : 'Not timed';
 
-    function close() { document.body.removeChild(overlay); }
-    document.getElementById('cbt-attempt-close').addEventListener('click', close);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    const root = document.createElement('div');
+    root.className = 'rvw';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-label', 'Review attempt');
+    root.innerHTML = `
+        <header class="rvw-top">
+            <button type="button" class="rvw-btn" data-r="close">Close</button>
+            <div class="rvw-who"><strong>${escHtml(meta.pupilName || 'Pupil')}</strong><span>Pupil ${at + 1} of ${order.length}</span></div>
+            <button type="button" class="rvw-btn" data-r="prev" aria-label="Previous pupil" ${at <= 0 ? 'disabled' : ''}>‹</button>
+            <button type="button" class="rvw-btn" data-r="next" aria-label="Next pupil" ${at >= order.length - 1 ? 'disabled' : ''}>›</button>
+        </header>
+        <div class="rvw-scroll"><div class="rvw-grid">
+            <aside class="rvw-side">
+                <div class="rvw-score"><b>${meta.percentage}%</b><span>${meta.score} of ${meta.total} marks · Grade ${escHtml(meta.grade || '')}</span></div>
+                <dl>
+                    <div><dt>Submitted</dt><dd>${fmtDate}</dd></div>
+                    <div><dt>Time taken</dt><dd>${time}</dd></div>
+                    <div><dt>Left the page</dt><dd>${meta.tabSwitches || 0}</dd></div>
+                    ${meta.resitNo > 0 ? `<div><dt>Retake</dt><dd>${Number(meta.resitNo)}</dd></div>` : ''}
+                </dl>
+                <nav class="rvw-map" aria-label="Questions"></nav>
+                <div class="rvw-log"></div>
+                ${cbtPreviousAttemptsHtml(meta.previousAttempts)}
+            </aside>
+            <main>
+                <div class="glide rvw-filter"></div>
+                <div class="rvw-list">${cbtAttemptSkeleton(meta.testId)}</div>
+            </main>
+        </div></div>
+        <footer class="rvw-foot" hidden>
+            <span class="rvw-status"></span>
+            <button type="button" id="cbt-save-marks" class="rvw-btn">Save marks</button>
+            ${at < order.length - 1 ? '<button type="button" class="rvw-btn is-primary" data-r="savenext">Save and next pupil</button>' : ''}
+        </footer>`;
+    document.body.appendChild(root);
+    document.body.style.overflow = 'hidden';
 
-    const timelineEl = document.getElementById('cbt-proctoring-timeline');
-    const bodyEl     = document.getElementById('cbt-attempt-body');
+    let dirty = false;
+    const close = () => { root.remove(); document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); };
+    const leave = async then => {
+        if (dirty && !await cbtShowConfirmDialog({ title: 'Leave without saving?', message: 'The marks you typed for this pupil have not been saved.', confirmLabel: 'Leave', cancelLabel: 'Stay', confirmColor: '#dc2626' })) return;
+        close();
+        if (then) then();
+    };
+    const onKey = e => { if (e.key === 'Escape' && !document.querySelector('.dlg')) leave(); };
+    document.addEventListener('keydown', onKey);
 
-    // Fetch the proctoring timeline and the question-by-question review in
-    // parallel — they're independent queries against different collections.
-    const [proctoringEvents] = await Promise.all([
-        resultMeta ? cbtFetchProctoringEvents(resultMeta.testId, resultMeta.pupilId) : Promise.resolve([]),
-        (async () => {
-            try {
-                const reviewSnap = await db.collection('cbt_reviews')
-                    .where('resultId', '==', resultId)
-                    .limit(1)
-                    .get();
+    const list = root.querySelector('.rvw-list');
+    let reviewDoc = null;
+    const save = async nextId => {
+        const ok = await cbtSaveTheoryMarks(reviewDoc, resultId, meta, root, close);
+        if (ok && nextId) viewPupilAttempt(nextId);
+    };
+    root.addEventListener('click', e => {
+        const give = e.target.closest('[data-give]');
+        if (give) {
+            const input = give.parentElement.querySelector('input');
+            input.value = give.dataset.give;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return;
+        }
+        const jump = e.target.closest('[data-jump]');
+        if (jump) {
+            const el = root.querySelector('#rvw-q-' + jump.dataset.jump);
+            if (el.hidden) root.querySelector('.rvw-filter button').click();
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
+        const act = e.target.closest('[data-r]')?.dataset.r;
+        if (act === 'close') leave();
+        if (act === 'prev') leave(() => viewPupilAttempt(order[at - 1]));
+        if (act === 'next') leave(() => viewPupilAttempt(order[at + 1]));
+        if (act === 'savenext') save(order[at + 1]);
+        if (e.target.id === 'cbt-save-marks') save();
+    });
+    root.addEventListener('input', e => {
+        if (!e.target.classList.contains('cbt-mark-input')) return;
+        dirty = true;
+        root.querySelector('.rvw-status').textContent = 'Unsaved marks';
+    });
 
-                if (reviewSnap.empty) {
-                    bodyEl.innerHTML = `<p style="text-align:center;color:#94a3b8;padding:20px;">No review data found for this submission.</p>`;
-                    return;
-                }
+    cbtFetchProctoringEvents(meta.testId, meta.pupilId).then(ev => {
+        root.querySelector('.rvw-log').innerHTML = cbtRenderProctoringTimeline(ev);
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    });
 
-                const reviewDoc  = reviewSnap.docs[0];
-                const reviewData = reviewDoc.data().answers || [];
-                const letters = ['A','B','C','D'];
-                const keys    = ['optionA','optionB','optionC','optionD'];
-                const hasTheory = reviewData.some(it => it.type === 'theory');
-
-                const { list, asSeen } = cbtPupilOrder(reviewData, resultMeta);
-                const split = list.some(it => it.type === 'theory') && list.some(it => it.type !== 'theory');
-                const secOf = it => it.type === 'theory' ? 'B' : 'A';
-                const numbers = list.map((it, i) => split ? list.slice(0, i + 1).filter(x => secOf(x) === secOf(it)).length : i + 1);
-                const flaggedNos = list.map((it, i) => it.flagged ? (split ? secOf(it) : '') + numbers[i] : 0).filter(Boolean);
-                const flagNote = flaggedNos.length
-                    ? `<div style="font-size:12.5px;font-weight:700;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 12px;margin-bottom:14px;">Flagged by pupil: Question${flaggedNos.length > 1 ? 's' : ''} ${flaggedNos.join(', ')}</div>`
-                    : '';
-                const orderNote = `<p style="font-size:11.5px;color:#64748b;margin:0 0 10px;">${asSeen
-                    ? 'Question numbers and option letters match what the pupil saw.'
-                    : 'This older submission is shown in the test’s original order.'}</p>`;
-
-                bodyEl.innerHTML = orderNote + flagNote + list.map((item, i) => {
-                    const isFlagged = !!item.flagged;
-                    const heading = split && numbers[i] === 1
-                        ? `<h4 style="margin:18px 0 10px;font-size:14px;color:#0f172a;">Section ${secOf(item)}: ${secOf(item) === 'A' ? 'Objective' : 'Theory'}</h4>` : '';
-                    const wrapStart = `${heading}
-                        <div class="${isFlagged ? 'cbt-attempt-flagged' : ''}"
-                             style="border:1px solid ${isFlagged ? '#fde68a' : '#e2e8f0'};background:${isFlagged ? '#fffbeb' : '#ffffff'};border-radius:12px;padding:16px;margin-bottom:14px;">`;
-                    const flagBadge = isFlagged ? '<span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:#fef3c7;color:#92400e;"><i data-lucide="flag" style="width:10px;height:10px;vertical-align:-1px;"></i> Flagged</span>' : '';
-
-                    if (item.type === 'theory') {
-                        const itemsHtml = (item.items || []).map((it, ii) => `
-                            <div style="border:1.5px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#f8fafc;">
-                                ${it.label ? `<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px;">${escHtml(it.label)}</div>` : ''}
-                                <div style="font-size:13.5px;color:#0f172a;white-space:pre-wrap;word-break:break-word;">${it.answer ? escHtml(it.answer) : '<em style="color:#94a3b8;">No answer</em>'}</div>
-                                ${(it.accepted || []).length ? `<div style="font-size:11.5px;color:#16a34a;margin-top:4px;">Accepted: ${escHtml(it.accepted.join(' / '))}</div>` : ''}
-                                <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap;">
-                                    <label style="font-size:12px;font-weight:700;color:#475569;">Marks</label>
-                                    <input type="number" class="cbt-mark-input" data-qi="${item.index}" data-ii="${ii}" min="0" max="${it.max}" step="0.5"
-                                           value="${it.pending ? '' : it.earned}" placeholder="–"
-                                           style="width:70px;padding:6px 8px;border:1.5px solid ${it.pending ? '#f59e0b' : '#cbd5e1'};border-radius:8px;font-size:13px;">
-                                    <span style="font-size:12px;color:#64748b;">out of ${it.max}</span>
-                                    <span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:9999px;${it.pending ? 'background:#fef3c7;color:#92400e;' : it.auto ? 'background:#dbeafe;color:#1e40af;' : 'background:#dcfce7;color:#14532d;'}">${it.pending ? 'Needs marking' : it.auto ? 'Auto-marked' : 'Marked'}</span>
-                                </div>
-                            </div>`).join('');
-                        return `${wrapStart}
-                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${numbers[i]}</span>
-                                <span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:#ede9fe;color:#5b21b6;">Written · ${item.marks} mark${item.marks === 1 ? '' : 's'}</span>
-                                ${flagBadge}
-                            </div>
-                            <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:10px;line-height:1.5;">${escHtml(item.questionText)}</div>
-                            ${item.gapTemplate ? `<div style="font-size:12.5px;color:#475569;margin-bottom:10px;">${escHtml(String(item.gapTemplate).replace(/\{\{(\d+)\}\}/g, (m, g) => '(' + (Number(g) + 1) + ') ____'))}</div>` : ''}
-                            ${itemsHtml}
-                            ${item.modelAnswer ? `<div style="font-size:12.5px;color:#0f766e;background:#f0fdfa;border-radius:8px;padding:8px 10px;margin-top:4px;"><strong>Marking guide:</strong> ${escHtml(item.modelAnswer)}</div>` : ''}
-                        </div>`;
-                    }
-
-                    let optionsHTML = '';
-                    keys.forEach((key, ki) => {
-                        if (!item[key]) return;
-                        const letter     = letters[ki];
-                        const isPupil    = item.pupilAnswer === letter;
-                        const isCorrect  = item.correctAnswer === letter;
-                        let extraStyle = '';
-                        if (isCorrect)                    extraStyle = 'border-color:#16a34a;background:#f0fdf4;color:#14532d;';
-                        else if (isPupil && !isCorrect)   extraStyle = 'border-color:#dc2626;background:#fef2f2;color:#7f1d1d;';
-                        optionsHTML += `
-                            <div style="display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;border:1.5px solid #e2e8f0;margin-bottom:6px;font-size:13px;${extraStyle}">
-                                <span style="width:22px;height:22px;min-width:22px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;">${letter}</span>
-                                <span>${escHtml(item[key])}</span>
-                                ${isCorrect ? '<span style="margin-left:auto;font-size:10.5px;font-weight:700;color:#16a34a;">Correct</span>' : ''}
-                                ${isPupil && !isCorrect ? '<span style="margin-left:auto;font-size:10.5px;font-weight:700;color:#dc2626;">Pupil&rsquo;s answer</span>' : ''}
-                            </div>`;
-                    });
-
-                    const statusLabel = item.isCorrect ? 'Correct' : item.pupilAnswer ? 'Incorrect' : 'Skipped';
-                    const statusColor = item.isCorrect ? '#16a34a' : item.pupilAnswer ? '#dc2626' : '#94a3b8';
-
-                    return `${wrapStart}
-                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                                <span style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em;">Question ${numbers[i]}</span>
-                                <span style="font-size:10.5px;font-weight:700;padding:2px 9px;border-radius:9999px;background:${statusColor}1a;color:${statusColor};">${statusLabel}</span>
-                                ${flagBadge}
-                            </div>
-                            <div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:12px;line-height:1.5;">${escHtml(item.questionText)}</div>
-                            ${optionsHTML}
-                        </div>`;
-                }).join('');
-
-                if (hasTheory) {
-                    const bar = document.createElement('div');
-                    bar.style.cssText = 'position:sticky;bottom:-28px;background:#fff;padding:12px 0 4px;border-top:1px solid #e2e8f0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
-                    bar.innerHTML = `<button type="button" id="cbt-save-marks" class="btn tp-btn-primary" style="padding:9px 18px;font-size:13px;">Save marks</button>
-                                     <span style="font-size:12px;color:#64748b;">Leave a box empty to keep that answer waiting. Auto-marked boxes can be overridden.</span>`;
-                    bodyEl.appendChild(bar);
-                    bar.querySelector('#cbt-save-marks').addEventListener('click', () => cbtSaveTheoryMarks(reviewDoc, resultId, resultMeta, bodyEl, close));
-                }
-            } catch (err) {
-                console.error('Error loading pupil attempt:', err);
-                bodyEl.innerHTML = `<p style="text-align:center;color:#dc2626;padding:20px;">Failed to load this attempt.</p>`;
+    try {
+        const snap = await db.collection('cbt_reviews').where('resultId', '==', resultId).limit(1).get();
+        if (snap.empty) { list.innerHTML = '<p class="rvw-empty">No answers were saved for this submission.</p>'; return; }
+        reviewDoc = snap.docs[0];
+        const { list: items, asSeen } = cbtPupilOrder(reviewDoc.data().answers || [], meta);
+        const passages = _cbtTestMap.get(meta.testId)?.passages || [];
+        const split = items.some(i => i.type === 'theory') && items.some(i => i.type !== 'theory');
+        let html = '', map = '', section = '', num = 0;
+        items.forEach(item => {
+            const sec = !split ? '' : item.type === 'theory' ? 'B: Theory' : 'A: Objective';
+            if (sec !== section) {
+                section = sec; num = 0;
+                html += `<h4>Section ${sec}</h4>`;
+                map += `<h5>Section ${sec}</h5>`;
             }
-        })()
-    ]);
+            num++;
+            html += cbtReviewQuestion(item, num, cbtMaterialHtml(passages.find(p => p.id === item.passageId)));
+            map += `<button type="button" data-jump="${item.index}" class="is-${cbtReviewState(item)}${item.flagged ? ' is-flag' : ''}" title="${CBT_STATE_LABEL[cbtReviewState(item)]}${item.flagged ? ', flagged' : ''}">${num}</button>`;
+        });
+        list.innerHTML = (asSeen ? '' : '<p class="rvw-note">This older submission is shown in the test’s original order.</p>') + html + '<p class="rvw-empty" hidden>Nothing to show here.</p>';
+        root.querySelector('.rvw-map').innerHTML = map;
 
-    timelineEl.innerHTML = cbtRenderProctoringTimeline(proctoringEvents);
-
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-
-    if (scrollToFlagged) {
-        const firstFlagged = bodyEl.querySelector('.cbt-attempt-flagged');
-        if (firstFlagged) firstFlagged.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const count = fn => items.filter(fn).length;
+        const filters = [
+            ['All', items.length, () => true],
+            ['To mark', count(i => i.pending), q => q.dataset.state === 'wait'],
+            ['Missed', count(i => ['bad', 'skip', 'part'].includes(cbtReviewState(i))), q => ['bad', 'skip', 'part'].includes(q.dataset.state)],
+            ['Flagged', count(i => i.flagged), q => q.dataset.flag === '1']
+        ];
+        const bar = root.querySelector('.rvw-filter');
+        bar.innerHTML = '<i class="glide__thumb" aria-hidden="true"></i>' + filters.map((f, i) => `<button type="button" data-f="${i}">${f[0]} <small>${f[1]}</small></button>`).join('');
+        const apply = n => {
+            bar.style.setProperty('--n', filters.length);
+            bar.style.setProperty('--i', n);
+            bar.querySelectorAll('button').forEach((b, i) => { b.classList.toggle('is-active', i === n); b.setAttribute('aria-pressed', String(i === n)); });
+            list.querySelectorAll('.rvw-q').forEach(q => { q.hidden = !filters[n][2](q); });
+            list.querySelector('.rvw-empty').hidden = !!list.querySelector('.rvw-q:not([hidden])');
+            list.querySelectorAll('h4').forEach(h => {
+                let el = h.nextElementSibling, any = false;
+                for (; el && el.classList.contains('rvw-q'); el = el.nextElementSibling) any = any || !el.hidden;
+                h.hidden = !any;
+            });
+        };
+        bar.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(Number(b.dataset.f)); });
+        apply(0);
+        root.querySelector('.rvw-foot').hidden = !items.some(i => i.type === 'theory');
+        if (scrollToFlagged) list.querySelector('.rvw-q[data-flag="1"]')?.scrollIntoView({ block: 'start' });
+    } catch (err) {
+        console.error('Error loading pupil attempt:', err);
+        list.innerHTML = '<p class="rvw-empty">This attempt could not be loaded. Close it and try again.</p>';
     }
 }
 
@@ -2620,7 +2520,8 @@ async function cbtSaveTheoryMarks(reviewDoc, resultId, resultMeta, bodyEl, close
 
         window.showToast?.(pendingMarks > 0 ? 'Marks saved. Some answers are still waiting.' : 'Marks saved. Result is final.', 'success', 5000);
         closeFn();
-        await viewCbtResults(resultMeta.testId, resultMeta.testTitle);
+        await viewCbtResults(resultMeta.testId, _cbtViewed.title);
+        return true;
     } catch (err) {
         console.error('Error saving marks:', err);
         window.showToast?.('Failed to save marks: ' + err.message, 'danger', 8000);
@@ -2680,17 +2581,16 @@ async function cbtRefreshResitData(testId) {
 function cbtRetakeCellHtml(r) {
     const g = _cbtResitMap.get(r.pupilId);
     const btn = (action, label, colour) => `
-        <button class="cbt-mgr-btn" data-action="${action}" data-pupil-id="${escHtml(r.pupilId)}"
-            style="padding:4px 10px;font-size:11.5px;${colour ? 'color:' + colour + ';' : ''}">${label}</button>`;
+        <button class="cbt-mgr-btn" data-action="${action}" data-pupil-id="${escHtml(r.pupilId)}">${label}</button>`;
     if (g && g.status === 'open') {
-        return `<div style="font-size:11px;font-weight:700;color:#b45309;margin-bottom:4px;">Waiting for pupil</div>`
+        return `<div>Waiting for pupil</div>`
             + (g.canCancel ? btn('cancel-resit', 'Cancel', '#dc2626') : '');
     }
     if (g && g.status === 'started') {
-        return `<div style="font-size:11px;font-weight:700;color:#1d4ed8;">Retaking now</div>`;
+        return `<div>Retaking now</div>`;
     }
     const tag = (Number(r.resitNo) > 0)
-        ? `<div style="font-size:10.5px;color:#64748b;margin-bottom:4px;">Retaken ${escHtml(String(r.resitNo))}x</div>` : '';
+        ? `<div>Retaken ${escHtml(String(r.resitNo))}x</div>` : '';
     return tag + btn('grant-resit', 'Allow retake');
 }
 
@@ -2706,9 +2606,9 @@ function cbtPreviousAttemptsHtml(list) {
         }
         return `<li>Attempt ${i + 1}: ${escHtml(String(a.score))}/${escHtml(String(a.total))} (${escHtml(String(a.percentage))}%) ${escHtml(a.grade || '')}, ${escHtml(fmt(a.submittedAt))}</li>`;
     }).join('');
-    return `<div style="margin:0 0 16px;padding:10px 14px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;">
-        <strong style="color:#0f172a;">Earlier attempts (replaced by this one)</strong>
-        <ul style="margin:6px 0 0 18px;padding:0;">${rows}</ul></div>`;
+    return `<div class="pr">
+        <strong>Earlier attempts (replaced by this one)</strong>
+        <ul>${rows}</ul></div>`;
 }
 
 async function cbtRenderResitPanel() {
@@ -2717,26 +2617,26 @@ async function cbtRenderResitPanel() {
     const waiting = [];
     _cbtResitMap.forEach((g, pid) => { if (g.status === 'open' || g.status === 'started') waiting.push(g); });
 
-    let html = `<h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1rem;font-weight:800;color:#0f172a;margin:0 0 4px;">Retakes</h3>
-        <p style="font-size:12.5px;color:#64748b;margin:0 0 14px;line-height:1.5;">
+    let html = `<h3>Retakes</h3>
+        <p>
         Use <strong>Allow retake</strong> in the table above after a pupil submitted by mistake. If a pupil's device switched off and they never handed in, use <strong>Allow fresh start</strong> below.
         The new score replaces the old one, and the old attempt is kept on record.</p>`;
 
     if (_cbtResitError) {
-        html += `<div style="padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px;margin-bottom:12px;">
+        html += `<div>
             Retake information could not be loaded: ${escHtml(_cbtResitError)}</div>`;
     }
 
     const now = Date.now();
     const timerMin = Number(_cbtTestMap.get(_cbtViewed.id)?.timerMinutes) || 0;
     const row = (name, note, btnHtml) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9;flex-wrap:wrap;">
-            <div><div style="font-weight:700;font-size:13.5px;color:#0f172a;">${escHtml(name)}</div>
-            <div style="font-size:11.5px;color:#64748b;">${note}</div></div>${btnHtml}</div>`;
+        <div>
+            <div><div>${escHtml(name)}</div>
+            <div>${note}</div></div>${btnHtml}</div>`;
 
-    html += `<div style="font-size:12px;font-weight:700;color:#475569;margin:10px 0 2px;">Started but not handed in</div>`;
+    html += `<div>Started but not handed in</div>`;
     if (!_cbtUnfinished.length) {
-        html += `<div style="font-size:12.5px;color:#94a3b8;padding:6px 0;">None.</div>`;
+        html += `<div>None.</div>`;
     } else {
         html += _cbtUnfinished.map(a => {
             const started = a.startedAt && a.startedAt.toDate ? a.startedAt.toDate() : null;
@@ -2745,17 +2645,17 @@ async function cbtRenderResitPanel() {
                 + `, ${escHtml(String(a.answers ? Object.keys(a.answers).length : 0))} answered`
                 + (over ? ', time has run out' : '');
             return row(a.pupilName || 'Pupil', note,
-                `<button class="cbt-mgr-btn" data-fresh-start="${escHtml(a.pupilId)}" style="padding:5px 12px;font-size:12px;">Allow fresh start</button>`);
+                `<button class="cbt-mgr-btn" data-fresh-start="${escHtml(a.pupilId)}">Allow fresh start</button>`);
         }).join('');
     }
 
-    html += `<div style="font-size:12px;font-weight:700;color:#475569;margin:16px 0 2px;">Retakes allowed, not yet finished</div>`;
+    html += `<div>Retakes allowed, not yet finished</div>`;
     if (!waiting.length) {
-        html += `<div style="font-size:12.5px;color:#94a3b8;padding:6px 0;">None.</div>`;
+        html += `<div>None.</div>`;
     } else {
         html += waiting.map(g => row(_cbtPupilNames.get(g.pupilId) || 'Pupil',
             g.status === 'started' ? 'Retake in progress' : 'Waiting for the pupil to open it',
-            g.canCancel ? `<button class="cbt-mgr-btn" data-cancel-panel="${escHtml(g.pupilId)}" style="padding:5px 12px;font-size:12px;color:#dc2626;">Cancel</button>` : '')).join('');
+            g.canCancel ? `<button class="cbt-mgr-btn" data-cancel-panel="${escHtml(g.pupilId)}">Cancel</button>` : '')).join('');
     }
     box.innerHTML = html;
 
@@ -3061,53 +2961,51 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         .sort((a, b) => (String(b.subject) === String(test.subject)) - (String(a.subject) === String(test.subject)));
 
     const overlay = document.createElement('div');
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.7);display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(3px);';
-    const sel = 'padding:8px 10px;border-radius:8px;border:1.5px solid #e2e8f0;font-size:13px;width:100%;background:#fff;color:#0f172a;';
-    const lab = 'font-size:11.5px;font-weight:700;color:#475569;display:block;margin-bottom:4px;';
+    overlay.className = 'dlg dlg--wide';
     overlay.innerHTML = `
-      <div style="background:#fff;border-radius:18px;max-width:760px;width:100%;max-height:92vh;overflow:auto;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:'DM Sans',sans-serif;">
-        <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 4px;">Send scores to Results</h3>
-        <p style="font-size:12.5px;color:#64748b;margin:0 0 16px;line-height:1.5;">
+      <div class="dlg__box">
+        <h3>Send scores to Results</h3>
+        <p>
           ${escHtml(test.title || 'Test')} for ${escHtml(cls.name)}. Scores are saved in your Results draft exactly as the pupils scored them, unless you choose to scale them. Nothing is submitted to the admin until you do that yourself.</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:12px;">
-          <div><label style="${lab}">Count it as</label>
-            <select id="cbt-send-field" style="${sel}">
+        <div>
+          <div><label>Count it as</label>
+            <select id="cbt-send-field">
               ${CBT_COMPONENTS.map(c => `<option value="${c.key}">${c.label} (out of ${c.max})</option>`).join('')}</select></div>
-          <div><label style="${lab}">Subject</label>
-            <select id="cbt-send-subject" style="${sel}">
+          <div><label>Subject</label>
+            <select id="cbt-send-subject">
               ${matchSubject ? '' : '<option value="">Choose subject</option>'}
               ${subjects.map(s => `<option value="${escHtml(s)}" ${s === matchSubject ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}</select></div>
-          <div><label style="${lab}">Term</label>
-            <select id="cbt-send-term" style="${sel}">
+          <div><label>Term</label>
+            <select id="cbt-send-term">
               ${terms.map(t => `<option value="${t}" ${t === (test.term || settings.term) ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
         </div>
-        <div id="cbt-scale-row" style="margin-bottom:12px;">
-          <label style="${lab}">How to count the score</label>
-          <select id="cbt-send-scale" style="${sel}">
+        <div id="cbt-scale-row">
+          <label>How to count the score</label>
+          <select id="cbt-send-scale">
             <option value="asis">Use the score as it is (16 out of 20 becomes 16)</option>
             <option value="scale">Scale to the limit of the part (16 out of 20 becomes 48 out of 60)</option>
           </select></div>
         ${others.length ? `
-        <div style="border:1.5px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-bottom:12px;">
-          <div style="font-size:12.5px;font-weight:700;color:#0f172a;margin-bottom:2px;">Combine with other tests (optional)</div>
-          <div style="font-size:12px;color:#64748b;margin-bottom:8px;line-height:1.5;">Tick another test to add its marks to this one, for example an objective paper plus a theory paper that together make one Exam score.</div>
-          <div id="cbt-combine-list" style="display:grid;gap:4px;max-height:130px;overflow:auto;">
-            ${others.map(t => `<label style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:#334155;cursor:pointer;">
+        <div>
+          <div>Combine with other tests (optional)</div>
+          <div>Tick another test to add its marks to this one, for example an objective paper plus a theory paper that together make one Exam score.</div>
+          <div id="cbt-combine-list">
+            ${others.map(t => `<label>
               <input type="checkbox" class="cbt-combine-cb" value="${escHtml(t.id)}">
-              <span>${escHtml(t.title || 'Test')} <span style="color:#94a3b8;">(${escHtml(t.subject || 'No subject')})</span></span></label>`).join('')}
+              <span>${escHtml(t.title || 'Test')} <span>(${escHtml(t.subject || 'No subject')})</span></span></label>`).join('')}
           </div>
-          <div id="cbt-shares" style="margin-top:10px;"></div>
+          <div id="cbt-shares"></div>
           <label id="cbt-zero-row" style="display:none;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-top:8px;cursor:pointer;">
-            <input type="checkbox" id="cbt-send-zero" style="margin-top:2px;">
+            <input type="checkbox" id="cbt-send-zero">
             <span>If a pupil did not take one of these tests, count it as 0 (otherwise that pupil is skipped)</span></label>
         </div>` : ''}
-        <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#475569;margin-bottom:14px;cursor:pointer;">
-          <input type="checkbox" id="cbt-send-overwrite" style="margin-top:2px;">
+        <label>
+          <input type="checkbox" id="cbt-send-overwrite">
           <span>Replace scores that are already entered for pupils (typed by you, or from another test)</span></label>
-        <div id="cbt-send-preview" style="min-height:60px;"></div>
-        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap;">
-          <button id="cbt-send-cancel" style="padding:10px 20px;border-radius:9999px;border:1.5px solid #e2e8f0;background:#fff;color:#475569;font-size:14px;font-weight:600;cursor:pointer;">Cancel</button>
-          <button id="cbt-send-ok" disabled style="padding:10px 20px;border-radius:9999px;border:none;background:#1a56db;color:#fff;font-size:14px;font-weight:700;cursor:pointer;opacity:.5;">Send</button>
+        <div id="cbt-send-preview"></div>
+        <div>
+          <button id="cbt-send-cancel">Cancel</button>
+          <button id="cbt-send-ok" class="dlg__ok" disabled>Send</button>
         </div>
       </div>`;
     document.body.appendChild(overlay);
@@ -3146,13 +3044,12 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         const sug = cbtDefaultShares(totals, max);
         idList.forEach((id, i) => { shares[id] = sug[i]; });
         if (zero) zero.style.display = 'flex';
-        box.innerHTML = `<div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:4px;">Marks each test counts for (the total cannot go above ${max})</div>` +
+        box.innerHTML = `<div>Marks each test counts for (the total cannot go above ${max})</div>` +
             idList.map(id => {
                 const t = _cbtTestMap.get(id);
-                return `<div style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-bottom:4px;">
-                  <span style="flex:1;min-width:0;">${escHtml((t && t.title) || 'Test')}</span>
-                  <input type="number" class="cbt-share-in" data-id="${escHtml(id)}" min="0.5" step="0.5" value="${sug[idList.indexOf(id)]}"
-                    style="width:80px;padding:6px 8px;border-radius:8px;border:1.5px solid #e2e8f0;font-size:13px;"></div>`;
+                return `<div>
+                  <span>${escHtml((t && t.title) || 'Test')}</span>
+                  <input type="number" class="cbt-share-in" data-id="${escHtml(id)}" min="0.5" step="0.5" value="${sug[idList.indexOf(id)]}"></div>`;
             }).join('');
         box.querySelectorAll('.cbt-share-in').forEach(inp => inp.addEventListener('input', () => {
             shares[inp.dataset.id] = inp.value === '' ? NaN : Number(inp.value);
@@ -3164,8 +3061,8 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         const my = ++token;
         const v = read();
         const okBtn = $('#cbt-send-ok');
-        okBtn.disabled = true; okBtn.style.opacity = '.5';
-        $('#cbt-send-preview').innerHTML = '<div style="color:#94a3b8;font-size:13px;">Checking…</div>';
+        okBtn.disabled = true;
+        $('#cbt-send-preview').innerHTML = '<div>Checking…</div>';
         let plan;
         try { plan = await cbtBuildSendPlan({ test, testId, cls, ...v, rows }); }
         catch (e) { plan = { blocked: e.message || 'Could not check the scores.', items: [] }; }
@@ -3173,26 +3070,26 @@ async function cbtOpenSendToResults(testId, onlyPupilId) {
         current = plan;
         const toSend = plan.items.filter(i => i.action === 'send');
         if (plan.blocked) {
-            $('#cbt-send-preview').innerHTML = `<div style="padding:12px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;">${escHtml(plan.blocked)}</div>`;
+            $('#cbt-send-preview').innerHTML = `<div>${escHtml(plan.blocked)}</div>`;
             return;
         }
         const missing = Math.max(0, (window.allPupils || []).filter(p => p.class && p.class.id === cls.id).length - plan.items.length);
         $('#cbt-send-preview').innerHTML = `
-          <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">
-            <thead><tr style="text-align:left;color:#64748b;">
-              <th style="padding:6px 8px;">Pupil</th><th style="padding:6px 8px;">CBT score${plan.combined ? 's' : ''}</th>
-              <th style="padding:6px 8px;">Becomes (/${plan.comp.max})</th><th style="padding:6px 8px;">Note</th></tr></thead>
+          <div><table>
+            <thead><tr>
+              <th>Pupil</th><th>CBT score${plan.combined ? 's' : ''}</th>
+              <th>Becomes (/${plan.comp.max})</th><th>Note</th></tr></thead>
             <tbody>${plan.items.map(i => `
-              <tr style="border-top:1px solid #f1f5f9;${i.action === 'skip' ? 'opacity:.55;' : ''}">
-                <td style="padding:7px 8px;font-weight:600;">${escHtml(i.name)}</td>
-                <td style="padding:7px 8px;">${escHtml(i.display || '')}</td>
-                <td style="padding:7px 8px;font-weight:700;">${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</td>
-                <td style="padding:7px 8px;color:#64748b;">${escHtml(i.reason)}</td></tr>`).join('')}
+              <tr>
+                <td>${escHtml(i.name)}</td>
+                <td>${escHtml(i.display || '')}</td>
+                <td>${i.action === 'send' ? escHtml(String(i.value)) : 'Not sent'}</td>
+                <td>${escHtml(i.reason)}</td></tr>`).join('')}
             </tbody></table></div>
-          ${plan.info ? `<p style="font-size:12px;color:#475569;margin:10px 0 0;">${escHtml(plan.info)}</p>` : ''}
-          ${missing > 0 && !onlyPupilId ? `<p style="font-size:12px;color:#b45309;margin:10px 0 0;">${missing} pupil(s) in this class have no result for ${plan.combined ? 'any of these tests' : 'this test'}, so nothing is sent for them.</p>` : ''}`;
+          ${plan.info ? `<p>${escHtml(plan.info)}</p>` : ''}
+          ${missing > 0 && !onlyPupilId ? `<p>${missing} pupil(s) in this class have no result for ${plan.combined ? 'any of these tests' : 'this test'}, so nothing is sent for them.</p>` : ''}`;
         okBtn.textContent = toSend.length ? `Send ${toSend.length} score${toSend.length === 1 ? '' : 's'}` : 'Nothing to send';
-        okBtn.disabled = !toSend.length; okBtn.style.opacity = toSend.length ? '1' : '.5';
+        okBtn.disabled = !toSend.length; 
     }
 
     ['#cbt-send-subject', '#cbt-send-term', '#cbt-send-overwrite', '#cbt-send-scale']
