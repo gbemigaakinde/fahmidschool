@@ -266,34 +266,52 @@
     var ticks = '', nums = '';
     for (var i = 0; i < 60; i++) {
       var major = i % 5 === 0, a = i * 6 * Math.PI / 180;
-      var r1 = major ? 76 : 80, r2 = 85;
+      var r1 = major ? 85 : 90, r2 = 94;
       ticks += '<line x1="' + (100 + r1 * Math.sin(a)).toFixed(2) + '" y1="' + (100 - r1 * Math.cos(a)).toFixed(2) + '" x2="' + (100 + r2 * Math.sin(a)).toFixed(2) + '" y2="' + (100 - r2 * Math.cos(a)).toFixed(2) +
-        '" stroke="' + (major ? '#2c2f88' : '#b9bdd6') + '" stroke-width="' + (major ? 2.2 : 1) + '" stroke-linecap="round"/>';
+        '" stroke="' + (major ? '#15173a' : '#b4b6c4') + '" stroke-width="' + (major ? 2.4 : .8) + '" stroke-linecap="round"/>';
     }
     for (var h = 1; h <= 12; h++) {
       var b = h * 30 * Math.PI / 180;
-      nums += '<text x="' + (100 + 63 * Math.sin(b)).toFixed(2) + '" y="' + (100 - 63 * Math.cos(b)).toFixed(2) + '" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="700" fill="#15173a" font-family="Bricolage Grotesque Variable, Bricolage Grotesque, system-ui, sans-serif">' + h + '</text>';
+      nums += '<text x="' + (100 + 71 * Math.sin(b)).toFixed(2) + '" y="' + (100 - 71 * Math.cos(b)).toFixed(2) + '" text-anchor="middle" dominant-baseline="central" font-size="17" font-weight="700" fill="#15173a" font-family="Bricolage Grotesque Variable, Bricolage Grotesque, system-ui, sans-serif">' + h + '</text>';
     }
     return '<svg class="dxc-face" viewBox="0 0 200 200" role="img" aria-label="Analogue clock" id="dxc-face">' +
-      '<defs><linearGradient id="dxc-bez" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4db8"/><stop offset="1" stop-color="#1f2263"/></linearGradient>' +
-      '<radialGradient id="dxc-pl" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#eef0fb"/></radialGradient></defs>' +
-      '<circle cx="100" cy="100" r="98" fill="url(#dxc-bez)"/><circle cx="100" cy="100" r="93" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1"/>' +
-      '<circle cx="100" cy="100" r="89" fill="url(#dxc-pl)"/>' + ticks + nums +
-      '<text x="100" y="138" text-anchor="middle" font-size="7.5" font-weight="800" letter-spacing="2.2" fill="#8b90b4" font-family="system-ui, sans-serif">FAHMID</text>' +
-      '<g id="dxc-hour"><line x1="100" y1="108" x2="100" y2="56" stroke="#15173a" stroke-width="5.2" stroke-linecap="round"/></g>' +
-      '<g id="dxc-min"><line x1="100" y1="112" x2="100" y2="32" stroke="#2c2f88" stroke-width="3.6" stroke-linecap="round"/></g>' +
-      '<g id="dxc-sec"><line x1="100" y1="120" x2="100" y2="24" stroke="#d97706" stroke-width="1.6" stroke-linecap="round"/><circle cx="100" cy="100" r="4.4" fill="#d97706"/></g>' +
-      '<circle cx="100" cy="100" r="2" fill="#fff"/></svg>';
+      '<circle cx="100" cy="100" r="98" fill="#fff" stroke="#15173a" stroke-width="3"/>' + ticks + nums +
+      '<text x="100" y="138" text-anchor="middle" font-size="7" font-weight="700" letter-spacing="2.4" fill="#8d8fa3" font-family="system-ui, sans-serif">FAHMID</text>' +
+      '<g id="dxc-hour"><line x1="100" y1="110" x2="100" y2="52" stroke="#15173a" stroke-width="5.6" stroke-linecap="round"/></g>' +
+      '<g id="dxc-min"><line x1="100" y1="114" x2="100" y2="22" stroke="#15173a" stroke-width="3.4" stroke-linecap="round"/></g>' +
+      '<g id="dxc-sec"><line x1="100" y1="122" x2="100" y2="14" stroke="#c0262f" stroke-width="1.2" stroke-linecap="round"/><circle cx="100" cy="100" r="4.2" fill="#c0262f"/></g>' +
+      '<circle cx="100" cy="100" r="1.6" fill="#fff"/></svg>';
   }
+
+  /* Every digit gets a box as wide as the widest numeral of the display font, so nothing moves */
+  function fitDigits() {
+    var probe = document.createElement('span');
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font-size:100px;font-weight:700;letter-spacing:0;font-variant-numeric:lining-nums;font-family:var(--font-display)';
+    document.body.appendChild(probe);
+    var widest = 0;
+    for (var i = 0; i < 10; i++) { probe.textContent = String(i); widest = Math.max(widest, probe.getBoundingClientRect().width); }
+    probe.remove();
+    if (widest) document.documentElement.style.setProperty('--dx-digit-w', (Math.ceil(widest) / 100) + 'em');
+  }
+
+  var deck = { index: 0, placed: false, paused: false, timer: 0, items: [], sig: '' };
+  var DECK_MS = 7000;
 
   function ensureClockModal() {
     var m = $('dxm-clock'); if (m) return m;
     m = buildModal('dxm-clock', 'Clock and lessons in session', true,
-      '<div class="dxm-head"><h2>Clock</h2><p id="dxc-sub"></p></div>' +
-      '<div class="dxc"><div class="dxc-face-wrap">' + faceSvg() + '</div>' +
-        '<div class="dxc-digital"><b id="dxc-digital">--:--</b><span id="dxc-date"></span></div>' +
-        '<div class="dxc-section"><h3>In session now <small id="dxc-count"></small></h3><div id="dxc-body"></div></div>' +
+      '<div class="dxc">' +
+        '<section class="dxc-time" aria-label="Current time">' +
+          '<div class="dxc-face-wrap">' + faceSvg() + '</div>' +
+          '<div class="dxc-digital"><b id="dxc-digital" role="timer"></b><span id="dxc-date"></span><small id="dxc-sub"></small></div>' +
+        '</section>' +
+        '<section class="dxc-session" aria-labelledby="dxc-h">' +
+          '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><p id="dxc-count"></p></header>' +
+          '<div id="dxc-body"></div>' +
+        '</section>' +
       '</div>');
+    m.classList.add('dxm--full');
+    wireDeck(m.querySelector('#dxc-body'));
     return m;
   }
 
@@ -304,19 +322,25 @@
     set('dxc-hour', h * 30); set('dxc-min', mi * 6); set('dxc-sec', s * 6);
     var key = n.getHours() + ':' + n.getMinutes();
     if (key !== clk.minuteKey) { clk.minuteKey = key; paintClockText(n); renderLessons(n); }
+    /* the colon is lit for the first half of every second */
+    var colon = $('dxc-colon'); if (colon) colon.classList.toggle('is-off', ms >= 500);
     clk.raf = requestAnimationFrame(tickHands);
   }
 
-  function stopClock() { if (clk.raf) cancelAnimationFrame(clk.raf); clk.raf = 0; clk.minuteKey = ''; }
+  function stopClock() {
+    if (clk.raf) cancelAnimationFrame(clk.raf);
+    clk.raf = 0; clk.minuteKey = '';
+    clearInterval(deck.timer); deck.timer = 0;
+  }
 
   function paintClockText(n) {
     var h = n.getHours(), mi = n.getMinutes();
     var d = $('dxc-digital'); if (d) {
       var cells = function (v) { return String(v).padStart(2, '0').replace(/\d/g, '<i class="dx-digit">$&</i>'); };
-      d.innerHTML = cells((h % 12) || 12) + ':' + cells(mi) + ' ' + (h >= 12 ? 'PM' : 'AM');
+      d.innerHTML = '<span class="dxc-hm">' + cells((h % 12) || 12) + '<span class="dxc-colon" id="dxc-colon">:</span>' + cells(mi) + '</span><span class="dxc-ampm">' + (h >= 12 ? 'PM' : 'AM') + '</span>';
     }
     var dt = $('dxc-date'); if (dt) dt.textContent = DAYS[n.getDay()] + ', ' + n.getDate() + ' ' + MONTHS[n.getMonth()] + ' ' + n.getFullYear();
-    var sub = $('dxc-sub'); if (sub) sub.textContent = 'West Africa Time (Lagos)';
+    var sub = $('dxc-sub'); if (sub) sub.textContent = 'West Africa Time, Lagos';
   }
 
   async function loadTimetables(force) {
@@ -341,46 +365,176 @@
     }
   }
 
+  function hhmm(mins) {
+    mins = mins % 1440;
+    var v = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+    return TT.getClockPref() === '24' ? v : TT.fmt24to12(v);
+  }
+
+  function deckMessage(text) {
+    return '<div class="dxc-empty">' + text + '</div>';
+  }
+
   function renderLessons(n) {
-    var body = $('dxc-body'), count = $('dxc-count'); if (!body) return;
+    var body = $('dxc-body'), count = $('dxc-count');
     n = n || new Date();
-    if (clk.state === 'loading' || clk.state === 'idle') { body.innerHTML = '<div class="dxc-empty">Loading timetables…</div>'; return; }
-    if (clk.state === 'denied') { body.innerHTML = '<div class="dxc-empty">Firestore has not been told about the timetable yet.<br><button type="button" class="dx-link" data-dx-go="timetable">Open Timetable for the two rules to add</button></div>'; return; }
-    if (clk.state !== 'ready') { body.innerHTML = '<div class="dxc-empty">Timetables could not be loaded. Check your connection and reopen the clock.</div>'; return; }
-    if (!clk.classes.length) { body.innerHTML = '<div class="dxc-empty">No classes yet.</div>'; return; }
+    if (clk.state === 'loading' || clk.state === 'idle') {
+      if (body && !deck.items.length) { deck.sig = ''; body.innerHTML = '<div class="dxd-skel" role="status" aria-label="Loading timetables"><span></span><span></span><span></span></div>'; }
+      return;
+    }
+    if (clk.state !== 'ready') {
+      deck.sig = ''; deck.items = [];
+      if (body) body.innerHTML = deckMessage(clk.state === 'denied'
+        ? 'Firestore has not been told about the timetable yet.<br><button type="button" class="dx-link" data-dx-go="timetable">Open Timetable for the two rules to add</button>'
+        : 'Timetables could not be loaded. Check your connection and reopen the clock.');
+      return;
+    }
+    if (!clk.classes.length) { if (body) { deck.sig = ''; body.innerHTML = deckMessage('No classes yet.'); } return; }
 
     var todayIdx = (n.getDay() + 6) % 7, nowMin = n.getHours() * 60 + n.getMinutes();
-    var banner = '';
     var en = entryFor(iso(n));
     var closedToday = en && NON_SCHOOL[en.type];
-    if (closedToday) banner = '<div class="dxc-banner dxc-banner--off"><i data-lucide="party-popper"></i><span>No school today: ' + esc(en.description || TYPE_LABEL[en.type]) + '</span></div>';
+    var live = 0, anySet = 0, weekendNoLessons = true;
 
-    var rows = [], live = 0, anySet = 0, weekendNoLessons = true;
-    clk.classes.forEach(function (c) {
+    var items = clk.classes.map(function (c) {
+      var it = { name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', left: '', pct: null };
       var r = TT.resolveFromAll(clk.all, c.id);
-      if (!r) { rows.push('<li class="dxc-item"><span class="dxc-item-dot"></span><span class="dxc-item-class">' + esc(c.name) + '</span><span class="dxc-item-subject" style="color:var(--text-3);font-weight:500">No timetable set</span></li>'); return; }
+      if (!r) return it;
       anySet++;
       if (todayIdx >= 5 && TT.hasWeekendLessons(r.periods)) weekendNoLessons = false;
       var st = closedToday ? { cur: null, next: null } : TT.computeNowNext(r.periods, todayIdx, nowMin);
+      if (st.next) it.next = TT.prettyLabel(st.next.label) + ' at ' + hhmm(st.next.start);
       if (st.cur) {
-        var special = /^(break|lunch)$/i.test(st.cur.label);
+        var special = !!TT.breakKind(st.cur.label);
         if (!special) live++;
-        rows.push('<li class="dxc-item ' + (special ? 'is-break' : 'is-live') + '"><span class="dxc-item-dot"></span><span class="dxc-item-class">' + esc(c.name) + '</span>' +
-          '<span class="dxc-item-subject">' + esc(TT.prettyLabel(st.cur.label)) + '</span><span class="dxc-item-left">' + st.cur.minsLeft + ' min left</span></li>');
+        it.kind = special ? 'break' : 'live';
+        it.label = TT.prettyLabel(st.cur.label);
+        it.meta = hhmm(st.cur.start) + ' to ' + hhmm(st.cur.end);
+        it.left = st.cur.minsLeft + ' min left';
+        it.pct = Math.round((st.cur.end - st.cur.start - st.cur.minsLeft) / (st.cur.end - st.cur.start) * 100);
       } else {
-        var nx = st.next ? '<span class="dxc-item-next">Next: ' + esc(TT.prettyLabel(st.next.label)) + ' at ' + esc(TT.fmt24to12(String(Math.floor(st.next.start / 60)).padStart(2, '0') + ':' + String(st.next.start % 60).padStart(2, '0'))) + '</span>' : '';
-        rows.push('<li class="dxc-item"><span class="dxc-item-dot"></span><span class="dxc-item-class">' + esc(c.name) + '</span>' +
-          '<span class="dxc-item-subject"><span style="color:var(--text-3);font-weight:500">No lesson right now</span>' + nx + '</span></li>');
+        it.kind = 'free';
+        it.label = closedToday ? 'No school' : 'No lesson';
+        it.meta = closedToday ? (en.description || TYPE_LABEL[en.type]) : st.next ? 'Starting later today' : 'Nothing more today';
       }
+      return it;
     });
 
-    if (!closedToday && todayIdx >= 5 && anySet && weekendNoLessons) banner = '<div class="dxc-banner dxc-banner--wk"><i data-lucide="sun"></i><span>It is the weekend. No lessons are timetabled.</span></div>';
-    if (count) count.textContent = closedToday ? 'School closed' : live + ' of ' + clk.classes.length + ' classes in lessons';
-
-    body.innerHTML = banner + '<ul class="dxc-list">' + rows.join('') + '</ul>' +
-      '<p class="dxc-note"><button type="button" class="dx-link" data-dx-go="timetable">Manage timetable</button></p>';
-    icons();
+    var summary = closedToday ? 'School is closed today'
+      : (todayIdx >= 5 && anySet && weekendNoLessons) ? 'Weekend: no lessons timetabled'
+      : live + ' of ' + clk.classes.length + ' classes in lessons';
+    if (count) count.textContent = summary;
+    paintDeck(body, items);
     paintTileStatus(closedToday ? 'School closed today' : live ? live + (live === 1 ? ' class' : ' classes') + ' in lessons' : (todayIdx >= 5 && weekendNoLessons ? 'Weekend' : 'No lessons right now'));
+  }
+
+  /* ───────────── one class at a time: a swipeable card deck ───────────── */
+
+  function cardInner(it, i, total) {
+    return '<div class="dxd-top"><h3>' + esc(it.name) + '</h3><span>' + (i + 1) + ' of ' + total + '</span></div>' +
+      '<div class="dxd-mid"><p class="dxd-label">' + esc(it.label) + '</p><p class="dxd-meta">' + esc(it.meta) + '</p></div>' +
+      '<div class="dxd-foot">' +
+        (it.pct != null ? '<div class="dxd-track" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + it.pct + '"><i style="width:' + it.pct + '%"></i></div>' : '') +
+        '<div class="dxd-line"><span>' + (it.next ? 'Next: <b>' + esc(it.next) + '</b>' : '') + '</span>' + (it.left ? '<b>' + it.left + '</b>' : '') + '</div>' +
+      '</div>';
+  }
+
+  function paintDeck(body, items) {
+    deck.items = items;
+    if (!body) return;
+    var sig = items.map(function (x) { return x.name; }).join('|');
+    if (sig !== deck.sig || !body.querySelector('.dxd')) {
+      deck.sig = sig;
+      if (deck.index >= items.length) deck.index = 0;
+      body.innerHTML =
+        '<div class="dxd" aria-roledescription="carousel">' +
+          '<div class="dxd-stage" tabindex="0" aria-label="Classes, use left and right arrow keys">' +
+            items.map(function (_, i) { return '<article class="dxd-card" data-i="' + i + '"></article>'; }).join('') +
+          '</div>' +
+          '<div class="dxd-controls">' +
+            '<button type="button" class="dxd-btn" data-deck="-1" aria-label="Previous class">' + ICON_PREV + '</button>' +
+            '<button type="button" class="dxd-play" data-deck="play"></button>' +
+            '<button type="button" class="dxd-btn" data-deck="1" aria-label="Next class">' + ICON_NEXT + '</button>' +
+          '</div>' +
+          '<div class="dxd-rail">' + items.map(function (it, i) { return '<button type="button" data-go="' + i + '"><i></i>' + esc(it.name) + '</button>'; }).join('') + '</div>' +
+          '<p class="dxc-note"><button type="button" class="dx-link" data-dx-go="timetable">Manage timetable</button></p>' +
+        '</div>';
+    }
+    if (!deck.placed) {   /* open on the first class that has something running */
+      deck.placed = true;
+      var first = items.findIndex(function (x) { return x.kind === 'live'; });
+      deck.index = first > 0 ? first : 0;
+    }
+    body.querySelectorAll('.dxd-card').forEach(function (card, i) {
+      card.className = 'dxd-card is-' + items[i].kind;
+      card.innerHTML = cardInner(items[i], i, items.length);
+      setTone(card, items[i]);
+    });
+    body.querySelectorAll('[data-go]').forEach(function (b, i) { b.className = 'is-' + items[i].kind; setTone(b, items[i]); });
+    placeDeck();
+    if (!deck.timer && openModal) startDeck();
+  }
+
+  /* a class in a lesson takes that subject's colour */
+  function setTone(el, it) {
+    if (it.kind === 'live') el.style.setProperty('--s-deep', TT.subjectTone(it.label).deep);
+    else el.style.removeProperty('--s-deep');
+  }
+
+  function placeDeck() {
+    var body = $('dxc-body'); if (!body) return;
+    var total = deck.items.length;
+    body.querySelectorAll('.dxd-card').forEach(function (card, i) {
+      var off = (i - deck.index + total) % total;
+      var pos = off === 0 ? '0' : off === total - 1 && total > 2 ? 'out' : off <= 2 ? String(off) : 'back';
+      card.setAttribute('data-pos', pos);
+      card.setAttribute('aria-hidden', String(off !== 0));
+    });
+    body.querySelectorAll('[data-go]').forEach(function (b, i) {
+      var on = i === deck.index;
+      b.setAttribute('aria-current', String(on));
+      if (on) { var rail = b.parentNode; rail.scrollTo({ left: b.offsetLeft - rail.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
+    });
+    paintPlay();
+  }
+
+  function paintPlay() {
+    var b = document.querySelector('.dxd-play'); if (!b) return;
+    b.textContent = deck.paused ? 'Play' : 'Pause';
+    b.setAttribute('aria-label', deck.paused ? 'Start moving through classes' : 'Stop moving through classes');
+  }
+
+  function moveDeck(step) {
+    var total = deck.items.length; if (!total) return;
+    deck.index = (deck.index + step + total) % total;
+    placeDeck();
+  }
+
+  function startDeck() {
+    clearInterval(deck.timer);
+    deck.timer = setInterval(function () { if (!deck.paused && !document.hidden) moveDeck(1); }, DECK_MS);
+  }
+
+  function wireDeck(body) {
+    var sx = 0, sy = 0, down = false;
+    body.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-deck],[data-go]'); if (!b) return;
+      if (b.getAttribute('data-deck') === 'play') { deck.paused = !deck.paused; paintPlay(); startDeck(); return; }
+      if (b.hasAttribute('data-go')) { deck.index = +b.getAttribute('data-go'); placeDeck(); }
+      else moveDeck(+b.getAttribute('data-deck'));
+      startDeck();   /* give the chosen card its full time */
+    });
+    body.addEventListener('pointerdown', function (e) { if (e.target.closest('.dxd-stage')) { down = true; sx = e.clientX; sy = e.clientY; } });
+    body.addEventListener('pointerup', function (e) {
+      if (!down) return; down = false;
+      var dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { moveDeck(dx < 0 ? 1 : -1); startDeck(); }
+    });
+    body.addEventListener('pointercancel', function () { down = false; });
+    body.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); moveDeck(-1); startDeck(); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); moveDeck(1); startDeck(); }
+    });
   }
 
   function paintTileStatus(text) { var el = $('dx-clock-status'); if (el) el.textContent = text || 'West Africa Time'; }
@@ -388,12 +542,17 @@
   async function openClock() {
     var m = ensureClockModal();
     var n = new Date();
+    fitDigits();
     paintClockText(n);
     clk.minuteKey = '';
+    deck.placed = false;
+    deck.paused = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     open(m);
+    if (deck.items.length) startDeck();
     cancelAnimationFrame(clk.raf);
     clk.raf = requestAnimationFrame(tickHands);
     try { await Promise.all([loadCalendar(false).catch(function () {}), loadTimetables(true)]); } catch (e) {}
+    deck.placed = false;
     clk.minuteKey = '';   /* repaint lessons with the fresh data */
   }
 
@@ -411,6 +570,8 @@
 
   function init() {
     paintHero();
+    fitDigits();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitDigits);
     setInterval(function () { if (!document.hidden) paintHero(); }, 30000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) paintHero(); });
     whenReady(function () {

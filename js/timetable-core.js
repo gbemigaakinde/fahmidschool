@@ -2,7 +2,7 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Timetable core (shared by the admin, teacher and pupil portals)
  *
- * @version 1.0.0
+ * @version 2.0.0
  * @description Ported from the Vertex weekly timetable. Same data shape, same
  *              Now / Next logic, same grid. Changes for Fahmid:
  *                - timetables belong to a CLASS (by class id) or to a GROUP OF
@@ -137,16 +137,34 @@
     return (periods || []).some(function (p) {
       return ['saturday', 'sunday'].some(function (k) {
         var v = (p[k] || '').trim();
-        return cellHasEvent(v) && !/^(break|lunch)$/i.test(v);
+        return cellHasEvent(v) && !breakKind(v);
       });
     });
   }
 
+  /* 'BREAK', 'LUNCH' or '' for the ways people type it: "Break", "Short break", "Lunch time"... */
+  function breakKind(val) {
+    var v = String(val || '').trim().replace(/[\s\-]+/g, ' ').toLowerCase();
+    if (/^lunch( ?break| ?time)?$/.test(v)) return 'LUNCH';
+    if (/^((short|long|mid morning) )?break( ?time)?$|^recess$/.test(v)) return 'BREAK';
+    return '';
+  }
+
+  /* A whole-row break: every weekday says the same, and the weekend agrees or is left empty */
   function isSpecialRow(p) {
-    var vals = DAY_KEYS.map(function (k) { return (p[k] || '').trim().toUpperCase(); });
-    var first = vals[0];
-    var allSame = first !== '' && vals.every(function (v) { return v === first; });
-    return allSame && (first === 'BREAK' || first === 'LUNCH') ? first : '';
+    var kind = breakKind(p.monday);
+    if (!kind) return '';
+    var ok = DAY_KEYS.every(function (k, i) {
+      return breakKind(p[k]) === kind || (i >= 5 && !cellHasEvent(p[k]));
+    });
+    return ok ? kind : '';
+  }
+
+  /* "A", "A and B", "A, B, and C" */
+  function listText(items) {
+    var a = (items || []).filter(Boolean);
+    if (a.length < 3) return a.join(' and ');
+    return a.slice(0, -1).join(', ') + ', and ' + a[a.length - 1];
   }
 
   /* Which period is running now and which comes next.
@@ -208,6 +226,62 @@
     var a = parts[0].trim(), b = parts[1].trim();
     if (!a || !b) return raw;
     return fmt24to12(a) + ' – ' + fmt24to12(b);
+  }
+
+  /* ───────────── subject colours ─────────────
+     One flat colour per subject family, the same on every screen and on paper.
+     tint = soft fill, ink = text on the tint, deep = solid fill that carries white text. */
+  var TONES = {
+    blue:  { tint: '#dce9fa', ink: '#153e75', deep: '#1d4e8f' },
+    clay:  { tint: '#fae1d5', ink: '#7c2d12', deep: '#a2431f' },
+    teal:  { tint: '#d3eeec', ink: '#0f4c52', deep: '#146670' },
+    green: { tint: '#dcf0dc', ink: '#1c5224', deep: '#2b6e35' },
+    olive: { tint: '#ebeecb', ink: '#46500f', deep: '#5c6916' },
+    plum:  { tint: '#eee0f2', ink: '#5b2166', deep: '#74317f' },
+    ochre: { tint: '#fbebc2', ink: '#664000', deep: '#855400' },
+    rose:  { tint: '#f9dee7', ink: '#831843', deep: '#9d2a55' },
+    brick: { tint: '#f8dcdc', ink: '#7f1d1d', deep: '#9b2c2c' },
+    slate: { tint: '#e0e6f0', ink: '#283550', deep: '#3c4a68' },
+    sky:   { tint: '#d8eff9', ink: '#0b4a6b', deep: '#0f6290' },
+    sand:  { tint: '#f1e7d6', ink: '#5c3d1e', deep: '#77512b' }
+  };
+  var SUBJECT_TONES = [           // first match wins
+    [/assembly|devotion|registration/, 'sand'],
+    [/physical|sport|\bgames?\b|\bp\.?h?\.?e\b/, 'green'],
+    [/math|numer|quantitative|arithmetic|number work/, 'blue'],
+    [/verbal|reasoning/, 'rose'],
+    [/qur|tahfee?z|tahfi|islam|arabic|hadith|tajwe?i|tauhee?d|fiqh|sirah|relig|bible|christian|moral|\b[ci]\.?r\.?[ks]\b|[\u0600-\u06ff]/, 'olive'],
+    [/english|phonic|literacy|grammar|spelling|writing|\breading|composition|comprehension|literat|diction|dictation|vocabulary|rhyme/, 'clay'],
+    [/comput|\bict\b|coding|digital|techn/, 'slate'],
+    [/social|civic|histor|geograph|citizen|security|national/, 'ochre'],
+    [/yor[uù]b|hausa|igbo|french|language/, 'brick'],
+    [/science|nature|agric|health|biology/, 'teal'],
+    [/\barts?\b|craft|music|creative|drawing|colou?ring/, 'plum'],
+    [/vocation|home ec|handwork|practical/, 'sky']
+  ];
+
+  function hslHex(h, s, l) {
+    var a = s * Math.min(l, 1 - l);
+    var f = function (n) {
+      var k = (n + h / 30) % 12;
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0');
+    };
+    return '#' + f(0) + f(8) + f(4);
+  }
+
+  /* Any subject not listed above still gets its own steady colour, worked out from its name */
+  function subjectTone(label) {
+    var v = String(label || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+    for (var i = 0; i < SUBJECT_TONES.length; i++) if (SUBJECT_TONES[i][0].test(v)) return TONES[SUBJECT_TONES[i][1]];
+    var h = 2166136261;
+    for (var j = 0; j < v.length; j++) h = Math.imul(h ^ v.charCodeAt(j), 16777619) >>> 0;
+    var hue = h % 360;
+    return { tint: hslHex(hue, .52, .9), ink: hslHex(hue, .62, .2), deep: hslHex(hue, .55, .28) };
+  }
+  function toneStyle(label) {
+    if (!cellHasEvent(label) || breakKind(label)) return '';
+    var t = subjectTone(label);
+    return ' style="--s-tint:' + t.tint + ';--s-ink:' + t.ink + ';--s-deep:' + t.deep + '"';
   }
 
   /* ───────────── choosing the timetable to show ───────────── */
@@ -283,11 +357,20 @@
     return value;
   }
 
-  /* ───────────── the read-only grid (teacher and pupil portals) ───────────── */
+  /* ───────────── the read-only timetable (teacher and pupil portals) ─────────────
+     Two layouts from one render, chosen by the width of the card (CSS container query):
+       narrow  a day picker and a one-day agenda, with the week grid one tap away
+       wide    the full week grid
+     ui = {view:'day'|'week', day:0..6|null} is kept by the caller so redraws do not reset it. */
 
-  /* tt = {periods, note, isUsingPermanent, source, label}   opts = {weekend:'auto'|true|false, onToggleClock:'name', className} */
-  function renderGrid(tt, opts) {
+  function minsToHHMM(m) {
+    m = m % 1440;
+    return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  }
+
+  function renderGrid(tt, opts, ui) {
     opts = opts || {};
+    ui = ui || {};
     var now = new Date();
     var monday = weekMonday(now);
     var todayStr = toLocalISO(now);
@@ -302,74 +385,91 @@
     var todayCol = dayDates.findIndex(function (d) { return d.iso === todayStr; });
     var nowMin = now.getHours() * 60 + now.getMinutes();
 
-    var hasWeekend = hasWeekendLessons(periods);
-    var showWeekend = opts.weekend === true || (opts.weekend !== false && (hasWeekend || todayCol >= 5));
+    var showWeekend = opts.weekend === true || (opts.weekend !== false && hasWeekendLessons(periods));
     var cols = showWeekend ? 7 : 5;
+    var day = (ui.day != null && ui.day < cols) ? ui.day : (todayCol >= 0 && todayCol < cols ? todayCol : 0);
+    var view = ui.view === 'week' ? 'week' : 'day';
 
     var st = computeNowNext(periods, todayCol, nowMin);
-    var curIdx = st.cur ? st.cur.idx : -1;
-    var nextIdx = st.next ? st.next.idx : -1;
+    var curIdx = st.cur ? st.cur.idx : -1, curDay = st.cur ? st.cur.dayIdx : -1;
+    var nextIdx = st.next ? st.next.idx : -1, nextDay = st.next ? st.next.dayIdx : -1;
 
+    function clockOf(mins) { var v = minsToHHMM(mins); return is12h ? fmt24to12(v) : v; }
+    function progress(c) { return Math.max(0, Math.min(100, Math.round((c.end - c.start - c.minsLeft) / (c.end - c.start) * 100))); }
+
+    /* one-day agenda */
+    var agendas = DAY_KEYS.slice(0, cols).map(function (dk, di) {
+      var any = periods.some(function (p) { return !isSpecialRow(p) && cellHasEvent(p[dk]); });
+      var items = periods.map(function (p, ri) {
+        var r = parseRange(p.time || '');
+        var from = r ? clockOf(r.start) : (p.time || ''), to = r ? clockOf(r.end) : '';
+        var time = '<div class="ftt-item-time"><span>' + (r ? esc(from) : from) + '</span>' + (to ? '<small>' + esc(to) + '</small>' : '') + '</div>';
+        var special = isSpecialRow(p);
+        var isCur = ri === curIdx && di === curDay, isNext = ri === nextIdx && di === nextDay;
+        var val = (p[dk] || '').trim();
+        var cls = 'ftt-item' + (special ? ' is-break' : '') + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '') + (!special && !cellHasEvent(val) ? ' is-empty' : '');
+        var status = isCur ? '<span class="ftt-status">Now <b>' + st.cur.minsLeft + ' min left</b></span><span class="ftt-progress"><i style="width:' + progress(st.cur) + '%"></i></span>'
+                   : isNext ? '<span class="ftt-status">Next <b>in ' + st.next.minsUntil + ' min</b></span>' : '';
+        var label = special ? (special === 'LUNCH' ? 'Lunch break' : 'Break') : (cellHasEvent(val) ? esc(val) : 'No lesson');
+        return '<li class="' + cls + '"' + (special ? '' : toneStyle(val.indexOf('SKCELL') >= 0 ? '' : val)) + '>' + time + '<div class="ftt-item-body"><span class="ftt-item-title">' + label + '</span>' + status + '</div></li>';
+      }).join('');
+      return '<ol class="ftt-agenda" data-ftt-panel="' + di + '"' + (di === day ? '' : ' hidden') + ' aria-label="' + DAY_LONG[di] + '">' +
+        (any ? items : '<li class="ftt-noday">No lessons on ' + DAY_LONG[di] + '.</li>') + '</ol>';
+    }).join('');
+
+    var strip = DAY_SHORT.slice(0, cols).map(function (ds, i) {
+      return '<button type="button" role="tab" class="ftt-daytab' + (i === todayCol ? ' is-today' : '') + '" aria-selected="' + (i === day) + '" data-ftt-day="' + i + '"' +
+        ' aria-label="' + DAY_LONG[i] + ' ' + dayDates[i].num + ' ' + dayDates[i].mon + (i === todayCol ? ', today' : '') + '">' +
+        '<span>' + ds + '</span><b>' + dayDates[i].num + '</b></button>';
+    }).join('');
+
+    /* week grid */
     var rows = periods.map(function (p, ri) {
-      var range = parseRange(p.time || '');
-      var isCur = ri === curIdx, isNext = ri === nextIdx;
+      var r = parseRange(p.time || '');
       var special = isSpecialRow(p);
-      var cls = 'ftt-row' + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '') + (special ? ' is-special' : '');
-
-      var badge = '';
-      if (isCur && range) badge = '<span class="ftt-badge ftt-badge--now">NOW · ' + st.cur.minsLeft + ' min left</span>';
-      else if (isNext && range) badge = '<span class="ftt-badge ftt-badge--next">NEXT · in ' + st.next.minsUntil + ' min</span>';
-
-      var timeCell = '<th scope="row" class="ftt-time"><span>' + esc(convertTimeStr(p.time || '', pref)) + '</span>' + badge + '</th>';
-
+      var time = '<th scope="row" class="ftt-time">' + (r
+        ? '<span>' + esc(clockOf(r.start)) + '</span><small>' + esc(clockOf(r.end)) + '</small>'
+        : '<span>' + (p.time || '') + '</span>') + '</th>';
       if (special) {
-        return '<tr class="' + cls + '">' + timeCell + '<td class="ftt-special" colspan="' + cols + '">' +
-          (special === 'LUNCH' ? 'Lunch break' : 'Break') + '</td></tr>';
+        return '<tr class="is-break">' + time + '<td class="ftt-special" colspan="' + cols + '"><span>' + (special === 'LUNCH' ? 'Lunch break' : 'Break') + '</span></td></tr>';
       }
       var cells = DAY_KEYS.slice(0, cols).map(function (dk, ci) {
         var val = (p[dk] || '').trim();
-        var c = 'ftt-cell';
-        if (!cellHasEvent(val)) c += ' is-empty';
-        if (ci === todayCol) c += ' is-today';
-        if (isCur && ci === st.cur.dayIdx) c += ' is-now-cell';
-        if (isNext && ci === st.next.dayIdx) c += ' is-next-cell';
-        if (ci >= 5) c += ' is-weekend';
-        return '<td class="' + c + '">' + (val ? esc(val) : '<span class="ftt-dash">–</span>') + '</td>';
+        var isCur = ri === curIdx && ci === curDay, isNext = ri === nextIdx && ci === nextDay;
+        var c = 'ftt-cell' + (cellHasEvent(val) ? '' : ' is-empty') + (ci === todayCol ? ' is-today' : '') + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '');
+        var flag = isCur ? '<small>Now, ' + st.cur.minsLeft + ' min left</small>' : isNext ? '<small>Next</small>' : '';
+        return '<td class="' + c + '"' + toneStyle(val === 'SKCELL' ? '' : val) + '>' + (val ? esc(val) : '<span class="ftt-dash">–</span>') + flag + '</td>';
       }).join('');
-      return '<tr class="' + cls + '">' + timeCell + cells + '</tr>';
+      return '<tr>' + time + cells + '</tr>';
     }).join('');
 
     var head = DAY_SHORT.slice(0, cols).map(function (ds, i) {
       var d = dayDates[i];
-      return '<th scope="col" class="ftt-day' + (i === todayCol ? ' is-today' : '') + (i >= 5 ? ' is-weekend' : '') + '">' +
-        '<b>' + esc(ds) + '</b><small>' + d.num + ' ' + esc(d.mon) + '</small></th>';
+      return '<th scope="col" class="ftt-day' + (i === todayCol ? ' is-today' : '') + '"><b>' + ds + '</b><small>' + d.num + ' ' + esc(d.mon) + '</small></th>';
     }).join('');
 
-    var sub = esc(weekRangeLabel(monday));
-    var tag = tt.source === 'group' && tt.label ? 'Shared · ' + esc(tt.label)
-            : tt.isUsingPermanent ? 'Permanent'
-            : todayCol >= 0 ? 'Today · ' + DAY_SHORT[todayCol] + ', ' + dayDates[todayCol].num + ' ' + esc(dayDates[todayCol].mon) : '';
+    var tag = tt.source === 'group' && tt.label ? 'Shared by ' + tt.label + ' classes' : tt.isUsingPermanent ? 'Every week' : 'This week only';
+    var clockLabel = is12h ? 'Switch to 24-hour clock' : 'Switch to 12-hour clock';
 
-    var legend = (todayCol >= 0 && (curIdx >= 0 || nextIdx >= 0))
-      ? '<div class="ftt-legend">' +
-          (curIdx >= 0 ? '<span><i class="ftt-dot ftt-dot--now"></i>Current period</span>' : '') +
-          (nextIdx >= 0 ? '<span><i class="ftt-dot ftt-dot--next"></i>Next period</span>' : '') +
-        '</div>' : '';
-
-    return '<div class="ftt-widget">' +
+    return '<div class="ftt-widget" data-view="' + view + '">' +
       '<div class="ftt-head">' +
-        '<div class="ftt-head-text"><strong>' + esc(opts.title || 'Class timetable') + '</strong><span>' + sub + '</span></div>' +
-        (tag ? '<span class="ftt-tag">' + tag + '</span>' : '') +
-        '<button type="button" class="ftt-iconbtn" data-ftt-toggle title="' + (is12h ? 'Switch to 24-hour clock' : 'Switch to 12-hour clock') + '" aria-label="' + (is12h ? 'Switch to 24-hour clock' : 'Switch to 12-hour clock') + '">' + (is12h ? '24H' : '12H') + '</button>' +
+        '<div class="ftt-head-text"><strong>' + esc(opts.title || 'Class timetable') + '</strong><span>' + esc(weekRangeLabel(monday)) + '<em>' + esc(tag) + '</em></span></div>' +
+        '<div class="ftt-tools">' +
+          '<div class="ftt-viewswitch" role="group" aria-label="Layout">' +
+            '<button type="button" data-ftt-view="day" aria-pressed="' + (view === 'day') + '">Day</button>' +
+            '<button type="button" data-ftt-view="week" aria-pressed="' + (view === 'week') + '">Week</button>' +
+          '</div>' +
+          '<button type="button" class="ftt-iconbtn" data-ftt-toggle title="' + clockLabel + '" aria-label="' + clockLabel + '">' + (is12h ? '24h' : '12h') + '</button>' +
+        '</div>' +
       '</div>' +
-      '<div class="ftt-scroll"><table class="ftt-table"><thead><tr><th class="ftt-corner" scope="col">Time</th>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      legend +
+      '<div class="ftt-dayview"><div class="ftt-daystrip" role="tablist" aria-label="Day" style="--ftt-cols:' + cols + '">' + strip + '</div>' + agendas + '</div>' +
+      '<div class="ftt-weekview"><div class="ftt-scroll" tabindex="0"><table class="ftt-table" style="--ftt-cols:' + cols + '"><thead><tr><th class="ftt-corner" scope="col">Time</th>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
       (tt.note ? '<div class="ftt-note">' + esc(tt.note) + '</div>' : '') +
-      (tt.isOfflineSnapshot ? '<div class="ftt-note ftt-note--offline">Showing your last saved timetable (you appear to be offline).</div>' : '') +
+      (tt.isOfflineSnapshot ? '<div class="ftt-note">Showing your last saved timetable (you appear to be offline).</div>' : '') +
     '</div>';
   }
 
-  /* The real grid with every lesson shimmering. Uses the last timetable this device saved for the
+  /* The real layout with every lesson shimmering. Uses the last timetable this device saved for the
      class (so the rows match) or a typical school day. Used only while loading. */
   function renderGridSkeleton(opts) {
     opts = opts || {};
@@ -381,10 +481,9 @@
 
     var fake = periods.map(function (p) {
       var special = isSpecialRow(p);
-      // Period times rarely change, so a saved copy lets the Now / Next badges show from the first paint
       var row = { time: (cached && periods === cached.periods) ? p.time : 'SKTIME' };
       DAY_KEYS.forEach(function (k, i) {
-        row[k] = special ? special : (i < 5 || (cellHasEvent(p[k]) && !/^(break|lunch)$/i.test(p[k] || '')) ? 'SKCELL' : '');
+        row[k] = special ? special : (i < 5 || (cellHasEvent(p[k]) && !breakKind(p[k])) ? 'SKCELL' : '');
       });
       return row;
     });
@@ -393,14 +492,16 @@
       isUsingPermanent: !!(cached && cached.isUsingPermanent),
       source: cached && cached.source, label: cached && cached.label
     }, opts);
-    var bar = function (w) { return '<span class="tp-sk" style="width:' + w + 'em" aria-hidden="true">&nbsp;</span>'; };
-    return html.replace(/SKTIME/g, bar(6.5)).replace(/SKCELL/g, bar(5));
+    var bar = function (w) { return '<span class="tp-sk ftt-sk" style="width:' + w + 'em" aria-hidden="true">&nbsp;</span>'; };
+    return html.replace('class="ftt-widget"', 'class="ftt-widget is-loading" inert')
+      .replace(/SKTIME/g, bar(3.6)).replace(/SKCELL/g, bar(5));
   }
 
-  /* Draws into `el`, keeps Now / Next fresh every 30 s, and handles the 12/24 button. */
+  /* Draws into `el`, keeps Now / Next fresh every 30 s, and handles the controls. */
   function mount(el, getTimetable, opts) {
     if (!el) return { stop: function () {} };
     var timer = null, last = null, dead = false;
+    var ui = { view: 'day', day: null };
 
     function draw(res) {
       if (dead) return;
@@ -414,10 +515,24 @@
                  : 'Your school has not published a timetable for this class. It will appear here as soon as it is set.') + '</p></div>';
         return;
       }
-      el.innerHTML = renderGrid(last.tt, opts);
-      var btn = el.querySelector('[data-ftt-toggle]');
-      if (btn) btn.addEventListener('click', function () { setClockPref(getClockPref() === '12' ? '24' : '12'); draw(); });
+      var old = el.querySelector('.ftt-scroll');
+      var left = old ? old.scrollLeft : 0;
+      el.innerHTML = renderGrid(last.tt, opts, ui);
+      var scroller = el.querySelector('.ftt-scroll');
+      if (scroller) scroller.scrollLeft = left;
     }
+
+    function onClick(e) {
+      var t = e.target.closest && e.target.closest('[data-ftt-toggle],[data-ftt-view],[data-ftt-day]');
+      if (!t || !el.contains(t) || !last || !last.tt) return;
+      var sel;
+      if (t.hasAttribute('data-ftt-toggle')) { setClockPref(getClockPref() === '12' ? '24' : '12'); sel = '[data-ftt-toggle]'; }
+      else if (t.hasAttribute('data-ftt-view')) { ui.view = t.getAttribute('data-ftt-view'); sel = '[data-ftt-view="' + ui.view + '"]'; }
+      else { ui.day = +t.getAttribute('data-ftt-day'); sel = '[data-ftt-day="' + ui.day + '"]'; }
+      draw();
+      var again = el.querySelector(sel); if (again) again.focus({ preventScroll: true });
+    }
+    el.addEventListener('click', onClick);
 
     function load(force) {
       el.innerHTML = opts && opts.skeleton
@@ -429,7 +544,7 @@
 
     load(false);
     timer = setInterval(function () { if (!document.hidden) draw(); }, 30000);
-    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); } };
+    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); el.removeEventListener('click', onClick); } };
   }
 
   global.FahmidTimetable = {
@@ -439,7 +554,7 @@
     isoWeekKey: isoWeekKey, weekMonday: weekMonday, weekRangeLabel: weekRangeLabel, mondayForWeekKey: mondayForWeekKey,
     defaultPeriods: defaultPeriods, blankRow: blankRow,
     parseRange: parseRange, cellHasEvent: cellHasEvent, isSpecialRow: isSpecialRow, hasWeekendLessons: hasWeekendLessons,
-    computeNowNext: computeNowNext, prettyLabel: prettyLabel,
+    breakKind: breakKind, listText: listText, subjectTone: subjectTone, toneStyle: toneStyle, computeNowNext: computeNowNext, prettyLabel: prettyLabel,
     getClockPref: getClockPref, setClockPref: setClockPref, fmt24to12: fmt24to12, convertTimeStr: convertTimeStr,
     pickTimetable: pickTimetable, loadAll: loadAll, resolveFromAll: resolveFromAll, loadForClass: loadForClass,
     renderGrid: renderGrid, renderGridSkeleton: renderGridSkeleton, mount: mount

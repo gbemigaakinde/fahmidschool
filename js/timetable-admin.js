@@ -2,7 +2,7 @@
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Admin timetable manager
  *
- * @version 1.0.0
+ * @version 2.0.0
  * @description Ported from the Vertex timetable manager (grid editor, Permanent or
  *              week-specific timetables, draft autosave, saved list). Vertex assigns a
  *              timetable to a class, a student or a student group. Here it is a CLASS or
@@ -32,6 +32,7 @@
     groupId: '',                 // document id, e.g. group_nursery
     week: 'permanent',
     weekend: false,
+    day: null,                   // day shown by the editor on narrow screens
     creating: false              // "new group" form is open
   };
 
@@ -87,6 +88,16 @@
     return g ? { col: TT.COL_GROUP, docId: g._id, label: g.targetLabel || g.groupName, data: g } : null;
   }
 
+  /* Same outline as the loaded page: target picker, editor, lists */
+  function skeleton() {
+    var bar = function (w, cls) { return '<span class="ttm-bar' + (cls || '') + '" style="width:' + w + '"></span>'; };
+    var rows = ''; for (var i = 0; i < 5; i++) rows += bar('100%', ' ttm-bar--field');
+    return '<div class="ttm-skel" role="status" aria-label="Loading timetables">' +
+      '<div class="ttm-panel">' + bar('14rem') + bar('20rem') + '<div class="ttm-skel-two">' + bar('100%', ' ttm-bar--field') + bar('100%', ' ttm-bar--field') + '</div></div>' +
+      '<div class="ttm-panel">' + bar('16rem') + rows + '</div>' +
+      '<div class="ttm-panel">' + bar('10rem') + bar('100%') + bar('100%') + '</div></div>';
+  }
+
   /* ═══════════════ section entry ═══════════════ */
 
   async function loadTimetableSection() {
@@ -103,7 +114,7 @@
             'or for one class. Teachers and pupils see it on their own portals, and the dashboard clock uses it to show the lesson in session.</p>' +
           '</div>' +
         '</div>' +
-        '<div class="ttm" id="ttm-root"><div class="ftt-loading"><span class="ftt-spin"></span>Loading timetables…</div></div>';
+        '<div class="ttm" id="ttm-root">' + skeleton() + '</div>';
     }
 
     var mount = $('ttm-root');
@@ -167,7 +178,9 @@
       '<section class="ttm-panel" aria-labelledby="ttm-h-saved"><div class="ttm-panel-head"><div><h3 id="ttm-h-saved">Saved timetables</h3>' +
         '<p>Every timetable stored for the selected target.</p></div></div><div id="ttm-saved" class="ttm-saved"></div></section>' +
       '<section class="ttm-panel" aria-labelledby="ttm-h-cover"><div class="ttm-panel-head"><div><h3 id="ttm-h-cover">Who sees what</h3>' +
-        '<p>The timetable each class shows this week. A class timetable overrides its group.</p></div></div><div id="ttm-cover"></div></section>' +
+        '<p>The timetable each class shows this week. A class timetable overrides its group.</p></div>' +
+        '<div class="ttm-export"><button type="button" class="btn btn-secondary btn-small" data-all="pdf"><i data-lucide="download"></i>All classes PDF</button>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-all="print"><i data-lucide="printer"></i>Print all</button></div></div><div id="ttm-cover"></div></section>' +
       '<datalist id="ttm-subjects">' + S.subjects.map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join('') + '</datalist>';
     renderBanner();
     renderTarget();
@@ -175,6 +188,63 @@
     renderEditor();
     renderSaved();
     renderCoverage();
+    mount.querySelectorAll('[data-all]').forEach(function (b) {
+      b.addEventListener('click', function () { exportAll(b.getAttribute('data-all'), b); });
+    });
+    refreshIcons();
+  }
+
+  /* ═══════════════ download and print ═══════════════ */
+
+  function classNames(ids) {
+    return (ids || []).map(function (id) { var c = classById(id); return c ? c.name : ''; }).filter(Boolean);
+  }
+
+  function sheetFor(title, data, weekKey, who) {
+    var isP = weekKey === 'permanent';
+    return {
+      title: title,
+      who: who || '',
+      week: isP ? 'Permanent timetable' : 'Week of ' + TT.weekRangeLabel(TT.mondayForWeekKey(weekKey)),
+      periods: data.periods, note: data.note || ''
+    };
+  }
+
+  function sheetForTarget(weekKey, data) {
+    var t = target();
+    var who = S.scope === 'group' ? TT.listText(classNames((t.data || {}).classIds)) : '';
+    return sheetFor(t.label + (S.scope === 'group' ? ' group' : ''), data, weekKey, who);
+  }
+
+  async function runExport(mode, sheets, button) {
+    if (!window.FahmidTimetableExport) { toast('Export tools did not load. Reload the page and try again.', 'danger'); return; }
+    if (button) button.disabled = true;
+    try {
+      if (mode === 'print') await window.FahmidTimetableExport.print(sheets);
+      else await window.FahmidTimetableExport.download(sheets);
+    } catch (err) {
+      console.error('[timetable] export', err);
+      if (err && err.code === 'arabic-text') { toast('The PDF cannot draw Arabic script. Use Print instead, then choose Save as PDF.', 'warning'); return; }
+      toast(mode === 'print' ? 'Could not open printing.' : 'Could not create the PDF. Check your connection and try again.', 'danger');
+    } finally { if (button) button.disabled = false; }
+  }
+
+  /* What the editor shows right now, including edits not yet saved */
+  function exportEditor(mode, button) {
+    var periods = readPeriods();
+    if (!periods.length) { toast('There are no periods to export.', 'warning'); return; }
+    runExport(mode, [sheetForTarget(S.week, { periods: periods, note: ($('ttm-note').value || '').trim() })], button);
+  }
+
+  function exportAll(mode, button) {
+    var week = TT.isoWeekKey();
+    var sheets = [];
+    S.classes.forEach(function (c) {
+      var r = TT.resolveFromAll(S.all, c.id, week);
+      if (r) sheets.push(sheetFor(c.name, r, r.isUsingPermanent ? 'permanent' : week));
+    });
+    if (!sheets.length) { toast('No class has a saved timetable yet.', 'warning'); return; }
+    runExport(mode, sheets, button);
   }
 
   /* - setup banner (only while no groups exist) — */
@@ -200,7 +270,7 @@
         '<div class="ttm-banner-icon"><i data-lucide="layers"></i></div>' +
         '<div class="ttm-banner-text"><strong>Save time: one timetable for a whole group</strong>' +
         '<p>Classes that share a timetable can sit in one group. We found:</p>' +
-        '<ul>' + sug.map(function (g) { return '<li><b>' + esc(g.name) + '</b> · ' + g.names.map(esc).join(', ') + '</li>'; }).join('') + '</ul></div>' +
+        '<ul>' + sug.map(function (g) { return '<li><b>' + esc(g.name) + '</b> · ' + esc(TT.listText(g.names)) + '</li>'; }).join('') + '</ul></div>' +
         '<button type="button" class="btn" id="ttm-create-suggested">Create these groups</button></div>';
       $('ttm-create-suggested').addEventListener('click', function () { createSuggested(sug); });
     } else {
@@ -261,7 +331,7 @@
 
     var groupSelect = '<label class="ttm-field"><span>Group</span><select id="ttm-group">' +
       groups.map(function (g) { return '<option value="' + esc(g._id) + '"' + (g._id === S.groupId && !S.creating ? ' selected' : '') + '>' + esc(g.targetLabel || g.groupName) + ' (' + ((g.classIds || []).length) + ')</option>'; }).join('') +
-      '<option value="__new"' + (S.creating ? ' selected' : '') + '>+ New group…</option></select></label>';
+      '<option value="__new"' + (S.creating ? ' selected' : '') + '>New group…</option></select></label>';
 
     var classSelect = '<label class="ttm-field"><span>Class</span><select id="ttm-class">' +
       S.classes.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === S.classId ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') +
@@ -271,7 +341,7 @@
     var weekSelect = '<label class="ttm-field"><span>Week</span><select id="ttm-week">' +
       '<option value="permanent"' + (S.week === 'permanent' ? ' selected' : '') + '>Permanent (active until changed)</option>' +
       '<optgroup label="Week by week">' + weeks.map(function (w) {
-        return '<option value="' + esc(w.key) + '"' + (w.key === S.week ? ' selected' : '') + '>' + (w.current ? '★ This week: ' : '') + esc(w.label) + '</option>';
+        return '<option value="' + esc(w.key) + '"' + (w.key === S.week ? ' selected' : '') + '>' + (w.current ? 'This week: ' : '') + esc(w.label) + '</option>';
       }).join('') + '</optgroup></select></label>';
 
     el.innerHTML =
@@ -334,7 +404,7 @@
       '</div>' +
       '<div class="ttm-panel-foot"><span id="ttm-member-count"></span>' +
         '<div class="ttm-actions">' +
-          (!S.creating && g ? '<button type="button" class="btn btn-secondary ttm-danger" id="ttm-del-group">Delete group</button>' : '') +
+          (!S.creating && g ? '<button type="button" class="btn btn-secondary" id="ttm-del-group">Delete group</button>' : '') +
           (S.creating && S.all.groupDocs.length ? '<button type="button" class="btn btn-secondary" id="ttm-cancel-new">Cancel</button>' : '') +
           '<button type="button" class="btn" id="ttm-save-members">' + (S.creating ? 'Create group' : 'Save classes') + '</button>' +
         '</div></div></section>';
@@ -456,16 +526,16 @@
     var parts = parseTimeParts(p.time);
     var special = TT.isSpecialRow(p);
     var cells = DAY_KEYS.map(function (dk, i) {
-      var v = p[dk] || '';
-      var isS = ['BREAK', 'LUNCH'].indexOf(v.trim().toUpperCase()) >= 0;
-      return '<td class="' + (i >= 5 ? 'ttm-wk' : '') + '"><input class="ttm-in' + (isS ? ' is-special' : '') + '" data-field="' + dk + '" list="ttm-subjects" value="' + esc(v) + '" aria-label="' + esc(DAY_SHORT[i]) + '"></td>';
+      return '<td class="ttm-daycell' + (i >= 5 ? ' ttm-wk' : '') + (i === S.day ? ' is-shown' : '') + '" data-d="' + i + '"' + TT.toneStyle(p[dk]) + '>' +
+        '<input class="ttm-in" data-field="' + dk + '" list="ttm-subjects" title="' + esc(p[dk] || '') + '" value="' + esc(p[dk] || '') + '" placeholder="Subject" aria-label="' + esc(TT.DAY_LONG[i]) + '"></td>';
     }).join('');
     return '<tr data-row class="' + (special ? 'is-special' : '') + '">' +
       '<td class="ttm-timecell"><input type="hidden" class="ttm-t-hidden" value="' + esc(p.time || '') + '">' +
-        '<div class="ttm-timepick"><input type="time" class="ttm-t-start" value="' + esc(parts[0]) + '" aria-label="Start time"><span>–</span>' +
+        '<div class="ttm-timepick"><input type="time" class="ttm-t-start" value="' + esc(parts[0]) + '" aria-label="Start time">' +
         '<input type="time" class="ttm-t-end" value="' + esc(parts[1]) + '" aria-label="End time"></div></td>' +
       cells +
-      '<td class="ttm-rmcell"><button type="button" class="ttm-rm" title="Remove period" aria-label="Remove period">×</button></td></tr>';
+      '<td class="ttm-specialcell" colspan="' + (S.weekend ? 7 : 5) + '">' + (special === 'LUNCH' ? 'Lunch break' : 'Break') + '</td>' +
+      '<td class="ttm-rmcell"><button type="button" class="ttm-rm" title="Remove period" aria-label="Remove period"><i data-lucide="x"></i></button></td></tr>';
   }
 
   function readPeriods() {
@@ -489,6 +559,7 @@
     var tmp = document.createElement('tbody');
     tmp.innerHTML = rowHtml(p);
     body.appendChild(tmp.firstElementChild);
+    refreshIcons();
     saveDraft();
   }
 
@@ -521,20 +592,23 @@
     if (draft) { periods = draft.periods; note = draft.note || ''; draftRestored = true; }
 
     S.weekend = TT.hasWeekendLessons(periods);
+    var lastDay = S.weekend ? 6 : 4;
+    var today = (new Date().getDay() + 6) % 7;
+    if (S.day == null || S.day > lastDay) S.day = today <= lastDay ? today : 0;
 
     var dayDates = DAY_KEYS.map(function (_, i) {
       var dt = new Date(monday); dt.setDate(monday.getDate() + i);
       return dt.getDate() + ' ' + dt.toLocaleDateString('en-GB', { month: 'short' });
     });
     var heads = DAY_SHORT.map(function (d, i) {
-      return '<th class="' + (i >= 5 ? 'ttm-wk' : '') + '">' + esc(d) + '<small>' + (isPermanent ? '' : esc(dayDates[i])) + '</small></th>';
+      return '<th scope="col" class="' + (i >= 5 ? 'ttm-wk' : '') + '">' + esc(d) + (isPermanent ? '' : '<small>' + esc(dayDates[i]) + '</small>') + '</th>';
     }).join('');
 
     var covers = '';
     if (S.scope === 'group') {
       var g = t.data || {};
       var names = (g.classIds || []).map(function (id) { var c = classById(id); return c ? c.name : ''; }).filter(Boolean);
-      covers = names.length ? 'Shown to ' + names.map(esc).join(', ') + '.' : 'No classes are in this group yet. Tick some above.';
+      covers = names.length ? 'Shown to ' + esc(TT.listText(names)) + '.' : 'No classes are in this group yet. Tick some above.';
     } else {
       var grp = groupOf(t.docId);
       covers = grp ? 'This overrides the "' + esc(grp.targetLabel || grp.groupName) + '" group timetable for this class.' : 'This class has no group.';
@@ -544,27 +618,30 @@
       '<div class="ttm-panel-head"><div>' +
         '<h3 id="ttm-h-edit">' + esc(t.label) + ' · ' + esc(weekLabel) + '</h3>' +
         '<p>' + (isPermanent ? 'Pupils see this every week unless a week-specific timetable exists. Week-specific always wins.' :
-                 isThisWeek ? '★ This is the week pupils see right now.' : esc(S.week) + ', not yet current.') + '</p></div>' +
-        '<div class="ttm-badges"><span class="ttm-chip ' + (S.scope === 'group' ? 'ttm-chip--violet' : 'ttm-chip--brand') + '">' + (S.scope === 'group' ? 'Group' : 'Class') + '</span>' +
-        (isPermanent ? '<span class="ttm-chip ttm-chip--amber">Permanent</span>' : isThisWeek ? '<span class="ttm-chip ttm-chip--brand">Current week</span>' : '') + '</div></div>' +
+                 isThisWeek ? 'This is the week pupils see right now.' : esc(S.week) + ', not yet current.') + '</p></div>' +
+        '<div class="ttm-export"><button type="button" class="btn btn-secondary btn-small" id="ttm-pdf"><i data-lucide="download"></i>Download PDF</button>' +
+        '<button type="button" class="btn btn-secondary btn-small" id="ttm-print"><i data-lucide="printer"></i>Print</button></div></div>' +
       '<div class="ttm-panel-body">' +
         '<p class="ttm-covers">' + covers + '</p>' +
         (draftRestored ? '<div class="ttm-alert"><span><strong>Unsaved changes restored.</strong> These edits were kept on this device and are not saved yet. Press <strong>Save</strong> to keep them, or discard them.</span>' +
           '<button type="button" class="btn btn-secondary btn-small" id="ttm-discard">Discard draft</button></div>' : '') +
-        '<div class="ttm-gridwrap"><table class="ttm-table' + (S.weekend ? '' : ' no-weekend') + '" id="ttm-table">' +
-          '<thead><tr><th class="ttm-timehead">Time</th>' + heads + '<th aria-label="Remove"></th></tr></thead>' +
+        '<div class="ttm-days" role="tablist" aria-label="Day being edited">' + DAY_SHORT.map(function (d, i) {
+          return '<button type="button" role="tab" data-day="' + i + '" aria-selected="' + (i === S.day) + '"' + (i >= 5 && !S.weekend ? ' hidden' : '') + '>' + d + '</button>';
+        }).join('') + '</div>' +
+        '<div class="ttm-gridwrap"><table class="ttm-table ' + (S.weekend ? 'has-weekend' : 'no-weekend') + '" id="ttm-table">' +
+          '<thead><tr><th class="ttm-timehead" scope="col">Time</th>' + heads + '<th class="ttm-rmhead" aria-label="Remove"></th></tr></thead>' +
           '<tbody id="ttm-body">' + periods.map(rowHtml).join('') + '</tbody></table></div>' +
         '<div class="ttm-addrow">' +
-          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-period">+ Add period</button>' +
-          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-break">+ Add break</button>' +
-          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-lunch">+ Add lunch</button>' +
+          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-period">Add period</button>' +
+          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-break">Add break</button>' +
+          '<button type="button" class="btn btn-secondary btn-small" id="ttm-add-lunch">Add lunch</button>' +
           '<label class="ttm-toggle"><input type="checkbox" id="ttm-weekend"' + (S.weekend ? ' checked' : '') + '><span>Show Saturday and Sunday</span></label>' +
         '</div>' +
         '<label class="ttm-field ttm-field--wide"><span>Optional note <small>shown under the timetable</small></span>' +
           '<input type="text" id="ttm-note" maxlength="200" placeholder="e.g. Assembly at 7:45 on Mondays. Bring PE kit on Wednesdays." value="' + esc(note) + '"></label>' +
       '</div>' +
       '<div class="ttm-panel-foot"><span id="ttm-draft" class="ttm-draft"></span><div class="ttm-actions">' +
-        (hasSaved ? '<button type="button" class="btn btn-secondary ttm-danger" id="ttm-delete">' + (isPermanent ? 'Delete permanent' : 'Delete this week') + '</button>' : '') +
+        (hasSaved ? '<button type="button" class="btn btn-secondary" id="ttm-delete">' + (isPermanent ? 'Delete permanent' : 'Delete this week') + '</button>' : '') +
         '<button type="button" class="btn btn-secondary" id="ttm-reset">Reset to defaults</button>' +
         '<button type="button" class="btn" id="ttm-save">' + (isPermanent ? 'Save permanent timetable' : 'Save timetable') + '</button>' +
       '</div></div></section>';
@@ -576,11 +653,23 @@
         var s = tr.querySelector('.ttm-t-start').value, en = tr.querySelector('.ttm-t-end').value;
         tr.querySelector('.ttm-t-hidden').value = (s && en) ? s + ' – ' + en : (s || en || '');
       }
-      if (tr && e.target.dataset && e.target.dataset.field) {
-        var v = e.target.value.trim().toUpperCase();
-        e.target.classList.toggle('is-special', v === 'BREAK' || v === 'LUNCH');
-        var allSame = DAY_KEYS.every(function (dk) { var i = tr.querySelector('input[data-field="' + dk + '"]'); return i && i.value.trim().toUpperCase() === v; });
-        tr.classList.toggle('is-special', allSame && (v === 'BREAK' || v === 'LUNCH'));
+      /* merge a row into a single Break / Lunch band once the typing is finished */
+      if (tr && e.type === 'change' && e.target.dataset && e.target.dataset.field) {
+        var row = {};
+        DAY_KEYS.forEach(function (dk) { var i = tr.querySelector('input[data-field="' + dk + '"]'); row[dk] = i ? i.value : ''; });
+        var band = TT.isSpecialRow(row);
+        tr.classList.toggle('is-special', !!band);
+        if (band) tr.querySelector('.ttm-specialcell').textContent = band === 'LUNCH' ? 'Lunch break' : 'Break';
+      }
+      if (e.target.dataset && e.target.dataset.field) {
+        var td = e.target.parentNode, val = e.target.value;
+        td.removeAttribute('style');
+        if (TT.cellHasEvent(val) && !TT.breakKind(val)) {
+          var tone = TT.subjectTone(val);
+          td.style.setProperty('--s-tint', tone.tint);
+          td.style.setProperty('--s-ink', tone.ink);
+        }
+        e.target.title = val;
       }
       saveDraft();
     }
@@ -593,15 +682,32 @@
     $('ttm-add-period').addEventListener('click', function () { appendRow(TT.blankRow('')); });
     $('ttm-add-break').addEventListener('click', function () { appendRow(TT.blankRow('', 'BREAK')); });
     $('ttm-add-lunch').addEventListener('click', function () { appendRow(TT.blankRow('', 'LUNCH')); });
-    $('ttm-weekend').addEventListener('change', function (e) { $('ttm-table').classList.toggle('no-weekend', !e.target.checked); });
+    $('ttm-weekend').addEventListener('change', function (e) {
+      var on = e.target.checked;
+      S.weekend = on;
+      $('ttm-table').classList.toggle('no-weekend', !on);
+      $('ttm-table').classList.toggle('has-weekend', on);
+      el.querySelectorAll('.ttm-specialcell').forEach(function (td) { td.colSpan = on ? 7 : 5; });
+      el.querySelectorAll('.ttm-days [data-day]').forEach(function (b) { if (+b.getAttribute('data-day') >= 5) b.hidden = !on; });
+      if (!on && S.day > 4) showDay(0);
+    });
+    function showDay(i) {
+      S.day = i;
+      el.querySelectorAll('.ttm-days [data-day]').forEach(function (b) { b.setAttribute('aria-selected', String(+b.getAttribute('data-day') === i)); });
+      el.querySelectorAll('.ttm-daycell').forEach(function (td) { td.classList.toggle('is-shown', +td.getAttribute('data-d') === i); });
+    }
+    el.querySelectorAll('.ttm-days [data-day]').forEach(function (b) { b.addEventListener('click', function () { showDay(+b.getAttribute('data-day')); }); });
+    $('ttm-pdf').addEventListener('click', function () { exportEditor('pdf', this); });
+    $('ttm-print').addEventListener('click', function () { exportEditor('print', this); });
     $('ttm-save').addEventListener('click', saveTimetable);
     $('ttm-reset').addEventListener('click', function () {
       $('ttm-body').innerHTML = TT.defaultPeriods().map(rowHtml).join('');
-      $('ttm-note').value = ''; saveDraft();
+      $('ttm-note').value = ''; refreshIcons(); saveDraft();
     });
     var d = $('ttm-delete'); if (d) d.addEventListener('click', function () { deleteWeek(S.week); });
     var dd = $('ttm-discard'); if (dd) dd.addEventListener('click', function () { clearDraft(); renderEditor(); });
     if (draftRestored) { var st = $('ttm-draft'); if (st) st.textContent = 'Draft restored'; }
+    refreshIcons();
   }
 
   async function saveTimetable() {
@@ -671,23 +777,23 @@
 
     el.innerHTML = ordered.map(function (wk) {
       var tt = tts[wk], isP = wk === 'permanent', cur = wk === thisWeek;
-      var periods = tt.periods;
-      var lessons = periods.filter(function (p) { return !TT.isSpecialRow(p) && DAY_KEYS.some(function (k) { return TT.cellHasEvent(p[k]); }); }).length;
-      var preview = periods.slice(0, 4).map(function (p) {
-        var sp = TT.isSpecialRow(p);
-        return '<div class="ttm-prev"><span>' + esc(TT.convertTimeStr(p.time || '', '12')) + '</span>' +
-          (sp ? '<em>' + (sp === 'LUNCH' ? 'Lunch' : 'Break') + '</em>' : '<b>' + esc(p.monday || '') + '</b>' + (p.tuesday ? '<i> / ' + esc(p.tuesday) + '</i>' : '')) + '</div>';
-      }).join('');
-      return '<article class="ttm-card' + (isP ? ' is-perm' : cur ? ' is-cur' : '') + '">' +
-        '<header><div><strong>' + esc(isP ? 'Permanent timetable' : TT.weekRangeLabel(TT.mondayForWeekKey(wk))) + '</strong>' +
-        (isP ? '<span class="ttm-chip ttm-chip--amber">Permanent</span>' : cur ? '<span class="ttm-chip ttm-chip--brand">★ Current</span>' : '<span class="ttm-weekkey">' + esc(wk) + '</span>') +
-        '<small>' + lessons + ' lesson period' + (lessons === 1 ? '' : 's') + ' · ' + periods.length + ' rows</small></div>' +
-        '<div class="ttm-linkrow"><button type="button" class="ttm-link" data-edit="' + esc(wk) + '">Edit</button><span>·</span>' +
-        '<button type="button" class="ttm-link ttm-link--bad" data-del="' + esc(wk) + '">Delete</button></div></header>' +
-        (tt.note ? '<p class="ttm-cardnote">' + esc(tt.note) + '</p>' : '') +
-        '<div class="ttm-prevs">' + preview + (periods.length > 4 ? '<div class="ttm-more">+ ' + (periods.length - 4) + ' more rows</div>' : '') + '</div></article>';
+      var lessons = tt.periods.filter(function (p) { return !TT.isSpecialRow(p) && DAY_KEYS.some(function (k) { return TT.cellHasEvent(p[k]); }); }).length;
+      var name = isP ? 'Permanent timetable' : TT.weekRangeLabel(TT.mondayForWeekKey(wk));
+      var btn = function (attr, text) { return '<button type="button" class="btn btn-secondary btn-small" data-' + attr + '="' + esc(wk) + '" aria-label="' + text + ' ' + esc(name) + '">' + text + '</button>'; };
+      return '<div class="ttm-row"><div class="ttm-row-text"><strong>' + esc(name) +
+        (cur ? '<span class="ttm-chip ttm-chip--solid">This week</span>' : '') + '</strong>' +
+        '<small>' + lessons + ' lesson period' + (lessons === 1 ? '' : 's') + ', ' + tt.periods.length + ' rows' + (tt.note ? '. ' + esc(tt.note) : '') + '</small></div>' +
+        '<div class="ttm-export">' + btn('edit', 'Edit') + btn('pdf', 'PDF') + btn('print', 'Print') + btn('del', 'Delete') + '</div></div>';
     }).join('');
 
+    ['pdf', 'print'].forEach(function (mode) {
+      el.querySelectorAll('[data-' + mode + ']').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var wk = b.getAttribute('data-' + mode);
+          runExport(mode, [sheetForTarget(wk, tts[wk])], b);
+        });
+      });
+    });
     el.querySelectorAll('[data-edit]').forEach(function (b) {
       b.addEventListener('click', function () { S.week = b.getAttribute('data-edit'); renderTarget(); renderEditor(); var e = $('ttm-editor'); if (e) e.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
@@ -702,8 +808,8 @@
     var rows = S.classes.map(function (c) {
       var r = TT.resolveFromAll(S.all, c.id, week);
       var chip = !r ? '<span class="ttm-chip ttm-chip--bad">Not set</span>'
-        : r.source === 'class' ? '<span class="ttm-chip ttm-chip--brand">Own timetable' + (r.isUsingPermanent ? ' · permanent' : '') + '</span>'
-        : '<span class="ttm-chip ttm-chip--violet">' + esc(r.label) + ' group' + (r.isUsingPermanent ? ' · permanent' : '') + '</span>';
+        : r.source === 'class' ? '<span class="ttm-chip ttm-chip--solid">Own timetable</span>'
+        : '<span class="ttm-chip">' + esc(r.label) + ' group</span>';
       var grp = groupOf(c.id);
       return '<tr><th scope="row">' + esc(c.name) + '</th><td>' + chip + '</td><td class="ttm-hide-sm">' + (grp ? esc(grp.targetLabel || grp.groupName) : '<span class="ttm-muted">No group</span>') + '</td>' +
         '<td class="ttm-r"><button type="button" class="ttm-link" data-cover="' + esc(c.id) + '">' + (r && r.source === 'class' ? 'Edit' : 'Give its own') + '</button></td></tr>';
