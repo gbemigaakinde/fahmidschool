@@ -1403,87 +1403,121 @@
 .tp-promo-banner {
     display: flex;
     align-items: center;
-    gap: var(--tp-space-4);
-    padding: var(--tp-space-4) var(--tp-space-6);
-    border-radius: var(--tp-radius-lg);
-    border: 1px solid;
-    margin-bottom: var(--tp-space-5);
+    gap: var(--tp-space-3);
+    padding: var(--tp-space-3) var(--tp-space-4);
+    border: 1px solid var(--tp-border);
+    border-radius: 12px;
+    margin-bottom: var(--tp-space-3);
 }
+.tp-promo-banner-icon { display: flex; flex-shrink: 0; color: var(--tp-text-secondary); }
+.tp-promo-banner--active .tp-promo-banner-icon { color: var(--tp-success); }
+.tp-promo-banner-icon svg { width: 20px; height: 20px; }
+.tp-promo-banner-title { font-size: 0.875rem; font-weight: 600; color: var(--tp-text-primary); }
+.tp-promo-banner-text { margin: 0; font-size: 0.8125rem; line-height: 1.45; color: var(--tp-text-secondary); }
 
-.tp-promo-banner--active   { background: var(--tp-success-bg); border-color: var(--tp-success-border); }
-.tp-promo-banner--inactive { background: var(--tp-bg); border-color: var(--tp-border); }
-
-.tp-promo-banner-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: var(--tp-radius-md);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.tp-promo-banner--active   .tp-promo-banner-icon { background: rgba(22,163,74,0.12); color: var(--tp-success); }
-.tp-promo-banner--inactive .tp-promo-banner-icon { background: var(--tp-border);     color: var(--tp-text-muted); }
-.tp-promo-banner-icon i[data-lucide] { width: 20px; height: 20px; }
-
-.tp-promo-banner-title {
-    font-size: 0.9375rem;
-    font-weight: 700;
-    color: var(--tp-text-primary);
-    margin-bottom: 2px;
-}
-
-.tp-promo-banner-text {
-    font-size: 0.8125rem;
-    color: var(--tp-text-secondary);
-    margin: 0;
-}
-
+/* Current class and next class read as one movement */
 .tp-promo-cards.promotion-info-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: var(--tp-space-4);
-    margin-bottom: var(--tp-space-6);
-}
-
-.tp-promo-card.info-card {
-    padding: var(--tp-space-5) var(--tp-space-6);
-    background: var(--tp-bg);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
+    margin: 0 0 var(--tp-space-5);
     border: 1px solid var(--tp-border);
-    border-radius: var(--tp-radius-lg);
-    text-align: left;
+    border-radius: 12px;
 }
-
-.tp-promo-card--next.info-card-next {
-    background: var(--tp-info-bg);
-    border-color: var(--tp-info-border);
+.tp-promo-card.info-card { position: relative; padding: 14px 16px; margin: 0; background: none; border: 0; border-radius: 0; box-shadow: none; text-align: left; min-width: 0; }
+.tp-promo-card--next.info-card-next { padding-left: 24px; border-left: 1px solid var(--tp-border); background: none; }
+.tp-promo-card--next.info-card-next::before {
+    content: "";
+    position: absolute;
+    left: -10px; top: calc(50% - 10px);
+    width: 19px; height: 19px;
+    border: 1px solid var(--tp-border);
+    border-radius: 50%;
+    background: var(--tp-surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 11px no-repeat;
 }
+.tp-promo-card-label.info-label { margin: 0 0 3px; font-size: 0.75rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--tp-text-secondary); }
+.tp-promo-card-value.info-value { font-size: 1.0625rem; font-weight: 700; line-height: 1.3; color: var(--tp-text-primary); overflow-wrap: anywhere; }
 
-.tp-promo-card-label.info-label {
-    font-size: 0.625rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--tp-text-muted);
-    margin-bottom: var(--tp-space-2);
-}
-
-.tp-promo-card-value.info-value {
-    font-size: 1.375rem;
-    font-weight: 700;
-    color: var(--tp-text-primary);
-    line-height: 1.2;
-    letter-spacing: -0.02em;
-}
-
-.tp-promo-controls.promotion-controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--tp-space-3);
-    margin-bottom: var(--tp-space-5);
+/* Pupil roll: one grid shared by the heading and every row */
+#promotion-table-container.tp-roll-wrap { display: block; margin: 0; padding: 0; overflow: visible; background: var(--tp-surface); border: 1px solid var(--tp-border); border-radius: 12px; box-shadow: none; }
+.tp-roll, .tp-roll thead, .tp-roll tbody { display: block; width: 100%; min-width: 0; margin: 0; border: 0; }
+.tp-roll tr:not(.tp-off) {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) 96px 72px 112px;
+    grid-template-areas: "tick name avg grade status";
     align-items: center;
+    margin: 0; padding: 0 16px 0 0;
+    border: 0; border-bottom: 1px solid var(--tp-border);
+    border-radius: 0; box-shadow: none;
 }
+.tp-roll tbody tr:last-child { border-bottom: 0; }
+.tp-roll th, .tp-roll td { display: block; min-width: 0; padding: 0; border: 0; background: none; text-align: left; white-space: normal; }
+.tp-roll th { font-size: 0.75rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--tp-text-secondary); }
+.tp-roll thead tr:not(.tp-off) { min-height: 48px; background: #f8fafc; border-radius: 11px 11px 0 0; }
+.tp-roll tbody tr:not(.tp-off) { min-height: 56px; cursor: pointer; }
+.tp-roll tbody td { font-size: 0.875rem; color: var(--tp-text-primary); font-variant-numeric: tabular-nums; }
+.tp-roll th:first-child, .tp-roll .tp-roll-tick { grid-area: tick; display: flex; justify-content: center; }
+.tp-roll .tp-roll-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.tp-roll .tp-roll-avg { grid-area: avg; text-align: right; }
+.tp-roll .tp-roll-grade { grid-area: grade; text-align: center; }
+.tp-roll .tp-roll-status { grid-area: status; text-align: right; }
+.tp-roll th.tp-roll-name { display: flex; flex-wrap: wrap; column-gap: 12px; }
+#promotion-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.tp-roll input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    flex: 0 0 20px; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0;
+    border: 1.5px solid #94a3b8; border-radius: 6px;
+    background: var(--tp-surface) center / 14px no-repeat;
+    cursor: pointer;
+}
+.tp-roll input:checked, .tp-roll input:indeterminate {
+    border-color: var(--tp-text-primary);
+    background-color: var(--tp-text-primary);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+.tp-roll input:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+.tp-roll input:focus-visible { outline: 2px solid var(--tp-text-primary); outline-offset: 2px; }
+
+/* The decision always follows the tick */
+.tp-roll .tp-roll-status span:not(.tp-sk) { font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.tp-roll .tp-yes { color: #15803d; }
+.tp-roll .tp-no { display: none; color: #b45309; }
+.tp-roll tr:has(input:not(:checked):not(:disabled)) .tp-yes { display: none; }
+.tp-roll tr:has(input:not(:checked):not(:disabled)) .tp-no { display: inline; }
+.tp-roll tr.es-row > td, .tp-roll td[colspan] { grid-column: 1 / -1; padding: 16px; }
+#promotion-table-container .pg { border-top: 1px solid var(--tp-border); padding-left: 12px; padding-right: 12px; }
+
+.tp-promo-controls.promotion-controls { display: flex; justify-content: flex-end; margin: var(--tp-space-4) 0 0; }
+.tp-promo-controls .btn.tp-btn-primary { justify-content: center; min-height: 48px; margin: 0; background: var(--tp-primary); border-radius: 12px; box-shadow: none; transform: none; }
+.tp-promo-controls .btn.tp-btn-primary:hover { background: #142e58; box-shadow: none; transform: none; }
+
+@media (max-width: 640px) {
+    .tp-roll tr:not(.tp-off) { grid-template-columns: 48px auto minmax(0, 1fr) auto; column-gap: 0; padding-right: 14px; }
+    .tp-roll tbody tr:not(.tp-off) {
+        grid-template-areas: "tick name name status" "tick avg grade status";
+        align-content: center; min-height: 64px; padding-top: 10px; padding-bottom: 10px;
+    }
+    .tp-roll thead tr:not(.tp-off) { grid-template-areas: "tick name name name"; }
+    .tp-roll thead th.tp-roll-avg, .tp-roll thead th.tp-roll-grade, .tp-roll thead th.tp-roll-status { display: none; }
+    .tp-roll thead .tp-roll-title { display: none; }
+    .tp-roll tbody .tp-roll-name { padding-right: 8px; line-height: 1.35; }
+    .tp-roll tbody .tp-roll-avg, .tp-roll tbody .tp-roll-grade { margin-top: 3px; font-size: 0.8125rem; text-align: left; color: var(--tp-text-secondary); }
+    .tp-roll tbody .tp-roll-grade { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--tp-border); line-height: 1.1; justify-self: start; }
+    .tp-roll .tp-roll-status { padding-left: 8px; }
+    .tp-promo-controls .btn.tp-btn-primary { width: 100%; }
+}
+
+/* Suggested remarks: the next card peeks in, and a segmented rail maps the list */
+.tp-peek { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.tp-peek > .tp-suggestion-chips { flex: 1; min-width: 0; scrollbar-width: none; }
+.tp-peek > .tp-suggestion-chips::-webkit-scrollbar { display: none; }
+.tp-peek > .tp-suggestion-chips > * { flex-shrink: 0; }
+.tp-rail { display: flex; flex-direction: column; gap: 3px; flex: 0 0 3px; margin-top: var(--tp-space-3); }
+.tp-rail[hidden] { display: none; }
+.tp-rail i { flex: 1; border-radius: 3px; background: rgba(15, 23, 42, 0.14); transition: background-color 0.2s ease; }
+.tp-rail i.is-seen { background: #334155; }
+@media (prefers-reduced-motion: reduce) { .tp-rail i { transition: none; } }
 
 /* ────────────────────────────────────────────────────────────
    14. LESSON NOTES
@@ -1810,17 +1844,6 @@
         grid-template-columns: 1fr;
         gap: var(--tp-space-4);
     }
-
-    .tp-promo-controls.promotion-controls {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    .tp-promo-controls .btn {
-        width: 100%;
-        justify-content: center;
-    }
-
     .tp-banner {
         flex-direction: column;
     }
@@ -1907,48 +1930,6 @@
 .spinner {
     border: 3px solid var(--tp-border);
     border-top-color: var(--tp-primary-light);
-}
-
-/* ────────────────────────────────────────────────────────────
-   PROMOTION TABLE — MOBILE HORIZONTAL SCROLL FIX
-──────────────────────────────────────────────────────────── */
-#promotion-table-container .table-container {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-}
-
-#promotion-table-container .responsive-table {
-    min-width: 600px;
-    width: 100%;
-}
-
-@media (max-width: 768px) {
-    #promotion-table-container .table-container::after {
-        content: '← scroll →';
-        display: block;
-        text-align: center;
-        font-size: 0.6875rem;
-        color: var(--tp-text-muted);
-        padding: var(--tp-space-1);
-    }
-
-    #promotion-table-container .responsive-table th,
-    #promotion-table-container .responsive-table td {
-        white-space: nowrap;
-    }
-
-    /* First column (checkbox) stays narrow */
-    #promotion-table-container .responsive-table th:first-child,
-    #promotion-table-container .responsive-table td:first-child {
-        width: 40px;
-        text-align: center;
-    }
-
-    /* Name column gets breathing room */
-    #promotion-table-container .responsive-table th:nth-child(2),
-    #promotion-table-container .responsive-table td:nth-child(2) {
-        min-width: 160px;
-    }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -2426,184 +2407,6 @@
 }
 
 /* ────────────────────────────────────────────────────────────
-   5. PROMOTION TABLE
-   Fix: checkbox column, name, average, grade, status.
-   The checkbox was floating oddly.
-──────────────────────────────────────────────────────────── */
-
-/* Desktop refinements */
-#promotion-table-container .responsive-table {
-    width: 100%;
-    border-collapse: collapse;
-    min-width: unset;
-    table-layout: auto;
-}
-
-#promotion-table-container thead th {
-    white-space: nowrap;
-    padding: var(--tp-space-3) var(--tp-space-4);
-    font-size: 0.6875rem;
-}
-
-/* Checkbox column — fixed narrow width, properly centred */
-#promotion-table-container th:first-child,
-#promotion-table-container td:first-child {
-    width: 44px;
-    min-width: 44px;
-    max-width: 44px;
-    text-align: center;
-    padding: var(--tp-space-3) var(--tp-space-2) !important;
-    vertical-align: middle;
-}
-
-#promotion-table-container td:first-child input[type="checkbox"],
-#promotion-table-container th:first-child input[type="checkbox"] {
-    display: block;
-    margin: 0 auto;
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-    accent-color: var(--tp-primary-light);
-    vertical-align: middle;
-    position: relative;
-    top: 0;
-}
-
-/* Name column */
-#promotion-table-container td:nth-child(2),
-#promotion-table-container th:nth-child(2) {
-    min-width: 140px;
-}
-
-/* Average, Grade, Status — centre-aligned */
-#promotion-table-container td:nth-child(3),
-#promotion-table-container td:nth-child(4),
-#promotion-table-container td:nth-child(5),
-#promotion-table-container th:nth-child(3),
-#promotion-table-container th:nth-child(4),
-#promotion-table-container th:nth-child(5) {
-    text-align: center;
-    white-space: nowrap;
-}
-
-/* Status badge polish */
-#promotion-table-container .status-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 10px;
-    border-radius: 100px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-/* Mobile: promotion table becomes stacked cards */
-@media (max-width: 640px) {
-    #promotion-table-container .table-container {
-        overflow-x: unset;
-        border: none;
-        background: transparent;
-        box-shadow: none;
-    }
-
-    #promotion-table-container .responsive-table thead { display: none; }
-
-    #promotion-table-container .responsive-table tbody tr {
-        display: grid;
-        grid-template-columns: 44px 1fr auto;
-        grid-template-rows: auto auto;
-        gap: 0;
-        border: 1px solid var(--tp-border);
-        border-radius: var(--tp-radius-md);
-        margin-bottom: var(--tp-space-3);
-        overflow: hidden;
-        background: var(--tp-surface);
-        box-shadow: var(--tp-shadow-sm);
-        align-items: center;
-    }
-
-    /* Checkbox — left column, both rows */
-    #promotion-table-container tbody td:first-child {
-        grid-column: 1;
-        grid-row: 1 / 3;
-        width: 44px;
-        min-width: 44px;
-        max-width: 44px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: var(--tp-space-4) 0 !important;
-        background: var(--tp-bg);
-        border-right: 1px solid var(--tp-border);
-        height: 100%;
-    }
-
-    #promotion-table-container tbody td:first-child input[type="checkbox"] {
-        display: block;
-        margin: 0 auto;
-        width: 18px;
-        height: 18px;
-    }
-
-    /* Pupil name — top-right area */
-    #promotion-table-container tbody td:nth-child(2) {
-        grid-column: 2;
-        grid-row: 1;
-        font-weight: 700;
-        font-size: 0.9375rem;
-        color: var(--tp-text-primary);
-        padding: var(--tp-space-3) var(--tp-space-4) var(--tp-space-1);
-        text-align: left;
-        border-bottom: none;
-    }
-
-    /* Suppress the global data-label ::before on the name cell */
-    #promotion-table-container tbody td:nth-child(2)::before {
-        content: none !important;
-        display: none !important;
-    }
-
-    /* Status badge — top-right corner */
-    #promotion-table-container tbody td:nth-child(5) {
-        grid-column: 3;
-        grid-row: 1;
-        padding: var(--tp-space-3) var(--tp-space-3) var(--tp-space-1);
-        text-align: right;
-        border-bottom: none;
-        display: flex;
-        align-items: flex-start;
-        justify-content: flex-end;
-    }
-
-    /* Average + Grade — second row, spans cols 2-3 */
-    #promotion-table-container tbody td:nth-child(3),
-    #promotion-table-container tbody td:nth-child(4) {
-        grid-row: 2;
-        font-size: 0.8125rem;
-        color: var(--tp-text-secondary);
-        padding: 0 var(--tp-space-3) var(--tp-space-3);
-        text-align: left;
-        border-bottom: none;
-        display: inline;
-    }
-
-    #promotion-table-container tbody td:nth-child(3) {
-        grid-column: 2;
-        padding-left: var(--tp-space-4);
-    }
-
-    #promotion-table-container tbody td:nth-child(3)::before { content: "Avg: "; font-weight: 600; color: var(--tp-text-muted); }
-    #promotion-table-container tbody td:nth-child(4)::before { content: " · Grade: "; font-weight: 600; color: var(--tp-text-muted); }
-
-    #promotion-table-container tbody td:nth-child(4) {
-        grid-column: 3;
-        grid-row: 2;
-        padding-right: var(--tp-space-3);
-        text-align: right;
-    }
-}
-
-/* ────────────────────────────────────────────────────────────
    6. SHARED: Remove the "← scroll →" hint from tables that
    now use card layouts on mobile (it was added globally)
 ──────────────────────────────────────────────────────────── */
@@ -2648,24 +2451,21 @@
 @media (max-width: 768px) {
     #results-table thead,
     #attendance-table thead,
-    #pupils-in-class-table thead,
-    #promotion-table-container thead {
+    #pupils-in-class-table thead {
         display: none;
     }
 
     /* Prevent styles.css responsive-table rules from breaking our grids */
     #results-table tbody tr,
     #attendance-table tbody tr,
-    #pupils-in-class-table tbody tr,
-    #promotion-table-container tbody tr {
+    #pupils-in-class-table tbody tr {
         /* Grid is set per-table above; cancel the block override */
         display: revert;
     }
 
     #results-table td,
     #attendance-table td,
-    #pupils-in-class-table td,
-    #promotion-table-container td {
+    #pupils-in-class-table td {
         display: revert;
         text-align: revert;
     }
@@ -2684,9 +2484,6 @@
 
 @media (max-width: 640px) {
     #pupils-in-class-table tbody tr {
-        display: grid;
-    }
-    #promotion-table-container tbody tr {
         display: grid;
     }
 }
