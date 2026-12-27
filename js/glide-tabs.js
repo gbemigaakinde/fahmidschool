@@ -3,52 +3,65 @@
    as before; this only draws one highlight and slides it to that button. */
 (function () {
   'use strict';
-  var BARS = '.att-tabs, .ftt-tabs, .tab-bar, .ttm-seg, .stg-seg, .login-tabs';
+  var BARS = '.att-tabs, .ftt-tabs, .tab-bar, .ttm-seg, .stg-seg, .login-tabs, .cx-filters, .stg-chips';
   var CHOSEN = 'button[aria-selected="true"], button[aria-pressed="true"]';
   var last = {};   // where each switch's highlight was, for bars that get redrawn
+  var done = new WeakSet();
 
   function enhance(bar) {
-    if (bar.querySelector(':scope > .gt-thumb')) return;
+    if (done.has(bar)) return;
+    done.add(bar);
     var key = bar.getAttribute('aria-label') || bar.id || bar.className;
     var thumb = document.createElement('i');
     thumb.className = 'gt-thumb';
     thumb.setAttribute('aria-hidden', 'true');
-    bar.classList.add('gt');
-    bar.insertBefore(thumb, bar.firstChild);
-    var at = '';
+    var at = '', scrolled = 0, sizes = null;
+    bar.addEventListener('scroll', function () { scrolled = bar.scrollLeft; }, { passive: true });
 
     function put(box) {
       thumb.style.width = box.w + 'px';
       thumb.style.height = box.h + 'px';
       thumb.style.transform = 'translate3d(' + box.x + 'px,' + box.y + 'px,0)';
     }
-    function settle(animate) {
-      void thumb.offsetWidth;                 // apply the start position first
-      thumb.classList.toggle('gt-move', animate);
+    // A rebuilt button is born in its chosen colour, so ease it in with the highlight
+    function fadeText(btn) {
+      var idle = bar.querySelector(':scope > button:not([aria-selected="true"]):not([aria-pressed="true"])');
+      if (!idle || !btn.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      btn.animate([{ color: getComputedStyle(idle).color }, { color: getComputedStyle(btn).color }], { duration: 300 });
     }
     function place() {
+      var rebuilt = thumb.parentNode !== bar;  // first run, or the buttons were redrawn
+      if (rebuilt) {
+        if (!bar.querySelector(':scope > button')) return;
+        bar.classList.add('gt');
+        bar.insertBefore(thumb, bar.firstChild);
+        bar.scrollLeft = scrolled;             // a redraw must not jump back to the start
+        if (sizes) bar.querySelectorAll(':scope > button').forEach(function (b) { sizes.observe(b); });
+        at = '';
+      }
       var btn = bar.querySelector(CHOSEN);
-      if (!btn || !btn.offsetWidth) return;   // hidden for now; the observer calls again
+      if (!btn || !btn.offsetWidth) return;    // hidden for now; the observer calls again
       var box = { x: btn.offsetLeft, y: btn.offsetTop, w: btn.offsetWidth, h: btn.offsetHeight };
       var id = [box.x, box.y, box.w, box.h].join();
       if (id === at) return;
-      if (!at) {                              // first draw, or the bar was rebuilt
-        put(last[key] || box);
+      if (!at) {
+        var from = last[key];
+        thumb.classList.remove('gt-move');
+        put(from || box);
         bar.classList.add('gt-on');
-        settle(true);
+        void thumb.offsetWidth;                // apply the start position first
+        thumb.classList.add('gt-move');
+        if (from && (from.x !== box.x || from.y !== box.y)) fadeText(btn);
       }
       at = id;
       last[key] = box;
       put(box);
     }
 
-    new MutationObserver(place).observe(bar, { subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed'] });
-    if (window.ResizeObserver) {
-      var sizes = new ResizeObserver(place);
-      sizes.observe(bar);
-      bar.querySelectorAll('button').forEach(function (b) { sizes.observe(b); });
-    }
+    if (window.ResizeObserver) { sizes = new ResizeObserver(place); sizes.observe(bar); }
+    new MutationObserver(place).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'aria-pressed'] });
     place();
+    if (sizes) bar.querySelectorAll(':scope > button').forEach(function (b) { sizes.observe(b); });
   }
 
   // As in the test screen, the opened panel slides in from the side it sits on
