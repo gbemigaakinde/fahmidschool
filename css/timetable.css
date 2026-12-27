@@ -450,10 +450,27 @@
   #pp-timetable #pp-timetable-content { padding: 0 12px 16px !important; }
 }
 
+/* Skeletons: real layout, neutral bars */
+.ftt-skel { pointer-events: none; animation: ftt-shimmer 1.3s ease-in-out infinite; }
+.ttm > .ftt-skel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+.ttm > .ftt-skel > div:empty { display: none; }
+.ftt-skel *, .ftt-skel *::placeholder { color: transparent !important; text-shadow: none !important; caret-color: transparent; }
+.ftt-skel ftt-bar { background: #e2e4ea; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ftt-skel input::-webkit-calendar-picker-indicator { opacity: 0; }
+.ftt-skel :is(.ttm-banner-icon, .ttm-days button, .ttm-seg button) { background: #e2e4ea !important; box-shadow: none !important; }
+.ftt-skel svg, .ftt-skel .ftt-progress, .ftt-skel .ftt-daytab::after { visibility: hidden; }
+.ftt-skel :is(.ftt-item-body, td.ftt-cell, td.ftt-special, .ftt-peek-text, .btn, input, select, .ttm-table th) { background: #f0f1f4 !important; border-color: #f0f1f4 !important; box-shadow: none !important; }
+.ftt-skel .ftt-widget td.ftt-cell, .ftt-skel .ftt-widget td.ftt-special { border-color: #fff !important; }
+.ftt-skel .ftt-daystrip::before, .ftt-skel .ftt-day.is-today b { background: #e2e4ea; }
+@media (prefers-reduced-motion: reduce) { .ftt-skel { animation: none; } }
+
 /* 9 - Period times are grey; only the running period is navy */
 .ftt-widget .ftt-item-time span, .ftt-widget .ftt-table .ftt-time span { color: #74777f; font-weight: 600; }
 .ftt-widget .ftt-item.is-now .ftt-item-time span, .ftt-widget .ftt-table .ftt-time.is-now span { color: var(--ftt-ink); font-weight: 800; }
-.ftt-widget .ftt-item.is-now .ftt-item-time small, .ftt-widget .ftt-table .ftt-time.is-now small { color: var(--ftt-ink); }
+.ftt-widget .ftt-item.is-now .ftt-item-time small, .ftt-widget .ftt-table .ftt-time.is-now small { color: var(--ftt-ink); font-weight: 800; }
+.ftt-widget .ftt-peek-row.is-now .ftt-peek-time small { color: var(--ftt-ink); font-weight: 700; }
+.ftt-widget .ftt-table td.ftt-special.is-now { background: var(--ftt-ink); }
+.ftt-widget .ftt-table td.ftt-special.is-now span { color: #fff; }
 
 /* 10 - Pupil summary */
 .ftt-widget .ftt-peek { display: grid; gap: .5rem; width: 100%; margin: 0; padding: .75rem; border: 0; background: none; font: inherit; color: var(--ftt-text); text-align: left; cursor: pointer; }
@@ -466,6 +483,7 @@
 .ftt-peek-text strong { font-size: 1.0625rem; font-weight: 700; }
 .ftt-peek-row.is-now .ftt-peek-text { background: var(--ftt-ink); color: #fff; }
 .ftt-peek-row.is-now .ftt-peek-text small { color: #fff; }
+.ftt-widget .ftt-peek-more { position: relative; z-index: 2; background: #fff; }
 .ftt-peek-note { padding: .25rem; font-weight: 650; }
 .ftt-peek-more, .ftt-less { display: flex; align-items: center; justify-content: center; min-height: 44px; font-weight: 700; font-size: .9375rem; color: #15173a; }
 .ftt-peek-more { border-top: 1px solid #e4e5e9; margin-top: .25rem; padding-top: .5rem; }
