@@ -43,6 +43,7 @@ const DAY_TYPES = {
   public_holiday: { label: 'Public holiday',  icon: '', color: '#dc2626', bg: '#fef2f2' },
   mid_term_break: { label: 'Mid-term break',   icon: '', color: '#d97706', bg: '#fffbeb' },
   special_break:  { label: 'Special closure',    icon: '', color: '#7c3aed', bg: '#f5f3ff' },
+  exam_period:    { label: 'Exam day',           icon: '', color: '#855400', bg: '#fbebc2' },
   school_day:     { label: 'School day',       icon: '', color: '#16a34a', bg: '#f0fdf4' }
 };
 
@@ -166,7 +167,7 @@ function buildCalendarSectionHTML() {
       <div class="section-title-block">
         <h1>School Calendar</h1>
         <p class="section-description">
-          Mark public holidays, mid-term breaks and closures. Marked days are left out of
+          Mark public holidays, mid-term breaks, closures and exam days. The timetable shows them. All except exam days are left out of
           how many times school opened (<em>timesOpened</em>) in attendance.
         </p>
       </div>
@@ -179,8 +180,8 @@ function buildCalendarSectionHTML() {
       <section class="cx-panel" aria-labelledby="cx-h-add">
         <div class="cx-panel-head">
           <div>
-            <h3 id="cx-h-add">Mark a non-school day</h3>
-            <p>Attendance you have already recorded is not deleted. These days are only left out of the count.</p>
+            <h3 id="cx-h-add">Mark a holiday, break or exam day</h3>
+            <p>Attendance you have already recorded is not deleted. Holidays and closures are left out of the count; exam days still count.</p>
           </div>
         </div>
 
@@ -191,6 +192,7 @@ function buildCalendarSectionHTML() {
               <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="public_holiday" onclick="window.selectCalendarType('public_holiday')">Public holiday</button>
               <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="mid_term_break" onclick="window.selectCalendarType('mid_term_break')">Mid-term break</button>
               <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="special_break" onclick="window.selectCalendarType('special_break')">Special closure</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="exam_period" onclick="window.selectCalendarType('exam_period')">Exam day</button>
             </div>
           </fieldset>
           <input type="hidden" id="cal-type" value="">
@@ -239,6 +241,7 @@ function buildCalendarSectionHTML() {
           <span data-type="public_holiday">Public holiday</span>
           <span data-type="mid_term_break">Mid-term break</span>
           <span data-type="special_break">Special closure</span>
+          <span data-type="exam_period">Exam day</span>
         </div>
       </section>
     </div>
@@ -556,7 +559,8 @@ async function _loadCalendarTableFallback() {
    Kept under the old name so existing callers keep working.
 ───────────────────────────────────────────────────────────────── */
 
-const _TYPE_PLURAL = { public_holiday: 'Public holidays', mid_term_break: 'Mid-term breaks', special_break: 'Special closures' };
+const _TYPE_PLURAL = {
+  exam_period: 'Exam days', public_holiday: 'Public holidays', mid_term_break: 'Mid-term breaks', special_break: 'Special closures' };
 const _MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const _WEEKDAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 
@@ -590,7 +594,7 @@ function _renderCalendarFilters() {
 
   const chips = [{ value: '', label: 'All', count: _allCalendarEntries.length }]
     .concat(Object.keys(DAY_TYPES)
-      .filter(t => NON_SCHOOL_TYPES.has(t))
+      .filter(t => t !== 'school_day')
       .map(t => ({ value: t, label: _TYPE_PLURAL[t] || DAY_TYPES[t].label, count: counts[t] || 0 })));
 
   box.innerHTML = chips.map(c => `
@@ -657,15 +661,15 @@ function _renderCalendarList() {
       ? 'Nothing marked for this term yet'
       : (_calFilter
           ? `${entries.length} of ${total} marked day${total === 1 ? '' : 's'} shown`
-          : `${total} non-school day${total === 1 ? '' : 's'} this term`);
+          : `${total} marked day${total === 1 ? '' : 's'} this term`);
   }
 
   if (entries.length === 0) {
     list.innerHTML = AdminUI.emptyState(total === 0
       ? {
           art: 'calendar', flush: true,
-          title: 'No non-school days marked yet',
-          desc: 'Add public holidays and breaks above. Once saved, they are left out of attendance <em>timesOpened</em> automatically.'
+          title: 'Nothing marked yet',
+          desc: 'Add holidays, breaks or exam days above. The timetable shows them.'
         }
       : {
           art: 'search', flush: true,

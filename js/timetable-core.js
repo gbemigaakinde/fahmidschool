@@ -146,7 +146,7 @@
   function breakKind(val) {
     var v = String(val || '').trim().replace(/[\s\-]+/g, ' ').toLowerCase();
     if (/^lunch( ?break| ?time)?$/.test(v)) return 'LUNCH';
-    if (/^((short|long|mid morning) )?break( ?time)?$|^recess$/.test(v)) return 'BREAK';
+    if (/^((short|long|mid ?morning) ?)?break( ?time)?$|^recess$/.test(v)) return 'BREAK';
     return '';
   }
 
@@ -158,6 +158,131 @@
       return breakKind(p[k]) === kind || (i >= 5 && !cellHasEvent(p[k]));
     });
     return ok ? kind : '';
+  }
+
+  /* ───────────── merged tiles ─────────────
+     One rule for the week view, the PDF and printing:
+       1. Assembly, Break or Lunch at the same time on 3 or more neighbouring days is one wide tile
+       2. The same thing in back-to-back periods on one day is one tall tile */
+
+  var SHARED_MIN_DAYS = 3;
+
+  function textKey(val) { return String(val || '').normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase(); }
+
+  /* 'BREAK', 'LUNCH', an assembly key, or '' for an ordinary subject */
+  function sharedKind(val) {
+    var kind = breakKind(val);
+    if (kind === 'BREAK' && prettyLabel(val) !== 'Break') return 'BREAK:' + prettyLabel(val);
+    if (kind) return kind;
+    var k = textKey(val);
+    if (!/\bassembly\b/.test(k)) return '';
+    return /^(morning |general |school )?assembly( ?time)?$/.test(k) ? 'ASSEMBLY' : 'ASSEMBLY:' + k;
+  }
+
+  /* grid[periodIndex][dayIndex] = the tile that starts there, or null where a tile already covers it.
+     tile = { rows (periods), days, label, kind ('BREAK' | 'LUNCH' | ''), shared } */
+  function mergeTiles(periods, nDays, off) {
+    var list = periods || [];
+    off = off || {};
+    var keys = list.map(function (p) {
+      var row = DAY_KEYS.slice(0, nDays).map(function (dk) {
+        var v = p[dk] || '';
+        if (off[DAY_KEYS.indexOf(dk)] || v === 'SKCELL' || !cellHasEvent(v)) return '';   /* empty and loading cells never merge */
+        return sharedKind(v) || textKey(v);
+      });
+      /* all five weekdays share it and the weekend was left empty: it covers the weekend too */
+      var kind = sharedKind(p.monday);
+      var whole = kind && DAY_KEYS.every(function (dk, i) {
+        return sharedKind(p[dk]) === kind || (i >= 5 && !cellHasEvent(p[dk]));
+      });
+      return whole ? row.map(function (_, i) { return off[i] ? '' : kind; }) : row;
+    });
+    var grid = list.map(function () { return new Array(nDays); });
+
+    function place(r, d, rows, days, shared) {
+      var val = '';
+      for (var j = d; j < d + days && !val; j++) val = String(list[r][DAY_KEYS[j]] || '').trim();
+      var kind = breakKind(val);
+      for (var y = r; y < r + rows; y++) for (var x = d; x < d + days; x++) grid[y][x] = null;
+      grid[r][d] = { rows: rows, days: days, label: kind ? prettyLabel(val) : val, kind: kind, shared: shared };
+    }
+    /* does row r hold exactly this run (no narrower, no wider), still free? */
+    function sameRun(r, from, to, key) {
+      if (keys[r][from - 1] === key || keys[r][to] === key) return false;
+      for (var x = from; x < to; x++) if (keys[r][x] !== key || grid[r][x] !== undefined) return false;
+      return true;
+    }
+
+    /* a closed day is one tall tile; neighbouring days closed for the same reason share it */
+    for (var od = 0, last; od < nDays && list.length; od = last) {
+      last = od + 1;
+      var info = off[od];
+      if (!info) continue;
+      while (last < nDays && off[last] && off[last].type === info.type && off[last].note === info.note) last++;
+      list.forEach(function (_, y) { for (var x = od; x < last; x++) grid[y][x] = null; });
+      grid[0][od] = { rows: list.length, days: last - od, label: info.label, kind: '', shared: false, off: info };
+    }
+
+    list.forEach(function (p, r) {
+      for (var d = 0, end; d < nDays; d = end) {
+        var key = keys[r][d];
+        for (end = d + 1; end < nDays && keys[r][end] === key; end++);
+        if (grid[r][d] !== undefined || !sharedKind(p[DAY_KEYS[d]] || p.monday) || !key || end - d < SHARED_MIN_DAYS) continue;
+        var rows = 1;
+        while (r + rows < list.length && sameRun(r + rows, d, end, key)) rows++;
+        place(r, d, rows, end - d, true);
+      }
+    });
+    for (var d = 0; d < nDays; d++) {
+      for (var r = 0; r < list.length; r++) {
+        if (grid[r][d] !== undefined) continue;
+        var rows = 1;
+        while (keys[r][d] && r + rows < list.length && grid[r + rows][d] === undefined && keys[r + rows][d] === keys[r][d]) rows++;
+        place(r, d, rows, 1, false);
+      }
+    }
+    return grid;
+  }
+
+  /* the name written on a whole-row break band */
+  function bandName(p) {
+    var names = [];
+    DAY_KEYS.forEach(function (k) {
+      if (!breakKind(p[k])) return;
+      var n = prettyLabel(p[k]);
+      if (names.indexOf(n) < 0) names.push(n);
+    });
+    return names.join(' / ');
+  }
+
+  /* ───────────── holidays and exams ─────────────
+     Read from the school calendar (collection school_calendar, one document per date). */
+  var OFF_LABELS = { public_holiday: 'Public holiday', mid_term_break: 'Mid-term break', special_break: 'School closed', exam_period: 'Exams' };
+
+  /* { "2027-01-06": {type, description} } for that week. Never throws: without it the lessons still show. */
+  async function loadCalendarDays(db, monday) {
+    var out = {};
+    try {
+      var sunday = new Date(monday); sunday.setDate(monday.getDate() + 6);
+      var snap = await db.collection('school_calendar').where('date', '>=', toLocalISO(monday)).where('date', '<=', toLocalISO(sunday)).get();
+      snap.forEach(function (d) {
+        var v = d.data() || {};
+        if (OFF_LABELS[v.type]) out[v.date] = { type: v.type, description: v.description || '' };
+      });
+    } catch (e) { console.warn('[timetable] school calendar not read', e && e.message); }
+    return out;
+  }
+
+  /* Day columns with no normal lessons: { 2: {type, label, note} }.
+     A week saved as an exam timetable already lists the papers, so exam days show it as entered. */
+  function offDays(days, monday, isExamTimetable) {
+    var off = {};
+    DAY_KEYS.forEach(function (_, i) {
+      var dt = new Date(monday); dt.setDate(monday.getDate() + i);
+      var hit = days && days[toLocalISO(dt)];
+      if (hit && !(isExamTimetable && hit.type === 'exam_period')) off[i] = { type: hit.type, label: OFF_LABELS[hit.type], note: textKey(hit.description) === textKey(OFF_LABELS[hit.type]) ? '' : hit.description };
+    });
+    return off;
   }
 
   /* "A", "A and B", "A, B, and C" */
@@ -197,8 +322,12 @@
   /* "BREAK" -> "Break", "LUNCH" -> "Lunch break", anything else untouched */
   function prettyLabel(label) {
     var up = String(label || '').trim().toUpperCase();
-    if (up === 'LUNCH') return 'Lunch break';
-    if (up === 'BREAK') return 'Break';
+    var kind = breakKind(label);
+    if (kind === 'LUNCH') return 'Lunch break';
+    if (kind === 'BREAK') {   /* "Long break" stays "Long break" */
+      var named = up.match(/SHORT|LONG|MID/);
+      return !named ? 'Break' : named[0] === 'SHORT' ? 'Short break' : named[0] === 'LONG' ? 'Long break' : 'Mid-morning break';
+    }
     return String(label || '').trim();
   }
 
@@ -294,7 +423,7 @@
     var permanent = false;
     if (!tt || !Array.isArray(tt.periods) || tt.periods.length === 0) { tt = all.permanent; permanent = true; }
     if (!tt || !Array.isArray(tt.periods) || tt.periods.length === 0) return null;
-    return { periods: tt.periods, note: tt.note || '', isUsingPermanent: permanent };
+    return { periods: tt.periods, note: tt.note || '', isUsingPermanent: permanent, exam: !permanent && !!tt.exam };
   }
 
   /* Everything the admin side needs in one go (used by the editor and the clock). */
@@ -316,15 +445,18 @@
   function resolveFromAll(all, classId, weekKey) {
     weekKey = weekKey || isoWeekKey();
     var own = pickTimetable(all.classDocs[classId], weekKey);
-    if (own) return Object.assign(own, { source: 'class', label: '' });
+    if (own) Object.assign(own, { source: 'class', label: '' });
+    if (own && !own.isUsingPermanent) return own;   /* this class's own timetable for this week */
+    var shared = null;
     for (var i = 0; i < all.groupDocs.length; i++) {
       var g = all.groupDocs[i];
       if (Array.isArray(g.classIds) && g.classIds.indexOf(classId) >= 0) {
         var hit = pickTimetable(g, weekKey);
-        if (hit) return Object.assign(hit, { source: 'group', label: g.targetLabel || g.groupName || 'Group' });
+        if (hit) { shared = Object.assign(hit, { source: 'group', label: g.targetLabel || g.groupName || 'Group' }); break; }
       }
     }
-    return null;
+    if (shared && shared.exam) return shared;   /* a group's exam week replaces a class's everyday timetable */
+    return own || shared;
   }
 
   /* One class only (pupil and teacher portals). Quietly returns {error} when rules block the read. */
@@ -342,6 +474,7 @@
       var gs = await db.collection(COL_GROUP).where('classIds', 'array-contains', classId).get();
       gs.forEach(function (d) { all.groupDocs.push(Object.assign({ _id: d.id }, d.data() || {})); });
       value = { tt: resolveFromAll(all, classId, weekKey) };
+      if (value.tt) value.tt.days = await loadCalendarDays(db, weekMonday());
       try { localStorage.setItem('fahmid_tt_' + classId, JSON.stringify({ weekKey: weekKey, value: value })); } catch (e) {}
     } catch (err) {
       var denied = err && (err.code === 'permission-denied' || /permission/i.test(err.message || ''));
@@ -390,7 +523,14 @@
     var day = (ui.day != null && ui.day < cols) ? ui.day : (todayCol >= 0 && todayCol < cols ? todayCol : 0);
     var view = ui.view === 'week' ? 'week' : 'day';
 
-    var st = computeNowNext(periods, todayCol, nowMin);
+    var off = offDays(tt.days, monday, tt.exam);
+    /* nothing is "Now" or "Next" on a closed day */
+    var live = periods.map(function (p) {
+      var row = Object.assign({}, p);
+      Object.keys(off).forEach(function (i) { row[DAY_KEYS[i]] = ''; });
+      return row;
+    });
+    var st = computeNowNext(live, todayCol, nowMin);
     var curIdx = st.cur ? st.cur.idx : -1, curDay = st.cur ? st.cur.dayIdx : -1;
     var nextIdx = st.next ? st.next.idx : -1, nextDay = st.next ? st.next.dayIdx : -1;
 
@@ -400,6 +540,10 @@
     /* one-day agenda */
     var agendas = DAY_KEYS.slice(0, cols).map(function (dk, di) {
       var any = periods.some(function (p) { return !isSpecialRow(p) && cellHasEvent(p[dk]); });
+      if (off[di]) {
+        return '<ol class="ftt-agenda" data-ftt-panel="' + di + '"' + (di === day ? '' : ' hidden') + ' aria-label="' + DAY_LONG[di] + '">' +
+          '<li class="ftt-dayoff" data-off="' + off[di].type + '"><b>' + off[di].label + '</b><span>' + esc(off[di].note) + '</span></li></ol>';
+      }
       var items = periods.map(function (p, ri) {
         var r = parseRange(p.time || '');
         var from = r ? clockOf(r.start) : (p.time || ''), to = r ? clockOf(r.end) : '';
@@ -407,10 +551,11 @@
         var special = isSpecialRow(p);
         var isCur = ri === curIdx && di === curDay, isNext = ri === nextIdx && di === nextDay;
         var val = (p[dk] || '').trim();
+        if (!special) special = breakKind(val);
         var cls = 'ftt-item' + (special ? ' is-break' : '') + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '') + (!special && !cellHasEvent(val) ? ' is-empty' : '');
         var status = isCur ? '<span class="ftt-status">Now <b>' + st.cur.minsLeft + ' min left</b></span><span class="ftt-progress"><i style="width:' + progress(st.cur) + '%"></i></span>'
                    : isNext ? '<span class="ftt-status">Next <b>in ' + st.next.minsUntil + ' min</b></span>' : '';
-        var label = special ? (special === 'LUNCH' ? 'Lunch break' : 'Break') : (cellHasEvent(val) ? esc(val) : 'No lesson');
+        var label = special ? prettyLabel(val || bandName(p)) : (cellHasEvent(val) ? esc(prettyLabel(val)) : 'No lesson');
         return '<li class="' + cls + '"' + (special ? '' : toneStyle(val.indexOf('SKCELL') >= 0 ? '' : val)) + '>' + time + '<div class="ftt-item-body"><span class="ftt-item-title">' + label + '</span>' + status + '</div></li>';
       }).join('');
       return '<ol class="ftt-agenda" data-ftt-panel="' + di + '"' + (di === day ? '' : ' hidden') + ' aria-label="' + DAY_LONG[di] + '">' +
@@ -423,22 +568,53 @@
         '<span>' + ds + '</span><b>' + dayDates[i].num + '</b></button>';
     }).join('');
 
-    /* week grid */
+    /* week grid: repeated lessons and shared Assembly / Break / Lunch become one tile (see mergeTiles) */
+    var tiles = mergeTiles(periods, cols, off);
+
+    /* the tile covering a period on a day, with the row it starts on */
+    function tileAt(ri, ci) {
+      for (var y = ri; y >= 0; y--) {
+        for (var x = ci; x >= 0; x--) {
+          var t = tiles[y] && tiles[y][x];
+          if (t && y + t.rows > ri && x + t.days > ci) return { tile: t, row: y, day: x };
+        }
+      }
+      return null;
+    }
+    /* "Now" counts down to the end of the whole tile; "Next" is never the tile already running */
+    var nowTile = curIdx >= 0 && curDay < cols ? tileAt(curIdx, curDay) : null;
+    var nextTile = nextIdx >= 0 && nextDay < cols ? tileAt(nextIdx, nextDay) : null;
+    var minsLeft = st.cur ? st.cur.minsLeft : 0;
+    if (nowTile) {
+      var lastRow = nowTile.row + nowTile.tile.rows - 1;
+      var lastRange = parseRange(periods[lastRow].time || '');
+      if (lastRange && lastRange.end > st.cur.end) minsLeft += lastRange.end - st.cur.end;
+      if (nextTile && nextTile.tile === nowTile.tile) {
+        nextTile = null;
+        for (var n = lastRow + 1; n < periods.length; n++) {
+          if (cellHasEvent(live[n][DAY_KEYS[curDay]])) { nextTile = tileAt(n, curDay); break; }
+        }
+      }
+    }
+
     var rows = periods.map(function (p, ri) {
       var r = parseRange(p.time || '');
-      var special = isSpecialRow(p);
       var time = '<th scope="row" class="ftt-time">' + (r
         ? '<span>' + esc(clockOf(r.start)) + '</span><small>' + esc(clockOf(r.end)) + '</small>'
         : '<span>' + (p.time || '') + '</span>') + '</th>';
-      if (special) {
-        return '<tr class="is-break">' + time + '<td class="ftt-special" colspan="' + cols + '"><span>' + (special === 'LUNCH' ? 'Lunch break' : 'Break') + '</span></td></tr>';
-      }
-      var cells = DAY_KEYS.slice(0, cols).map(function (dk, ci) {
-        var val = (p[dk] || '').trim();
-        var isCur = ri === curIdx && ci === curDay, isNext = ri === nextIdx && ci === nextDay;
-        var c = 'ftt-cell' + (cellHasEvent(val) ? '' : ' is-empty') + (ci === todayCol ? ' is-today' : '') + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '');
-        var flag = isCur ? '<small>Now, ' + st.cur.minsLeft + ' min left</small>' : isNext ? '<small>Next</small>' : '';
-        return '<td class="' + c + '"' + toneStyle(val === 'SKCELL' ? '' : val) + '>' + (val ? esc(val) : '<span class="ftt-dash">–</span>') + flag + '</td>';
+      var cells = tiles[ri].map(function (t, ci) {
+        if (!t) return '';
+        var span = (t.rows > 1 ? ' rowspan="' + t.rows + '"' : '') + (t.days > 1 ? ' colspan="' + t.days + '"' : '');
+        if (t.off) return '<td class="ftt-cell ftt-off" data-off="' + t.off.type + '"' + span + '><span class="ftt-label"><b>' + t.label + '</b><em>' + esc(t.off.note) + '</em></span></td>';
+        if (t.kind && t.days === cols) return '<td class="ftt-special"' + span + '><span>' + t.label + '</span></td>';
+        var isCur = !!nowTile && nowTile.tile === t, isNext = !!nextTile && nextTile.tile === t;
+        var isToday = todayCol >= ci && todayCol < ci + t.days;
+        var c = 'ftt-cell' + (cellHasEvent(t.label) ? '' : ' is-empty') + (t.shared ? ' is-shared' : '') + (t.kind ? ' is-pause' : '') +
+          (isToday ? ' is-today' : '') + (isCur ? ' is-now' : '') + (isNext ? ' is-next' : '');
+        var flag = isCur ? '<small>Now, ' + minsLeft + ' min left</small>' : isNext ? '<small>Next</small>' : '';
+        var body = (t.label ? esc(t.label) : '<span class="ftt-dash">–</span>') + flag;
+        if (t.shared) body = '<span class="ftt-label">' + body + '</span>';
+        return '<td class="' + c + '"' + span + toneStyle(t.label === 'SKCELL' ? '' : t.label) + '>' + body + '</td>';
       }).join('');
       return '<tr>' + time + cells + '</tr>';
     }).join('');
@@ -448,7 +624,7 @@
       return '<th scope="col" class="ftt-day' + (i === todayCol ? ' is-today' : '') + '"><b>' + ds + '</b><small>' + d.num + ' ' + esc(d.mon) + '</small></th>';
     }).join('');
 
-    var tag = tt.source === 'group' && tt.label ? 'Shared by ' + tt.label + ' classes' : tt.isUsingPermanent ? 'Every week' : 'This week only';
+    var tag = tt.exam ? 'Exam timetable' : tt.source === 'group' && tt.label ? 'Shared by ' + tt.label + ' classes' : tt.isUsingPermanent ? 'Every week' : 'This week only';
     var clockLabel = is12h ? 'Switch to 24-hour clock' : 'Switch to 12-hour clock';
 
     return '<div class="ftt-widget" data-view="' + view + '">' +
@@ -462,7 +638,7 @@
           '<button type="button" class="ftt-iconbtn" data-ftt-toggle title="' + clockLabel + '" aria-label="' + clockLabel + '">' + (is12h ? '24h' : '12h') + '</button>' +
         '</div>' +
       '</div>' +
-      '<div class="ftt-dayview"><div class="ftt-daystrip" role="tablist" aria-label="Day" style="--ftt-cols:' + cols + '">' + strip + '</div>' + agendas + '</div>' +
+      '<div class="ftt-dayview"><div class="ftt-daystrip" role="tablist" aria-label="Day" style="--ftt-cols:' + cols + ';--ftt-day:' + day + '">' + strip + '</div>' + agendas + '</div>' +
       '<div class="ftt-weekview"><div class="ftt-scroll" tabindex="0"><table class="ftt-table" style="--ftt-cols:' + cols + '"><thead><tr><th class="ftt-corner" scope="col">Time</th>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>' +
       (tt.note ? '<div class="ftt-note">' + esc(tt.note) + '</div>' : '') +
       (tt.isOfflineSnapshot ? '<div class="ftt-note">Showing your last saved timetable (you appear to be offline).</div>' : '') +
@@ -520,17 +696,61 @@
       el.innerHTML = renderGrid(last.tt, opts, ui);
       var scroller = el.querySelector('.ftt-scroll');
       if (scroller) scroller.scrollLeft = left;
+      centreLabels();
+    }
+
+    /* A tile several days wide can be partly scrolled away: centre its name in the part still showing */
+    function centreLabels() {
+      var sc = el.querySelector('.ftt-scroll');
+      if (!sc || !sc.offsetWidth) return;
+      var view = sc.getBoundingClientRect(), time = sc.querySelector('.ftt-corner').getBoundingClientRect();
+      sc.querySelectorAll('.ftt-label, .ftt-special > span').forEach(function (label) {
+        label.style.transform = '';
+        var cell = label.parentNode.getBoundingClientRect(), box = label.getBoundingClientRect();
+        var from = Math.max(cell.left, time.right), to = Math.min(cell.right, view.right);
+        if (to <= from) return;
+        var shift = (from + to) / 2 - (box.left + box.right) / 2;
+        var room = Math.max(0, (cell.width - box.width) / 2 - 6);
+        label.style.transform = 'translateX(' + Math.max(-room, Math.min(room, shift)) + 'px)';
+      });
+    }
+    el.addEventListener('scroll', centreLabels, true);   /* scroll does not bubble, so listen on the way down */
+    var sizes = window.ResizeObserver ? new ResizeObserver(centreLabels) : null;
+    if (sizes) sizes.observe(el);
+
+    function slideIn(node, from) {
+      if (!node || !node.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      node.animate([{ opacity: 0, transform: 'translateX(' + from * 36 + 'px)' }, { opacity: 1, transform: 'translateX(0)' }],
+        { duration: 420, easing: 'cubic-bezier(.22,.8,.24,1)' });
+    }
+    function showView(view) {
+      var widget = el.querySelector('.ftt-widget');
+      if (widget.getAttribute('data-view') === view) return;
+      ui.view = view;
+      widget.setAttribute('data-view', view);
+      el.querySelectorAll('[data-ftt-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-ftt-view') === view)); });
+      centreLabels();
+      slideIn(el.querySelector('.ftt-' + view + 'view'), view === 'week' ? 1 : -1);
+    }
+    function showDay(day) {
+      var strip = el.querySelector('.ftt-daystrip');
+      var was = +strip.style.getPropertyValue('--ftt-day');
+      if (was === day) return;
+      ui.day = day;
+      strip.style.setProperty('--ftt-day', day);
+      strip.querySelectorAll('[data-ftt-day]').forEach(function (b) { b.setAttribute('aria-selected', String(+b.getAttribute('data-ftt-day') === day)); });
+      el.querySelectorAll('[data-ftt-panel]').forEach(function (p) { p.hidden = +p.getAttribute('data-ftt-panel') !== day; });
+      slideIn(el.querySelector('[data-ftt-panel="' + day + '"]'), day > was ? 1 : -1);
     }
 
     function onClick(e) {
       var t = e.target.closest && e.target.closest('[data-ftt-toggle],[data-ftt-view],[data-ftt-day]');
       if (!t || !el.contains(t) || !last || !last.tt) return;
-      var sel;
-      if (t.hasAttribute('data-ftt-toggle')) { setClockPref(getClockPref() === '12' ? '24' : '12'); sel = '[data-ftt-toggle]'; }
-      else if (t.hasAttribute('data-ftt-view')) { ui.view = t.getAttribute('data-ftt-view'); sel = '[data-ftt-view="' + ui.view + '"]'; }
-      else { ui.day = +t.getAttribute('data-ftt-day'); sel = '[data-ftt-day="' + ui.day + '"]'; }
+      if (t.hasAttribute('data-ftt-view')) return showView(t.getAttribute('data-ftt-view'));
+      if (t.hasAttribute('data-ftt-day')) return showDay(+t.getAttribute('data-ftt-day'));
+      setClockPref(getClockPref() === '12' ? '24' : '12');
       draw();
-      var again = el.querySelector(sel); if (again) again.focus({ preventScroll: true });
+      var again = el.querySelector('[data-ftt-toggle]'); if (again) again.focus({ preventScroll: true });
     }
     el.addEventListener('click', onClick);
 
@@ -544,7 +764,7 @@
 
     load(false);
     timer = setInterval(function () { if (!document.hidden) draw(); }, 30000);
-    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); el.removeEventListener('click', onClick); } };
+    return { reload: function () { return load(true); }, stop: function () { dead = true; clearInterval(timer); if (sizes) sizes.disconnect(); el.removeEventListener('scroll', centreLabels, true); el.removeEventListener('click', onClick); } };
   }
 
   global.FahmidTimetable = {
@@ -554,7 +774,7 @@
     isoWeekKey: isoWeekKey, weekMonday: weekMonday, weekRangeLabel: weekRangeLabel, mondayForWeekKey: mondayForWeekKey,
     defaultPeriods: defaultPeriods, blankRow: blankRow,
     parseRange: parseRange, cellHasEvent: cellHasEvent, isSpecialRow: isSpecialRow, hasWeekendLessons: hasWeekendLessons,
-    breakKind: breakKind, listText: listText, subjectTone: subjectTone, toneStyle: toneStyle, computeNowNext: computeNowNext, prettyLabel: prettyLabel,
+    breakKind: breakKind, mergeTiles: mergeTiles, bandName: bandName, offDays: offDays, loadCalendarDays: loadCalendarDays, listText: listText, subjectTone: subjectTone, toneStyle: toneStyle, computeNowNext: computeNowNext, prettyLabel: prettyLabel,
     getClockPref: getClockPref, setClockPref: setClockPref, fmt24to12: fmt24to12, convertTimeStr: convertTimeStr,
     pickTimetable: pickTimetable, loadAll: loadAll, resolveFromAll: resolveFromAll, loadForClass: loadForClass,
     renderGrid: renderGrid, renderGridSkeleton: renderGridSkeleton, mount: mount

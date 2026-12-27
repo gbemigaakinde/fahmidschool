@@ -205,7 +205,8 @@
     return {
       title: title,
       who: who || '',
-      week: isP ? 'Permanent timetable' : 'Week of ' + TT.weekRangeLabel(TT.mondayForWeekKey(weekKey)),
+      weekKey: weekKey, exam: !isP && !!data.exam,
+      week: isP ? 'Permanent timetable' : (data.exam ? 'Exam timetable, week of ' : 'Week of ') + TT.weekRangeLabel(TT.mondayForWeekKey(weekKey)),
       periods: data.periods, note: data.note || ''
     };
   }
@@ -220,6 +221,10 @@
     if (!window.FahmidTimetableExport) { toast('Export tools did not load. Reload the page and try again.', 'danger'); return; }
     if (button) button.disabled = true;
     try {
+      /* a dated timetable shows that week's holidays and exam days */
+      await Promise.all(sheets.map(async function (s) {
+        if (s.weekKey !== 'permanent') s.days = await TT.loadCalendarDays(db(), TT.mondayForWeekKey(s.weekKey));
+      }));
       if (mode === 'print') await window.FahmidTimetableExport.print(sheets);
       else await window.FahmidTimetableExport.download(sheets);
     } catch (err) {
@@ -229,11 +234,13 @@
     } finally { if (button) button.disabled = false; }
   }
 
+  function examTicked() { var c = $('ttm-exam'); return !!(c && c.checked); }
+
   /* What the editor shows right now, including edits not yet saved */
   function exportEditor(mode, button) {
     var periods = readPeriods();
     if (!periods.length) { toast('There are no periods to export.', 'warning'); return; }
-    runExport(mode, [sheetForTarget(S.week, { periods: periods, note: ($('ttm-note').value || '').trim() })], button);
+    runExport(mode, [sheetForTarget(S.week, { periods: periods, note: ($('ttm-note').value || '').trim(), exam: examTicked() })], button);
   }
 
   function exportAll(mode, button) {
@@ -501,7 +508,7 @@
     draftTimer = setTimeout(function () {
       try {
         var note = $('ttm-note') ? $('ttm-note').value : '';
-        localStorage.setItem(draftKey(), JSON.stringify({ periods: readPeriods(), note: note, savedAt: Date.now() }));
+        localStorage.setItem(draftKey(), JSON.stringify({ periods: readPeriods(), note: note, exam: examTicked(), savedAt: Date.now() }));
         var st = $('ttm-draft'); if (st) st.textContent = 'Draft autosaved ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       } catch (e) { /* storage unavailable */ }
     }, 400);
@@ -534,7 +541,7 @@
         '<div class="ttm-timepick"><input type="time" class="ttm-t-start" value="' + esc(parts[0]) + '" aria-label="Start time">' +
         '<input type="time" class="ttm-t-end" value="' + esc(parts[1]) + '" aria-label="End time"></div></td>' +
       cells +
-      '<td class="ttm-specialcell" colspan="' + (S.weekend ? 7 : 5) + '">' + (special === 'LUNCH' ? 'Lunch break' : 'Break') + '</td>' +
+      '<td class="ttm-specialcell" colspan="' + (S.weekend ? 7 : 5) + '">' + esc(special ? TT.bandName(p) : '') + '</td>' +
       '<td class="ttm-rmcell"><button type="button" class="ttm-rm" title="Remove period" aria-label="Remove period"><i data-lucide="x"></i></button></td></tr>';
   }
 
@@ -589,7 +596,8 @@
 
     var draft = loadDraft();
     var draftRestored = false;
-    if (draft) { periods = draft.periods; note = draft.note || ''; draftRestored = true; }
+    var exam = !!(saved && saved.exam);
+    if (draft) { periods = draft.periods; note = draft.note || ''; exam = !!draft.exam; draftRestored = true; }
 
     S.weekend = TT.hasWeekendLessons(periods);
     var lastDay = S.weekend ? 6 : 4;
@@ -625,6 +633,7 @@
         '<p class="ttm-covers">' + covers + '</p>' +
         (draftRestored ? '<div class="ttm-alert"><span><strong>Unsaved changes restored.</strong> These edits were kept on this device and are not saved yet. Press <strong>Save</strong> to keep them, or discard them.</span>' +
           '<button type="button" class="btn btn-secondary btn-small" id="ttm-discard">Discard draft</button></div>' : '') +
+        (isPermanent ? '' : '<label class="ttm-check ttm-exam"><input type="checkbox" id="ttm-exam"' + (exam ? ' checked' : '') + '><span>This is an exam timetable. Enter each paper in its period; pupils see it instead of the usual lessons.</span></label>') +
         '<div class="ttm-days" role="tablist" aria-label="Day being edited">' + DAY_SHORT.map(function (d, i) {
           return '<button type="button" role="tab" data-day="' + i + '" aria-selected="' + (i === S.day) + '"' + (i >= 5 && !S.weekend ? ' hidden' : '') + '>' + d + '</button>';
         }).join('') + '</div>' +
@@ -659,7 +668,7 @@
         DAY_KEYS.forEach(function (dk) { var i = tr.querySelector('input[data-field="' + dk + '"]'); row[dk] = i ? i.value : ''; });
         var band = TT.isSpecialRow(row);
         tr.classList.toggle('is-special', !!band);
-        if (band) tr.querySelector('.ttm-specialcell').textContent = band === 'LUNCH' ? 'Lunch break' : 'Break';
+        if (band) tr.querySelector('.ttm-specialcell').textContent = TT.bandName(row);
       }
       if (e.target.dataset && e.target.dataset.field) {
         var td = e.target.parentNode, val = e.target.value;
@@ -679,6 +688,7 @@
       if (e.target.closest('.ttm-rm')) { e.target.closest('tr').remove(); saveDraft(); }
     });
     $('ttm-note').addEventListener('input', saveDraft);
+    if ($('ttm-exam')) $('ttm-exam').addEventListener('change', saveDraft);
     $('ttm-add-period').addEventListener('click', function () { appendRow(TT.blankRow('')); });
     $('ttm-add-break').addEventListener('click', function () { appendRow(TT.blankRow('', 'BREAK')); });
     $('ttm-add-lunch').addEventListener('click', function () { appendRow(TT.blankRow('', 'LUNCH')); });
@@ -730,7 +740,7 @@
     var base = S.scope === 'class'
       ? { targetScope: 'class', targetLabel: t.label, classId: t.docId, className: t.label }
       : { targetScope: 'group', targetLabel: t.label, groupName: t.label };
-    var tts = {}; tts[S.week] = { periods: periods, note: note, isPermanent: isPermanent, savedAt: FV().serverTimestamp() };
+    var tts = {}; tts[S.week] = { periods: periods, note: note, exam: !isPermanent && examTicked(), isPermanent: isPermanent, savedAt: FV().serverTimestamp() };
 
     try {
       await db().collection(t.col).doc(t.docId).set(Object.assign({}, base, { timetables: tts, updatedAt: FV().serverTimestamp() }), { merge: true });

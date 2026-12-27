@@ -402,7 +402,8 @@
       if (!r) return it;
       anySet++;
       if (todayIdx >= 5 && TT.hasWeekendLessons(r.periods)) weekendNoLessons = false;
-      var st = closedToday ? { cur: null, next: null } : TT.computeNowNext(r.periods, todayIdx, nowMin);
+      var examDay = !!en && en.type === 'exam_period' && !r.exam;
+      var st = closedToday || examDay ? { cur: null, next: null } : TT.computeNowNext(r.periods, todayIdx, nowMin);
       if (st.next) it.next = TT.prettyLabel(st.next.label) + ' at ' + hhmm(st.next.start);
       if (st.cur) {
         var special = !!TT.breakKind(st.cur.label);
@@ -414,8 +415,8 @@
         it.pct = Math.round((st.cur.end - st.cur.start - st.cur.minsLeft) / (st.cur.end - st.cur.start) * 100);
       } else {
         it.kind = 'free';
-        it.label = closedToday ? 'No school' : 'No lesson';
-        it.meta = closedToday ? (en.description || TYPE_LABEL[en.type]) : st.next ? 'Starting later today' : 'Nothing more today';
+        it.label = closedToday ? 'No school' : examDay ? 'Exams' : 'No lesson';
+        it.meta = closedToday || examDay ? (en.description || TYPE_LABEL[en.type] || 'Exam day') : st.next ? 'Starting later today' : 'Nothing more today';
       }
       return it;
     });

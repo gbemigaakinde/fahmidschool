@@ -21,7 +21,9 @@
   var MOTTO = 'Academic Excellence; Our Duty, Our Right';
   var NAVY = '#15173a', MUTED = '#52566f', PALE = '#cfe6f4';
 
-  /* The wall-chart layout: days down the side, periods across the top, breaks as slim columns */
+  /* The wall-chart layout: days down the side, periods across the top. Tiles come from
+     TT.mergeTiles (tile.rows counts periods, so here it is the tile's WIDTH; tile.days its height).
+     A period that one Assembly / Break / Lunch tile fills from Monday to Friday is a slim column. */
   function layout(sheet) {
     var days = TT.hasWeekendLessons(sheet.periods) ? 7 : 5;
     var pref = TT.getClockPref();
@@ -29,19 +31,27 @@
       var v = String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
       return (pref === '12' ? TT.fmt24to12(v) : v).replace(/[\u00a0\u2009\u200a\u202f]/g, ' ');
     };
+    var off = sheet.days ? TT.offDays(sheet.days, TT.mondayForWeekKey(sheet.weekKey), sheet.exam) : {};
+    var tiles = TT.mergeTiles(sheet.periods, days, off);
+    var band = false;
     return {
       days: TT.DAY_LONG.slice(0, days),
-      cols: sheet.periods.map(function (p) {
-        var r = TT.parseRange(p.time || ''), special = TT.isSpecialRow(p);
+      tiles: tiles,
+      cols: sheet.periods.map(function (p, i) {
+        var r = TT.parseRange(p.time || '');
+        var first = tiles[i][0];
+        /* a band two periods wide starts in one column and carries on into the next */
+        if (first !== null) band = !!first && first.shared && first.days === days;
         return {
           from: r ? clock(r.start) : String(p.time || ''),
           to: r ? clock(r.end) : '',
-          band: special ? (special === 'LUNCH' ? 'LUNCH' : 'BREAK') : '',
-          cells: TT.DAY_KEYS.slice(0, days).map(function (k) { var v = (p[k] || '').trim(); return TT.cellHasEvent(v) ? TT.prettyLabel(v) : ''; })
+          band: band
         };
       })
     };
   }
+
+  function bandText(tile) { return tile.kind === 'LUNCH' ? 'LUNCH' : tile.label.toUpperCase(); }
 
   function today() {
     return new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -136,8 +146,10 @@
     });
 
     var x = M + dayW + gap;
+    var xs = [], ws = [];
     t.cols.forEach(function (c) {
       var w = c.band ? bandW : colW;
+      xs.push(x); ws.push(w);
       box(x, top, w, headH, c.band ? '#f4f2ee' : '#eef0f6');
       var head = function (str, y, size, colour, bold) {
         var f = fit(str, w - 1.5, 5, size);
@@ -145,22 +157,37 @@
       };
       head(c.from, top + 5.8, 10, NAVY, true);
       if (c.to) head(c.to, top + 10.3, 8, MUTED, false);
-
-      if (c.band) {
-        box(x, gridTop, w, gridH, '#f4f2ee');
-        var label = c.band.split('').join(' ');
-        doc.setFont(font, 'bold'); doc.setFontSize(10);
-        text(label, x + w / 2 + 1.3, gridTop + gridH / 2 + doc.getTextWidth(label) / 2, 10, '#6d675c', true, { angle: 90 });
-      } else {
-        c.cells.forEach(function (v, i) {
-          var y = gridTop + i * (rowH + gap);
-          if (!v) { box(x, y, w, rowH, '#f6f6f8'); return; }
-          var tone = TT.breakKind(v) ? { tint: '#f4f2ee', ink: '#6d675c' } : TT.subjectTone(v);
-          box(x, y, w, rowH, tone.tint);
-          centred(v, x, y, w, rowH, 11, tone.ink);
-        });
-      }
       x += w + gap;
+    });
+
+    t.tiles.forEach(function (column, ci) {
+      column.forEach(function (tile, di) {
+        if (!tile) return;
+        var bx = xs[ci], last = ci + tile.rows - 1, w = xs[last] + ws[last] - bx;
+        var y = gridTop + di * (rowH + gap), h = tile.days * rowH + (tile.days - 1) * gap;
+        if (tile.off) {
+          var dark = tile.off.type === 'exam_period';
+          var ink = dark ? '#664000' : '#831843';
+          box(bx, y, w, h, dark ? '#fbebc2' : '#f9dee7');
+          if (!tile.off.note) { centred(tile.label, bx, y, w, h, 13, ink); return; }
+          centred(tile.label, bx, y, w, h / 2 + 3, 13, ink);
+          centred(tile.off.note, bx, y + h / 2 - 3, w, h / 2 + 3, 9.5, ink);
+          return;
+        }
+        if (t.cols[ci].band && tile.days === t.days.length) {
+          box(bx, y, w, h, '#f4f2ee');
+          var label = bandText(tile).split('').join(' ');
+          var size = 10;
+          doc.setFont(font, 'bold');
+          for (doc.setFontSize(size); doc.getTextWidth(label) > h - 6 && size > 5; doc.setFontSize(size)) size -= 0.5;
+          text(label, bx + w / 2 + 1.3, y + h / 2 + doc.getTextWidth(label) / 2, size, '#6d675c', true, { angle: 90 });
+          return;
+        }
+        if (!TT.cellHasEvent(tile.label)) { box(bx, y, w, h, '#f6f6f8'); return; }
+        var tone = tile.kind ? { tint: '#f4f2ee', ink: '#6d675c' } : TT.subjectTone(tile.label);
+        box(bx, y, w, h, tone.tint);
+        centred(tile.label, bx, y, w, h, 11, tone.ink);
+      });
     });
 
     /* foot */
@@ -200,9 +227,14 @@
       return '<th' + (c.band ? ' class="p-band"' : '') + '>' + esc(c.from) + '<small>' + esc(c.to) + '</small></th>';
     }).join('') + '</tr>';
     var rows = t.days.map(function (d, i) {
-      return '<tr><th class="p-day">' + d + '</th>' + t.cols.map(function (c) {
-        if (c.band) return i ? '' : '<td class="p-break" rowspan="' + t.days.length + '"><span>' + c.band + '</span></td>';
-        return '<td' + TT.toneStyle(c.cells[i]) + '>' + esc(c.cells[i]) + '</td>';
+      return '<tr><th class="p-day">' + d + '</th>' + t.cols.map(function (c, ci) {
+        var tile = t.tiles[ci][i];
+        if (!tile) return '';   /* covered by a merged tile */
+        var span = (tile.days > 1 ? ' rowspan="' + tile.days + '"' : '') + (tile.rows > 1 ? ' colspan="' + tile.rows + '"' : '');
+        if (tile.off) return '<td class="p-off" data-off="' + tile.off.type + '"' + span + '>' + esc(tile.label) + '<small>' + esc(tile.off.note) + '</small></td>';
+        if (c.band && tile.days === t.days.length) return '<td class="p-break"' + span + '><span>' + esc(bandText(tile)) + '</span></td>';
+        var label = TT.cellHasEvent(tile.label) ? tile.label : '';
+        return '<td' + (tile.kind ? ' class="p-pause"' : '') + span + TT.toneStyle(label) + '>' + esc(label) + '</td>';
       }).join('') + '</tr>';
     }).join('');
     var dense = t.cols.length > 12 || t.days.length > 5 ? ' is-dense' : '';
