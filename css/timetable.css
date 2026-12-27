@@ -317,6 +317,7 @@
 
 /* 6 - Motion preferences ----------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+  .ftt-viewswitch::before, .ftt-daystrip::before { transition: none !important; }
   .ftt-spin, .ftt-widget .ftt-sk, .ttm-bar { animation: none; }
 }
 
@@ -341,6 +342,7 @@
   #ftt-print table { width: 100%; flex: 1; table-layout: fixed; border-collapse: separate; border-spacing: 1.2mm; margin: 0 -1.2mm; width: calc(100% + 2.4mm); }
   #ftt-print th, #ftt-print td { padding: 1mm; text-align: center; vertical-align: middle; border: 0; border-radius: 2.5mm; overflow-wrap: break-word; line-height: 1.2; }
   #ftt-print thead tr { height: 13mm; }
+  #ftt-print tbody tr { height: 16mm; }   /* equal shares, even when one day is a holiday */
   #ftt-print thead th { background: #eef0f6; color: #15173a; font-size: 9.5pt; }
   #ftt-print thead th small { display: block; font-size: 8pt; font-weight: 400; color: #52566f; }
   #ftt-print thead th:first-child { background: transparent; }
@@ -349,6 +351,9 @@
   #ftt-print .p-day { background: #15173a; color: #fff; font-size: 11pt; }
   #ftt-print tbody td { background: var(--s-tint, #f6f6f8); color: var(--s-ink, #8a8d9c); font-size: 10pt; font-weight: 700; }
   #ftt-print tbody td.p-break { background: #f4f2ee; color: #6d675c; font-size: 9pt; }
+  #ftt-print tbody td.p-off { background: var(--off-tint); color: var(--off-ink); }
+  #ftt-print .p-off small { display: block; margin-top: 1mm; font-size: 8pt; font-weight: 400; }
+  #ftt-print tbody td.p-pause { background: #f4f2ee; color: #6d675c; }
   #ftt-print .p-break span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .25em; }
   #ftt-print .p-sheet.is-dense tbody td { font-size: 6.8pt; line-height: 1.1; padding: .2mm; }
   #ftt-print footer > div:last-child { white-space: nowrap; }
@@ -388,8 +393,45 @@
 .ftt-widget .ftt-table td.ftt-cell.is-next { box-shadow: inset 0 0 0 2px var(--s-deep, var(--ftt-ink)); }
 .ftt-widget .ftt-table td.ftt-cell.is-now { background: var(--s-deep, var(--ftt-ink)); color: #fff; }
 .ftt-widget .ftt-table td.ftt-special { border: 3px solid #fff; border-radius: 11px; background: #f4f2ee; }
+/* every name sits in the middle of its tile, and each day and date over its column */
+.ftt-widget .ftt-table thead th.ftt-day { text-align: center; }
+.ftt-widget .ftt-table td.ftt-cell, .ftt-widget .ftt-table td.ftt-special { text-align: center; }
+.ftt-widget .ftt-table td.ftt-cell.is-pause:not(.is-now) { background: #f4f2ee; color: #63666f; }
+/* wide tiles: the name is centred in the part you can see while the week scrolls sideways */
+.ftt-widget .ftt-table :is(.ftt-label, .ftt-special span) { display: inline-block; position: static; max-width: 100%; margin: 0; }
+.ftt-item .ftt-item-body { align-items: center; text-align: center; }
+.ftt-item .ftt-status { justify-content: center; }
+.ftt-item .ftt-progress { align-self: stretch; }
+
+/* holidays and exam days */
+[data-off] { --off-tint: #f9dee7; --off-ink: #831843; }
+[data-off="exam_period"] { --off-tint: #fbebc2; --off-ink: #664000; }
+.ftt-widget .ftt-table td.ftt-cell.ftt-off { background: var(--off-tint); color: var(--off-ink); }
+.ftt-off b, .ftt-dayoff b { display: block; font-size: 1rem; font-weight: 700; }
+.ftt-off em, .ftt-dayoff span { display: block; margin-top: 4px; font-size: .8125rem; font-style: normal; font-weight: 500; }
+.ftt-dayoff { padding: 2.5rem 1rem; text-align: center; border-radius: 12px; background: var(--off-tint); color: var(--off-ink); }
+
+/* Day / Week switch and day picker: one highlight that glides to the choice */
+.ftt-viewswitch { position: relative; isolation: isolate; display: inline-grid; grid-template-columns: 1fr 1fr; }
+@container (min-width: 720px) { .ftt-widget .ftt-viewswitch { display: none; } }
+.ftt-viewswitch::before, .ftt-daystrip::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  transition: transform .42s cubic-bezier(.22,.8,.24,1);
+}
+.ftt-viewswitch::before { top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 7px; background: #fff; box-shadow: 0 1px 2px rgba(20, 21, 26, .14), 0 0 0 1px var(--ftt-line); }
+.ftt-widget[data-view="week"] .ftt-viewswitch::before { transform: translateX(100%); }
+.ftt-widget .ftt-viewswitch button[aria-pressed] { background: transparent; box-shadow: none; transition: color .3s; }
+.ftt-daystrip { position: relative; isolation: isolate; }
+.ftt-daystrip::before {
+  top: .625rem; bottom: .625rem; left: .75rem; border-radius: 10px; background: var(--ftt-ink);
+  width: calc((100% - 1.5rem - (var(--ftt-cols) - 1) * .25rem) / var(--ftt-cols));
+  transform: translateX(calc(var(--ftt-day) * (100% + .25rem)));
+}
+.ftt-widget .ftt-daytab[aria-selected] { background: transparent; transition: color .3s; }
+.ftt-widget .ftt-daytab b { transition: color .3s; }
 
 /* admin editor */
+.ttm .ttm-exam { margin: 0 0 1rem; }
 .ttm-table thead th { color: #fff; background: var(--ftt-ink); border-bottom: 0; }
 .ttm-table thead th small { color: rgba(255, 255, 255, .72); }
 .ttm .ttm-table .ttm-daycell input.ttm-in { background-color: var(--s-tint, #fff) !important; color: var(--s-ink, var(--ftt-text)) !important; border-color: var(--s-tint, var(--ftt-line)); font-weight: 600; }

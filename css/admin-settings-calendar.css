@@ -288,6 +288,7 @@
 #school-calendar [data-type="public_holiday"] { --tc: var(--t-holiday); --tc-soft: var(--t-holiday-soft); }
 #school-calendar [data-type="mid_term_break"] { --tc: var(--t-midterm); --tc-soft: var(--t-midterm-soft); }
 #school-calendar [data-type="special_break"]  { --tc: var(--t-special); --tc-soft: var(--t-special-soft); }
+#school-calendar [data-type="exam_period"]    { --tc: #855400; --tc-soft: #fbebc2; }
 
 .cx-context {
   display: inline-flex; align-items: center; gap: .5rem; padding: .375rem .875rem;
