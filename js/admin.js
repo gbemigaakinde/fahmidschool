@@ -3742,6 +3742,7 @@ function vrFillInfoCard(pupilData) {
     document.getElementById('pupil-info-class').textContent = (typeof cls === 'string' ? cls : cls?.name) || 'Unknown';
     document.getElementById('pupil-info-session').textContent = currentResultsSession;
     document.getElementById('pupil-info-gender').textContent = pupilData.gender || '-';
+    setResultsActions(null);   // shown again once there are results to act on
     document.getElementById('pupil-info-card').style.display = 'block';
 }
 
@@ -3832,6 +3833,7 @@ async function loadPupilResults() {
         await renderResultsDisplay(results, sheet, false, pupilData.admissionNo || null);
         if (run !== _vrRun) return;
         container.replaceChildren(...sheet.childNodes);
+        window.lucide?.createIcons();
 
     } catch (error) {
         console.error('❌ Error loading pupil results:', error);
@@ -3897,171 +3899,389 @@ async function fetchPupilSessionResults(pupilId, session) {
     }
 }
 
-async function renderResultsDisplay(results, container, placeholder = false, admissionNo = null) {
-    container.innerHTML = '';
-    
-    // Group by term
-    const terms = {};
-    results.forEach(r => {
-        if (!terms[r.term]) terms[r.term] = [];
-        terms[r.term].push(r);
+/* View Results: everything drawn on screen (results, session overview, session comparison).
+   Wrapped in its own scope so its short helper names cannot clash with the rest of this file.
+   The printed report (print-results.html) is separate. */
+(function () {
+  'use strict';
+
+  const TERMS = ['First Term', 'Second Term', 'Third Term'];
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+  const icons = () => window.lucide?.createIcons();
+  const one = n => (Math.round(n * 10) / 10).toFixed(1);
+  const sum = list => list.reduce((a, r) => a + r.total, 0);
+  const avg = list => (list.length ? sum(list) / list.length : 0);
+  const gradeOf = score => getGrade(parseFloat(one(score)));
+  const tone = grade => (grade === 'F9' ? ' is-low' : grade[0] === 'D' ? ' is-mid' : '');
+  const chip = grade => `<span class="vr-grade${tone(grade)}">${grade}</span>`;
+
+  function groupBy(list, key) {
+    const out = new Map();
+    list.forEach(item => {
+      const k = key(item);
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push(item);
     });
-    
-    let overallTotal = 0;
-    let overallCount = 0;
-    
-    ['First Term', 'Second Term', 'Third Term'].forEach(termName => {
-        if (!terms[termName]) return;
-        
-        const termSection = document.createElement('div');
-        termSection.style.marginBottom = 'var(--space-2xl)';
-        
-        const heading = document.createElement('h3');
-        heading.textContent = termName;
-        heading.dataset.keep = '';
-        heading.style.marginBottom = 'var(--space-md)';
-        heading.style.color = '#0f172a';
-        heading.style.fontSize = 'var(--text-xl)';
-        termSection.appendChild(heading);
-        
-        const table = document.createElement('table');
-        table.className = 'responsive-table';
-        table.innerHTML = `
-            <thead>
+    return out;
+  }
+
+  /* ── Header actions ───────────────────────────────────────────────────── */
+  function setActions(href) {
+    const bar = document.getElementById('vr-actions');
+    const link = document.getElementById('vr-print-link');
+    if (!bar || !link) return;
+    bar.hidden = !href;
+    if (href) link.href = href; else link.removeAttribute('href');
+  }
+
+  /* ── Results for one session ──────────────────────────────────────────── */
+  function overviewHtml(results, terms) {
+    const overall = avg(results);
+    const subjects = Array.from(groupBy(results, r => r.subject), ([name, list]) => ({ name, value: avg(list) }))
+      .sort((a, b) => b.value - a.value);
+    const best = subjects[0];
+    const weak = subjects[subjects.length - 1];
+
+    const termBars = TERMS.map(name => {
+      const list = terms.get(name);
+      const value = list ? avg(list) : 0;
+      return `
+        <li class="${list ? '' : 'is-empty'}">
+          <span class="vr-termbar-name" data-keep>${name}</span>
+          <span class="vr-meter"><span style="width:${value}%"></span></span>
+          <span class="vr-termbar-value">${list ? one(value) + '%' : '<span data-keep>No results yet</span>'}</span>
+        </li>`;
+    }).join('');
+
+    return `
+      <section class="vr-panel vr-overview" aria-label="Session summary">
+        <div class="vr-score">
+          <p class="vr-label" data-keep>Session average</p>
+          <p class="vr-score-value">${one(overall)}<small>%</small> ${chip(gradeOf(overall))}</p>
+          <p class="vr-sub">${sum(results)} of ${results.length * 100} marks</p>
+        </div>
+        <ul class="vr-termbars">${termBars}</ul>
+        ${subjects.length > 1 ? `
+        <dl class="vr-extremes">
+          <div><dt data-keep>${icon('trending-up')}Strongest subject</dt><dd><span>${esc(best.name)}</span><b>${one(best.value)}%</b></dd></div>
+          <div><dt data-keep>${icon('target')}Lowest subject</dt><dd><span>${esc(weak.name)}</span><b>${one(weak.value)}%</b></dd></div>
+        </dl>` : ''}
+      </section>`;
+  }
+
+  function termHtml(name, list) {
+    const average = avg(list);
+    const rows = list.slice().sort((a, b) => a.subject.localeCompare(b.subject)).map(r => {
+      const grade = getGrade(r.total);
+      return `
+        <tr>
+          <th scope="row"><span class="vr-subject">${esc(r.subject)}</span><span class="vr-remark-inline">${getRemark(r.total)}</span></th>
+          <td>${r.caScore}</td>
+          <td>${r.examScore}</td>
+          <td class="vr-total"><b>${r.total}</b><span class="vr-meter"><span style="width:${Math.min(100, r.total)}%"></span></span></td>
+          <td>${chip(grade)}</td>
+          <td class="vr-remark">${getRemark(r.total)}</td>
+        </tr>`;
+    }).join('');
+
+    return `
+      <dl class="vr-termstats">
+        <div><dt data-keep>Subjects</dt><dd>${list.length}</dd></div>
+        <div><dt data-keep>Term total</dt><dd>${sum(list)}<small> / ${list.length * 100}</small></dd></div>
+        <div><dt data-keep>Term average</dt><dd>${one(average)}<small>%</small> ${chip(gradeOf(average))}</dd></div>
+      </dl>
+      <table class="vr-table">
+        <caption class="vr-hidden">${name} results</caption>
+        <thead>
+          <tr>
+            <th scope="col">Subject</th>
+            <th scope="col">CA<small>/40</small></th>
+            <th scope="col">Exam<small>/60</small></th>
+            <th scope="col">Total<small>/100</small></th>
+            <th scope="col">Grade</th>
+            <th scope="col" class="vr-remark">Remark</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+
+  async function renderResultsDisplay(results, container, placeholder = false, admissionNo = null) {
+    const terms = groupBy(results, r => r.term);
+    const present = TERMS.filter(t => terms.has(t));
+    const open = present[present.length - 1];   // the most recent term is the one people look for
+
+    container.innerHTML = `
+      ${overviewHtml(results, terms)}
+      <section class="vr-panel vr-terms" aria-label="Term results">
+        <div class="vr-panel-head">
+          <h3 data-keep>Subject scores</h3>
+          <div class="vr-tabs" role="tablist" aria-label="Term">
+            ${present.map((t, i) => `<button type="button" role="tab" data-term="${i}" aria-selected="${t === open}" data-keep>${t}</button>`).join('')}
+          </div>
+        </div>
+        ${present.map((t, i) => `<div class="vr-term" role="tabpanel" data-term="${i}" ${t === open ? '' : 'hidden'}>${termHtml(t, terms.get(t))}</div>`).join('')}
+      </section>`;
+
+    const card = container.querySelector('.vr-terms');
+    card.addEventListener('click', e => {
+      const tab = e.target.closest('[role="tab"]');
+      if (!tab) return;
+      card.querySelectorAll('[role="tab"]').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
+      card.querySelectorAll('.vr-term').forEach(p => { p.hidden = p.dataset.term !== tab.dataset.term; });
+    });
+
+    if (!placeholder) {
+      const id = admissionNo
+        ? `admissionNo=${encodeURIComponent(admissionNo)}`
+        : `pupilId=${encodeURIComponent(currentResultsPupilId)}`;
+      setActions(`print-results.html?${id}&session=${encodeURIComponent(currentResultsSession)}`);
+    }
+  }
+
+  /* ── Comparison across sessions ───────────────────────────────────────── */
+  function summarise(rows) {
+    return Array.from(groupBy(rows, r => r.session), ([name, list]) => {
+      const terms = groupBy(list, r => r.term);
+      return {
+        name,
+        list,
+        average: avg(list),
+        total: sum(list),
+        terms: TERMS.filter(t => terms.has(t)).map(t => ({ name: t, short: 'T' + (TERMS.indexOf(t) + 1), average: avg(terms.get(t)) })),
+        subjects: new Map(Array.from(groupBy(list, r => r.subject), ([s, l]) => [s, avg(l)]))
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));   // oldest first; "2025/2026" sorts correctly as text
+  }
+
+  const delta = (value, unit = '') => {
+    const v = Math.round(value * 10) / 10;
+    const kind = v > 0 ? 'up' : v < 0 ? 'down' : 'same';
+    const mark = v > 0 ? icon('arrow-up') : v < 0 ? icon('arrow-down') : icon('minus');
+    return `<span class="vr-delta is-${kind}">${mark}${v > 0 ? '+' : ''}${v.toFixed(1)}${unit}</span>`;
+  };
+
+  // A round lower bound, so differences are visible without hiding how low a score is
+  const floorFor = values => Math.max(0, Math.floor((Math.min(...values) - 8) / 10) * 10);
+
+  /* Line of term averages in date order. Drawn at the real width so text never shrinks. */
+  function drawTrend(box, sessions) {
+    const width = Math.round(box.clientWidth);
+    if (!width) return;
+    const height = width < 520 ? 210 : 260;
+    const left = 30, right = 8, top = 24, bottom = 44;
+    const points = sessions.flatMap((s, si) => s.terms.map(t => ({ si, ...t })));
+    const low = floorFor(points.map(p => p.average));
+    const step = (width - left - right) / points.length;
+    const x = i => left + step * i + step / 2;
+    const y = v => top + (height - top - bottom) * (1 - (v - low) / (100 - low));
+
+    const ticks = [];
+    const gap = (100 - low) > 50 ? 20 : 10;
+    for (let v = 100; v >= low; v -= gap) ticks.push(v);
+
+    let start = 0;
+    const groups = sessions.map((s, si) => {
+      const from = left + step * start;
+      const span = step * s.terms.length;
+      start += s.terms.length;
+      const label = span < 62 ? s.name.replace(/20(\d\d)\/20(\d\d)/, '$1/$2') : s.name;
+      return `${si ? `<line class="vr-split" x1="${from}" x2="${from}" y1="${top - 10}" y2="${height - 4}"/>` : ''}
+        <text class="vr-axis-session" x="${from + span / 2}" y="${height - 8}">${esc(label)}</text>`;
+    }).join('');
+
+    box.innerHTML = `
+      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img"
+           aria-label="${esc(sessions.map(s => `${s.name}: ${s.terms.map(t => `${t.name} ${one(t.average)}%`).join(', ')}`).join('. '))}">
+        ${ticks.map(v => `<line class="vr-grid" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text class="vr-axis-y" x="${left - 8}" y="${y(v) + 4}">${v}</text>`).join('')}
+        ${groups}
+        <polyline class="vr-line" points="${points.map((p, i) => `${x(i)},${y(p.average)}`).join(' ')}"/>
+        ${points.map((p, i) => `
+          <circle class="vr-point" cx="${x(i)}" cy="${y(p.average)}" r="4.5"><title>${p.name}: ${one(p.average)}%</title></circle>
+          <text class="vr-point-value" x="${x(i)}" y="${y(p.average) - 11}">${step < 34 ? Math.round(p.average) : one(p.average)}</text>
+          <text class="vr-axis-term" x="${x(i)}" y="${height - 26}">${p.short}</text>`).join('')}
+      </svg>`;
+  }
+
+  /* One row per subject: where it was (hollow dot), where it is now (solid dot) */
+  function subjectsHtml(latest, other) {
+    const shared = Array.from(latest.subjects.keys()).filter(s => other.subjects.has(s))
+      .map(s => ({ name: s, was: other.subjects.get(s), now: latest.subjects.get(s) }))
+      .sort((a, b) => (b.now - b.was) - (a.now - a.was));
+    const newOnly = Array.from(latest.subjects.keys()).filter(s => !other.subjects.has(s));
+    const oldOnly = Array.from(other.subjects.keys()).filter(s => !latest.subjects.has(s));
+    const note = (title, list) => (list.length ? `<p class="vr-note">${title}: ${list.sort().map(esc).join(', ')}.</p>` : '');
+
+    if (!shared.length) return `<p class="vr-note">These two sessions have no subject in common.</p>${note('Only in ' + esc(latest.name), newOnly)}${note('Only in ' + esc(other.name), oldOnly)}`;
+
+    const up = shared.filter(s => s.now - s.was >= 0.05).length;
+    const down = shared.filter(s => s.was - s.now >= 0.05).length;
+    const low = floorFor(shared.flatMap(s => [s.was, s.now]));
+    const at = v => ((v - low) / (100 - low)) * 100;
+
+    return `
+      <p class="vr-note"><b>${up}</b> up, <b>${down}</b> down, <b>${shared.length - up - down}</b> unchanged.</p>
+      <div class="vr-legend">
+        <span><i class="vr-dot is-was"></i>${esc(other.name)}</span>
+        <span><i class="vr-dot is-now"></i>${esc(latest.name)}</span>
+        <span class="vr-scale">Scale ${low} to 100</span>
+      </div>
+      <ul class="vr-dumbbells">
+        ${shared.map(s => `
+          <li>
+            <span class="vr-db-name">${esc(s.name)}</span>
+            <span class="vr-db-values">${one(s.was)} ${icon('arrow-right')} <b>${one(s.now)}</b></span>
+            <span class="vr-db-track" aria-hidden="true">
+              <span class="vr-db-link" style="left:${Math.min(at(s.was), at(s.now))}%;width:${Math.abs(at(s.now) - at(s.was))}%"></span>
+              <span class="vr-dot is-was" style="left:${at(s.was)}%"></span>
+              <span class="vr-dot is-now" style="left:${at(s.now)}%"></span>
+            </span>
+            ${delta(s.now - s.was)}
+          </li>`).join('')}
+      </ul>
+      ${note('Only in ' + esc(latest.name), newOnly)}
+      ${note('Only in ' + esc(other.name), oldOnly)}`;
+  }
+
+  let trendWatcher = null;
+
+  function renderSessionComparison(sessions, content) {
+    const latest = sessions[sessions.length - 1];
+    const previous = sessions[sessions.length - 2];
+    const change = latest.average - previous.average;
+    const best = sessions.reduce((a, b) => (b.average > a.average ? b : a));
+    const moved = Math.abs(change) < 0.05 ? 'the same as' : `${one(Math.abs(change))} points ${change > 0 ? 'higher' : 'lower'} than`;
+    const termCount = n => `${n} term${n === 1 ? '' : 's'}`;
+
+    content.innerHTML = `
+      <section class="vr-panel vr-verdict">
+        <div class="vr-score">
+          <p class="vr-label">${esc(latest.name)} average</p>
+          <p class="vr-score-value">${one(latest.average)}<small>%</small> ${chip(gradeOf(latest.average))}</p>
+        </div>
+        <div class="vr-verdict-text">
+          <p>That is <strong>${moved}</strong> ${esc(previous.name)} (${one(previous.average)}%). The best session so far is <strong>${esc(best.name)}</strong> at ${one(best.average)}%.</p>
+          ${latest.terms.length < previous.terms.length ? `<p class="vr-note">${esc(latest.name)} has ${termCount(latest.terms.length)} recorded and ${esc(previous.name)} has ${termCount(previous.terms.length)}, so this may still change.</p>` : ''}
+        </div>
+      </section>
+
+      <section class="vr-panel">
+        <div class="vr-panel-head"><h3>Average by term</h3></div>
+        <div class="vr-trend"></div>
+      </section>
+
+      <div class="vr-columns">
+        <section class="vr-panel">
+          <div class="vr-panel-head"><h3>By session</h3></div>
+          <table class="vr-table vr-sessions">
+            <thead><tr><th scope="col">Session</th><th scope="col">Average</th><th scope="col">Grade</th><th scope="col">Change</th></tr></thead>
+            <tbody>
+              ${sessions.map((s, i) => ({ s, before: sessions[i - 1] })).reverse().map(({ s, before }) => `
                 <tr>
-                    <th>Subject</th>
-                    <th style="text-align: center;">CA (40)</th>
-                    <th style="text-align: center;">Exam (60)</th>
-                    <th style="text-align: center;">Total (100)</th>
-                    <th style="text-align: center;">Grade</th>
-                    <th style="text-align: center;">Remark</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        `;
-        
-        const tbody = table.querySelector('tbody');
-        
-        let termTotal = 0;
-        let subjectCount = 0;
-        
-        // Sort by subject name
-        terms[termName].sort((a, b) => a.subject.localeCompare(b.subject));
-        
-        terms[termName].forEach(result => {
-            const total = result.caScore + result.examScore;
-            const grade = getGrade(total);
-            const remark = getRemark(total);
-            const gradeClass = `grade-${grade}`;
-            
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td data-label="Subject"><strong>${result.subject}</strong></td>
-                <td data-label="CA" style="text-align: center;">${result.caScore}</td>
-                <td data-label="Exam" style="text-align: center;">${result.examScore}</td>
-                <td data-label="Total" style="text-align: center; font-weight: 700;">${total}</td>
-                <td data-label="Grade" style="text-align: center;" class="${gradeClass}"><strong>${grade}</strong></td>
-                <td data-label="Remark" style="text-align: center;">${remark}</td>
-            `;
-            tbody.appendChild(tr);
-            
-            termTotal += total;
-            subjectCount++;
-            overallTotal += total;
-            overallCount++;
-        });
-        
-        // Add term summary
-        if (subjectCount > 0) {
-            const average = (termTotal / subjectCount).toFixed(1);
-            const avgGrade = getGrade(parseFloat(average));
-            
-            tbody.innerHTML += `
-                <tr style="background: #f1f5f9; font-weight: 700;">
-                    <td colspan="3" data-keep><strong>TERM TOTAL</strong></td>
-                    <td colspan="3" style="text-align: center;"><strong>${termTotal} / ${subjectCount * 100}</strong></td>
-                </tr>
-                <tr style="background: #e0f2fe; font-weight: 700; color: #0369a1;">
-                    <td colspan="3" data-keep><strong>TERM AVERAGE</strong></td>
-                    <td colspan="3" style="text-align: center;"><strong>${average}% (${avgGrade})</strong></td>
-                </tr>
-            `;
-        }
-        
-        termSection.appendChild(table);
-        container.appendChild(termSection);
+                  <th scope="row"><span class="vr-subject">${esc(s.name)}</span><span class="vr-sub">${termCount(s.terms.length)}, ${s.total} of ${s.list.length * 100}</span></th>
+                  <td><b>${one(s.average)}%</b></td>
+                  <td>${chip(gradeOf(s.average))}</td>
+                  <td>${before ? delta(s.average - before.average) : '<span class="vr-sub">First</span>'}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>
+
+        <section class="vr-panel">
+          <div class="vr-panel-head">
+            <h3>Subject by subject</h3>
+            ${sessions.length > 2 ? `
+              <label class="vr-against">Against
+                <select>${sessions.slice(0, -1).reverse().map(s => `<option>${esc(s.name)}</option>`).join('')}</select>
+              </label>` : ''}
+          </div>
+          <div class="vr-subjects">${subjectsHtml(latest, previous)}</div>
+        </section>
+      </div>`;
+
+    content.querySelector('.vr-against select')?.addEventListener('change', e => {
+      const other = sessions.find(s => s.name === e.target.value);
+      content.querySelector('.vr-subjects').innerHTML = subjectsHtml(latest, other);
+      icons();
     });
-    
-    // Add overall session summary
-    if (overallCount > 0) {
-        const overallAverage = (overallTotal / overallCount).toFixed(1);
-        const overallGrade = getGrade(parseFloat(overallAverage));
-        
-        const summaryCard = document.createElement('div');
-        summaryCard.className = 'vr-summary';
-        summaryCard.style.cssText = `
-            background: linear-gradient(135deg, #00B2FF 0%, #0090CC 100%);
-            color: white;
-            padding: var(--space-xl);
-            border-radius: var(--radius-lg);
-            margin-top: var(--space-2xl);
-            box-shadow: 0 4px 20px rgba(0, 178, 255, 0.3);
-        `;
-        
-        summaryCard.innerHTML = `
-            <h3 data-keep style="margin: 0 0 var(--space-lg); color: white; font-size: var(--text-xl);">
-                Session Summary: ${currentResultsSession}
-            </h3>
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg);">
-                <div>
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; letter-spacing: 0.05em;" data-keep>Total Subjects</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700; margin-top: var(--space-xs);">${overallCount}</div>
-                </div>
-                <div>
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; letter-spacing: 0.05em;" data-keep>Overall Score</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700; margin-top: var(--space-xs);">${overallTotal} / ${overallCount * 100}</div>
-                </div>
-                <div>
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; letter-spacing: 0.05em;" data-keep>Session Average</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700; margin-top: var(--space-xs);">${overallAverage}%</div>
-                </div>
-                <div>
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; letter-spacing: 0.05em;" data-keep>Overall Grade</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700; margin-top: var(--space-xs);">${overallGrade}</div>
-                </div>
-            </div>
-        `;
-        
-        container.appendChild(summaryCard);
+
+    const box = content.querySelector('.vr-trend');
+    trendWatcher?.disconnect();
+    let drawn = 0;
+    trendWatcher = new ResizeObserver(() => {
+      if (box.clientWidth === drawn) return;
+      drawn = box.clientWidth;
+      drawTrend(box, sessions);
+    });
+    trendWatcher.observe(box);
+    icons();
+  }
+
+  let compareRun = 0;
+
+  async function loadSessionComparison() {
+    if (!currentResultsPupilId) {
+      window.showToast?.('No pupil selected', 'warning');
+      return;
     }
+    const section = document.getElementById('session-comparison-section');
+    const content = document.getElementById('session-comparison-content');
+    if (!section || !content) return;
 
-    // Print / Full Report button (admin view)
-    const printBtn = document.createElement('a');
+    const run = ++compareRun;
+    const pupilId = currentResultsPupilId;
+    const stale = () => run !== compareRun || pupilId !== currentResultsPupilId;
 
-    if (admissionNo) {
-        printBtn.href = `print-results.html?admissionNo=${encodeURIComponent(admissionNo)}&session=${encodeURIComponent(currentResultsSession)}`;
-    } else if (!placeholder) {
-        console.warn('No admissionNo found, falling back to pupilId in URL');
-        printBtn.href = `print-results.html?pupilId=${currentResultsPupilId}&session=${encodeURIComponent(currentResultsSession)}`;
+    section.style.display = 'block';
+    content.innerHTML = '<div class="vr-loading" role="status" aria-label="Fetching comparison"><span></span><span></span><span></span></div>';
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    section.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+
+    try {
+      const snap = await db.collection('results').where('pupilId', '==', pupilId).get();
+      if (stale()) return;
+      const rows = snap.docs.map(d => {
+        const r = d.data();
+        return {
+          session: r.session || 'Unknown',
+          term: r.term || 'Unknown',
+          subject: r.subject || 'Unknown',
+          total: (r.caScore || 0) + (r.examScore || 0)
+        };
+      }).filter(r => TERMS.includes(r.term));
+
+      const sessions = summarise(rows);
+      if (sessions.length < 2) {
+        content.innerHTML = AdminUI.emptyState({
+          art: 'chart',
+          title: 'Nothing to compare yet',
+          desc: sessions.length
+            ? `This pupil only has results in <strong>${esc(sessions[0].name)}</strong>. A comparison needs at least two sessions.`
+            : 'This pupil has no results in any session.',
+          compact: true
+        });
+        return;
+      }
+      renderSessionComparison(sessions, content);
+    } catch (error) {
+      console.error('Error loading session comparison:', error);
+      if (stale()) return;
+      content.innerHTML = `
+        <div class="vr-panel vr-error">
+          <p><strong>Could not load the comparison.</strong> ${esc(error.message)}</p>
+          <button type="button" class="btn btn-secondary" onclick="loadSessionComparison()">Try again</button>
+        </div>`;
     }
+  }
 
-    printBtn.target = '_blank';
-    printBtn.rel = 'noopener noreferrer';
-    printBtn.className = 'btn';
-    printBtn.style.cssText = 'display:inline-block; margin-top:var(--space-xl); margin-right:var(--space-md); background:#00B2FF; color:white; text-decoration:none;';
-    printBtn.innerHTML = 'Open Full Report / Print';
-    container.appendChild(printBtn);
+  function toggleSessionComparison() {
+    const section = document.getElementById('session-comparison-section');
+    if (section) section.style.display = 'none';
+  }
 
-    // Show session comparison button
-    const comparisonBtn = document.createElement('button');
-    comparisonBtn.className = 'btn';
-    comparisonBtn.style.cssText = 'margin-top: var(--space-xl);';
-    comparisonBtn.onclick = loadSessionComparison;
-    comparisonBtn.innerHTML = 'Compare Across Sessions';
-    container.appendChild(comparisonBtn);
-    
-    console.log(`✓ Rendered ${results.length} results successfully`);
-}
+  Object.assign(window, { renderResultsDisplay, loadSessionComparison, toggleSessionComparison, setResultsActions: setActions });
+})();
 
 function getGrade(score) {
   if (score >= 75) return 'A1';
@@ -4095,16 +4315,7 @@ function clearResultsFilter() {
   document.getElementById('view-results-btn').disabled = true;
   
   document.getElementById('pupil-info-card').style.display = 'none';
-  document.getElementById('results-display-container').innerHTML = `
-    <div style="text-align: center; padding: var(--space-2xl); color: var(--color-gray-600);">
-      <p style="font-size: var(--text-lg); font-weight: 600; margin-bottom: var(--space-xs);">
-        Select filters to view results
-      </p>
-      <p style="font-size: var(--text-sm);">
-        Choose session, class, and pupil from the filters above
-      </p>
-    </div>
-  `;
+  document.getElementById('results-display-container').innerHTML = AdminUI.emptyState({ art: 'chart', title: 'Select filters to view results', desc: 'Choose a session, class and pupil from the filters above.' });
   
   currentResultsPupilId = null;
   currentResultsSession = null;
@@ -4192,266 +4403,6 @@ window.exportPupilResults = exportPupilResults;
 /* ========================================
    SESSION COMPARISON & PROGRESS TRACKING
 ======================================== */
-
-function renderSessionComparison(sessions, content) {
-    // Calculate progress
-    const progressData = [];
-    for (let i = 1; i < sessions.length; i++) {
-      const current = sessions[i - 1];
-      const previous = sessions[i];
-      const change = current.average - previous.average;
-      const percentChange = previous.average > 0 ? ((change / previous.average) * 100).toFixed(1) : 0;
-      
-      progressData.push({
-        from: previous.name,
-        to: current.name,
-        change: change,
-        percentChange: percentChange,
-        improving: change > 0
-      });
-    }
-    
-    // Render comparison
-    content.innerHTML = `
-      <!-- Sessions Overview -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: var(--space-lg); margin-bottom: var(--space-2xl);">
-        ${sessions.map((session, index) => `
-          <div style="background: ${index === 0 ? 'linear-gradient(135deg, #00B2FF 0%, #0090CC 100%)' : 'white'}; 
-                      color: ${index === 0 ? 'white' : 'inherit'};
-                      padding: var(--space-xl); 
-                      border-radius: var(--radius-lg); 
-                      border: 2px solid ${index === 0 ? '#00B2FF' : '#e2e8f0'};
-                      position: relative;
-                      box-shadow: ${index === 0 ? '0 4px 20px rgba(0, 178, 255, 0.3)' : '0 2px 8px rgba(0,0,0,0.05)'};;">
-            ${index === 0 ? '<div style="position: absolute; top: var(--space-sm); right: var(--space-sm); background: rgba(255,255,255,0.3); padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">LATEST</div>' : ''}
-            <div style="font-size: var(--text-sm); opacity: ${index === 0 ? '0.9' : '0.6'}; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--space-xs);">
-              Session
-            </div>
-            <div style="font-size: var(--text-xl); font-weight: 700; margin-bottom: var(--space-lg);">
-              ${session.name}
-            </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-md); margin-bottom: var(--space-md);">
-              <div>
-                <div style="font-size: var(--text-xs); opacity: ${index === 0 ? '0.9' : '0.6'}; margin-bottom: 4px;">Average</div>
-                <div style="font-size: var(--text-2xl); font-weight: 700;">${session.average}%</div>
-              </div>
-              <div>
-                <div style="font-size: var(--text-xs); opacity: ${index === 0 ? '0.9' : '0.6'}; margin-bottom: 4px;">Grade</div>
-                <div style="font-size: var(--text-2xl); font-weight: 700;">${session.grade}</div>
-              </div>
-            </div>
-            <div style="font-size: var(--text-xs); opacity: ${index === 0 ? '0.9' : '0.6'};">
-              ${session.subjectCount} subjects • ${session.totalScore} total points
-            </div>
-          </div>
-        `).join('')}
-      </div>
-      
-      <!-- Progress Analysis -->
-      <div style="background: #f8fafc; padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-2xl);">
-        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;" data-keep>Progress Analysis</h4>
-        ${progressData.map(progress => `
-          <div style="display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); background: white; border-radius: var(--radius-md); margin-bottom: var(--space-sm); border-left: 4px solid ${progress.improving ? '#10b981' : '#ef4444'};">
-            <div style="flex: 1;">
-              <div style="font-weight: 600; margin-bottom: var(--space-xs);">
-                ${progress.from} → ${progress.to}
-              </div>
-              <div style="font-size: var(--text-sm); color: var(--color-gray-600);">
-                ${progress.improving ? 'Improvement' : 'Decline'}: ${progress.change > 0 ? '+' : ''}${progress.change.toFixed(1)} points (${progress.percentChange > 0 ? '+' : ''}${progress.percentChange}%)
-              </div>
-            </div>
-            <div style="font-size: var(--text-3xl);">
-              ${progress.improving ? '' : ''}
-            </div>
-          </div>
-        `).join('')}
-      </div>
-      
-      <!-- Performance Trend -->
-      <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
-        <h4 style="margin: 0 0 var(--space-lg); color: #0f172a;" data-keep>Performance Trend</h4>
-        <div style="display: flex; align-items: flex-end; gap: var(--space-sm); height: 200px; padding: var(--space-md) 0;">
-          ${sessions.slice().reverse().map((session, index) => {
-            const maxAverage = Math.max(...sessions.map(s => s.average));
-            const height = (session.average / maxAverage) * 100;
-            const isHighest = session.average === maxAverage;
-            
-            return `
-              <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: var(--space-xs);">
-                <div style="font-weight: 700; font-size: var(--text-lg); color: ${isHighest ? '#00B2FF' : '#0f172a'};">
-                  ${session.average}%
-                </div>
-                <div style="width: 100%; height: ${height}%; background: ${isHighest ? 'linear-gradient(to top, #00B2FF, #0090CC)' : 'linear-gradient(to top, #cbd5e1, #94a3b8)'}; border-radius: var(--radius-sm); min-height: 20px; transition: all 0.3s ease;"></div>
-                <div style="font-size: var(--text-xs); color: var(--color-gray-600); text-align: center; margin-top: var(--space-xs);">
-                  ${session.name}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-      
-      <!-- Summary Insights -->
-      <div style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); padding: var(--space-xl); border-radius: var(--radius-lg); margin-top: var(--space-2xl); border: 2px solid #10b981;">
-        <h4 style="margin: 0 0 var(--space-md); color: #065f46;" data-keep>Summary Insights</h4>
-        ${generateInsights(sessions, progressData)}
-      </div>
-    `;
-}
-
-async function loadSessionComparison() {
-  if (!currentResultsPupilId) {
-    window.showToast?.('No pupil selected', 'warning');
-    return;
-  }
-  
-  const section = document.getElementById('session-comparison-section');
-  const content = document.getElementById('session-comparison-content');
-  
-  if (!section || !content) return;
-  
-  section.style.display = 'block';
-  const sample = (name, average) => ({ name, average, grade: 'B2', subjectCount: 24, totalScore: 1680 });
-  const ghost = document.createElement('div');
-  renderSessionComparison([sample('2026/2027', 70), sample('2025/2026', 62)], ghost);
-  ghost.setAttribute('aria-label', 'Fetching comparison');
-  content.replaceChildren(vrGhost(ghost));
-  
-  // Scroll to comparison section
-  section.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  
-  try {
-    // Get all results for this pupil across all sessions
-    const allResultsSnap = await db.collection('results')
-      .where('pupilId', '==', currentResultsPupilId)
-      .get();
-    
-    if (allResultsSnap.empty) {
-      content.innerHTML = AdminUI.emptyState({
-        art: 'chart',
-        title: 'Nothing to compare yet',
-        desc: 'This pupil has no results in any session, so there is nothing to compare.',
-        compact: true
-      });
-      return;
-    }
-    
-    // Group by session
-    const sessionData = {};
-    
-    allResultsSnap.forEach(doc => {
-      const data = doc.data();
-      const session = data.session || 'Unknown';
-      
-      if (!sessionData[session]) {
-        sessionData[session] = {
-          results: [],
-          totalScore: 0,
-          subjectCount: 0
-        };
-      }
-      
-      const total = (data.caScore || 0) + (data.examScore || 0);
-      sessionData[session].results.push({
-        term: data.term,
-        subject: data.subject,
-        total: total
-      });
-      sessionData[session].totalScore += total;
-      sessionData[session].subjectCount++;
-    });
-    
-    // Calculate averages for each session
-    const sessions = [];
-    for (const [sessionName, data] of Object.entries(sessionData)) {
-      const average = data.subjectCount > 0 ? (data.totalScore / data.subjectCount).toFixed(1) : 0;
-      sessions.push({
-        name: sessionName,
-        average: parseFloat(average),
-        subjectCount: data.subjectCount,
-        totalScore: data.totalScore,
-        grade: getGrade(parseFloat(average))
-      });
-    }
-    
-    // Sort by session year (newest first)
-    sessions.sort((a, b) => {
-      const yearA = parseInt(a.name.split('/')[0]) || 0;
-      const yearB = parseInt(b.name.split('/')[0]) || 0;
-      return yearB - yearA;
-    });
-    
-    if (sessions.length < 2) {
-      content.innerHTML = `
-        <div class="alert alert-info">
-          <strong>Comparison Not Available</strong>
-          <p>This pupil only has results in one session (${sessions[0].name}). Comparison requires results from at least 2 sessions.</p>
-        </div>
-      `;
-      return;
-    }
-    
-    renderSessionComparison(sessions, content);
-    
-    console.log(`✓ Loaded comparison across ${sessions.length} sessions`);
-    
-  } catch (error) {
-    console.error('Error loading session comparison:', error);
-    content.innerHTML = `
-      <div style="text-align: center; padding: var(--space-2xl); color: var(--color-danger);">
-        <p style="font-weight: 600;">Error loading comparison data</p>
-        <p style="font-size: var(--text-sm);">${error.message}</p>
-      </div>
-    `;
-  }
-}
-
-function generateInsights(sessions, progressData) {
-  const insights = [];
-  
-  // Find best and worst sessions
-  const sortedByAvg = [...sessions].sort((a, b) => b.average - a.average);
-  const bestSession = sortedByAvg[0];
-  const worstSession = sortedByAvg[sortedByAvg.length - 1];
-  
-  insights.push(`<p style="margin: 0 0 var(--space-xs);"><strong>• Best Performance:</strong> ${bestSession.name} with ${bestSession.average}% average (Grade ${bestSession.grade})</p>`);
-  
-  if (sessions.length > 1) {
-    insights.push(`<p style="margin: 0 0 var(--space-xs);"><strong>• Lowest Performance:</strong> ${worstSession.name} with ${worstSession.average}% average (Grade ${worstSession.grade})</p>`);
-  }
-  
-  // Overall trend
-  const improvements = progressData.filter(p => p.improving).length;
-  const declines = progressData.filter(p => !p.improving).length;
-  
-  if (improvements > declines) {
-    insights.push(`<p style="margin: 0 0 var(--space-xs);"><strong>• Overall Trend:</strong> Generally improving (${improvements} improvement(s), ${declines} decline(s))</p>`);
-  } else if (declines > improvements) {
-    insights.push(`<p style="margin: 0 0 var(--space-xs);"><strong>• Overall Trend:</strong> Needs attention (${declines} decline(s), ${improvements} improvement(s))</p>`);
-  } else {
-    insights.push(`<p style="margin: 0 0 var(--space-xs);"><strong>• Overall Trend:</strong> Stable performance with mixed results</p>`);
-  }
-  
-  // Average improvement
-  if (progressData.length > 0) {
-    const avgChange = progressData.reduce((sum, p) => sum + p.change, 0) / progressData.length;
-    const direction = avgChange > 0 ? 'improved' : 'declined';
-    insights.push(`<p style="margin: 0;"><strong>• Average Change:</strong> Performance has ${direction} by ${Math.abs(avgChange).toFixed(1)} points per session</p>`);
-  }
-  
-  return insights.join('');
-}
-
-function toggleSessionComparison() {
-  const section = document.getElementById('session-comparison-section');
-  if (section) {
-    section.style.display = 'none';
-  }
-}
-
-// Make functions globally available
-window.loadSessionComparison = loadSessionComparison;
-window.toggleSessionComparison = toggleSessionComparison;
 
 // Make functions globally available
 window.loadPromotionRequests = loadPromotionRequests;
