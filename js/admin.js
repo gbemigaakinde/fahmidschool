@@ -132,7 +132,12 @@ window.createSecondaryUser = async function (email, password, role) {
 
   // Non-fatal: if this fails, the admin can resend the reset email later.
   try {
-    await auth.sendPasswordResetEmail(email);
+    try {
+      await window.FahmidAPI.post('/email/password-reset', { email }, { anonymous: true });
+    } catch (mailError) {
+      if (mailError.status === 429) throw mailError;
+      await auth.sendPasswordResetEmail(email);
+    }
   } catch (emailError) {
     console.warn('Password reset email failed (non-fatal):', emailError.message);
   }
