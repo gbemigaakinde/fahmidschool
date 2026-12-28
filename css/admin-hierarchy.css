@@ -1,0 +1,256 @@
+/* Admin portal: text hierarchy, content order and compact layouts.
+   Loaded last in admin.html. The dashboard is deliberately left as designed.
+
+   Five text levels:
+     1  Page title      28px bold, navy
+     2  Card title      19px bold, navy
+     3  Item / group    16px bold, navy
+     4  Content         15px, navy
+     5  Help and labels 13-15px regular, grey                              */
+
+/* 1 */
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.section-title-block) h1 { font-size: clamp(1.75rem, 4vw, 2rem); font-weight: 700; line-height: 1.15; }
+body.admin-portal .content-wrapper > :not(#dashboard) .section-description { margin-top: .5rem; font-size: .9375rem; font-weight: 400; line-height: 1.5; color: var(--text-3); }
+
+/* 2: every card heading is the same level */
+body.admin-portal .content-wrapper > :not(#dashboard) h2,
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.sx-panel-head, .cx-panel-head, .ttm-panel-head, .stg-card-head) :is(h2, h3),
+body.admin-portal .content-wrapper > :not(#dashboard) .form-section > :is(h2, h3) { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; color: var(--ink); }
+
+/* 3: groups inside a card */
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.form-subhead, .form-subhead h4, .sx-legend-title, .fee-term-head h4, .ttm-banner-text strong) { font-size: 1rem; font-weight: 700; color: var(--ink); }
+
+/* 5: anything that only explains */
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.sx-panel-head, .cx-panel-head, .ttm-panel-head, .stg-card-head) p,
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.form-note, .panel-note, .sx-note, .sx-legend-hint, .ttm-covers, .ttm-muted, .control-info p, .form-group small),
+body.admin-portal .content-wrapper > :not(#dashboard) .ttm-banner-text :is(p, ul) { font-size: .875rem; font-weight: 400; line-height: 1.5; color: var(--text-3); }
+body.admin-portal .content-wrapper > :not(#dashboard) .control-info p.status-active { color: var(--ok); font-weight: 600; }
+body.admin-portal .content-wrapper > :not(#dashboard) .control-info p.status-inactive { color: var(--bad); font-weight: 600; }
+body.admin-portal .content-wrapper > :not(#dashboard) :is(.alert, .session-info-bar, .hierarchy-instructions) { font-size: .875rem; line-height: 1.55; }
+body.admin-portal .content-wrapper > .admin-card:focus,
+body.admin-portal .content-wrapper > .admin-card:focus-visible { outline: 0; }
+
+/* Cards that were taller than their content */
+body.admin-portal .content-wrapper > :not(#dashboard) .es { padding: 2rem 1.25rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .es .es-art { width: 104px; }
+body.admin-portal .content-wrapper > :not(#dashboard) .mini-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat { padding: .875rem .75rem; text-align: center; }
+body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-value { font-size: 1.75rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-label { justify-content: center; gap: .375rem; font-size: .8125rem; line-height: 1.3; }
+body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-label::before { flex: none; }
+
+/* Content order: the task comes before the explanation */
+body.admin-portal .content-wrapper > :not(#dashboard) #ttm-banner { order: 1; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ttm > section:is([aria-labelledby="ttm-h-saved"], [aria-labelledby="ttm-h-cover"]) { order: 2; }
+/* the portal shows this page with an inline display:block, hence !important */
+body.admin-portal #report-archive[style*="block"] { display: flex !important; flex-direction: column; }
+body.admin-portal #report-archive > .stg-hero { order: 1; margin: 1.25rem 0 0; }
+body.admin-portal #report-archive .stg-hero h2 { color: #fff; font-size: 1.1875rem; line-height: 1.3; }
+body.admin-portal #school-calendar .section-actions .btn { width: auto; flex: 0 0 auto; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ann-item { display: flex; flex-direction: column; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ann-item-head { display: contents; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ann-item-main { flex: none; margin-bottom: .625rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ann-item-body { order: 1; }
+body.admin-portal .content-wrapper > :not(#dashboard) .ann-item-head > .btn { order: 2; align-self: flex-end; margin-top: .75rem; }
+
+/* Settings and fees */
+body.admin-portal .content-wrapper > :not(#dashboard) .fee-term-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 30rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .fee-term-options label { justify-content: center; gap: .375rem; padding: .5rem .25rem; font-size: .875rem; white-space: nowrap; }
+body.admin-portal #fee-management .form-row-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .75rem; }
+body.admin-portal .content-wrapper > :not(#dashboard) .session-info-bar { flex-wrap: nowrap; }
+body.admin-portal .content-wrapper > :not(#dashboard) .session-info-bar > span { min-width: 0; }
+body.admin-portal .content-wrapper > :not(#dashboard) .session-info-bar > :is([data-lucide], svg) { flex: none; }
+
+/* Lesson note filters: two by two instead of a tall stack (the bar has inline styles) */
+body.admin-portal #ln-admin-filter-bar { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .75rem !important; padding: 1rem !important; }
+body.admin-portal #ln-admin-filter-bar > div { min-width: 0 !important; }
+body.admin-portal #ln-admin-filter-bar > div:last-child { grid-column: 1 / -1; justify-content: flex-end; }
+
+/* 4. Phone list cards: name first, then small grey labels above each value */
+@media (max-width: 768px) {
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem .75rem; position: relative; padding-block: .875rem; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: .0625rem; width: auto; min-width: 0; padding: 0; border: 0; text-align: left; font-size: .9375rem; overflow-wrap: anywhere; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td::before { flex: none; max-width: none; font-size: .8125rem; font-weight: 400; color: var(--text-3); }
+
+  /* long values take the full width */
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td:is([data-label="Email"], [data-label="Topic"], [data-label="Subjects"], [data-label="Performed By"], [data-label="Parent Name"]:only-of-type) { grid-column: 1 / -1; }
+
+  /* the card's heading */
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td:is([data-label="Name"], [data-label="Pupil Name"], [data-label="Class Name"], [data-label="Subject Name"], [data-label="Action"]),  body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td:first-child:is([data-label="Class"], [data-label="Teacher"]),  body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Select"] + td[data-label="Teacher"] { grid-column: 1 / -1; order: -1; padding-bottom: .625rem; border-bottom: 1px solid var(--line); font-size: 1.0625rem; font-weight: 700; color: var(--ink); }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td:is([data-label="Name"], [data-label="Pupil Name"], [data-label="Class Name"], [data-label="Subject Name"], [data-label="Action"])::before,  body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td:first-child:is([data-label="Class"], [data-label="Teacher"])::before,  body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Select"] + td[data-label="Teacher"]::before { content: none; }
+
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Select"] { position: absolute; top: .875rem; right: 1rem; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Select"]::before { content: none; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])):has(> td[data-label="Select"]) > td[data-label="Name"],
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Select"] + td { padding-right: 2rem; }
+
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Actions"] { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding-top: .625rem; border-top: 1px solid var(--line); }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Actions"]::before { content: none; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Actions"] :is(.btn, .btn-small) { margin: 0; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Actions"] .ra-note { flex-basis: 100%; text-align: right; }
+
+  /* subjects only have a name and a button: keep them on one line */
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])):has(> td[data-label="Subject Name"]) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: .625rem; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Subject Name"] { grid-column: 1; order: 0; padding: 0; border: 0; }
+   body.admin-portal .content-wrapper > :not(#dashboard) .responsive-table tr:not(:has(> td[colspan])) > td[data-label="Subject Name"] + td[data-label="Actions"] { grid-column: 2; padding: 0; border: 0; }
+}
+
+/* 5. Empty date / time boxes show what to do */
+.adp { position: relative; display: block; min-width: 0; }
+.admin-portal .adp > input { display: block; width: 100%; min-width: 0; height: 44px; -webkit-appearance: none; appearance: none; text-align: left; }
+.adp > input::-webkit-date-and-time-value { text-align: left; }
+.adp > .adp-ph { position: absolute; top: 0; left: .8125rem; right: 2.5rem; height: 44px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; font-size: .9375rem; font-weight: 400; color: #7b7e89; pointer-events: none; }
+.adp.has-value > .adp-ph, .adp > input:focus ~ .adp-ph { display: none; }
+.adp:not(.has-value) > input:not(:focus) { color: transparent !important; }
+.adp:not(.has-value) > input:not(:focus)::-webkit-datetime-edit { opacity: 0; }
+.ttm-timepick > .adp { flex: 1; }
+.ttm-timepick .adp > .adp-ph { left: 0; right: 0; justify-content: center; }
+
+@media (max-width: 420px) {
+  body.admin-portal .content-wrapper > :not(#dashboard) .fee-term-options label { flex-direction: column; }
+}
+@media (max-width: 359px) {
+  .ttm-timepick .adp > .adp-ph { right: 1.5rem; font-size: .8125rem; }
+}
+
+/* the session year needs room above the term pills */
+body.admin-portal #settings .sx-session { margin-block: .375rem .75rem; }
+@media (max-width: 359px) {
+  body.admin-portal .content-wrapper > :not(#dashboard) .fee-term-options label { font-size: .8125rem; padding-inline: 0; }
+}
+
+/* ── Spacing: help text never touches the control next to it ── */
+body.admin-portal #fee-management .fee-term-pick .form-note { margin: .5rem 0 0; }
+body.admin-portal #fee-management .form-section > .form-note { margin-bottom: .875rem; }
+body.admin-portal #view-results .panel-note { margin-bottom: 1rem; }
+body.admin-portal #settings :is(.form-row + .sx-note, .btn + .sx-note) { margin-top: .75rem; }
+body.admin-portal #settings .form-row .form-group:last-child { margin-bottom: .25rem; }
+body.admin-portal #timetable .ttm-covers { margin-bottom: .75rem; }
+
+/* ── Figure strips fill their last row (no empty grey blocks) ── */
+body.admin-portal .content-wrapper > :not(#dashboard) .stats-grid { display: flex; flex-wrap: wrap; }
+body.admin-portal .content-wrapper > :not(#dashboard) .stats-grid > .stat-card { flex: 1 1 11rem; }
+@media (max-width: 480px) {
+  body.admin-portal .content-wrapper > :not(#dashboard) .stats-grid > .stat-card { flex-basis: 8.5rem; }
+}
+
+/* ── Fee Management ── */
+body.admin-portal #fee-management .fee-form-total { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0; padding: .75rem 1rem; background: var(--brand-soft); border-radius: 10px; }
+body.admin-portal #fee-management .fee-form-total strong { font-size: 1.25rem; font-weight: 700; color: var(--brand); }
+body.admin-portal #fee-management .fee-structure-card { padding: 1.125rem; }
+body.admin-portal #fee-management .fee-card-head { flex-wrap: nowrap; }
+body.admin-portal #fee-management .fee-card-head > :first-child { min-width: 0; }
+body.admin-portal #fee-management .fee-card-actions { flex: none; }
+body.admin-portal #fee-management .fee-term { padding: .75rem .875rem; }
+body.admin-portal #fee-management .fee-line { padding: .375rem 0; }
+body.admin-portal #fee-management .fee-line:last-child { border-bottom: 0; }
+body.admin-portal #fee-management .fee-total { align-items: center; margin-top: .5rem; padding-top: .5rem; }
+body.admin-portal #fee-management .fee-total strong { font-size: 1.25rem; }
+@media (min-width: 640px) {
+  body.admin-portal #fee-management .fee-terms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.admin-portal #fee-management #bulk-generate-btn { width: auto; }
+}
+@media (min-width: 640px) and (max-width: 899px) {
+  body.admin-portal #fee-management .fee-term { padding: .75rem .625rem; }
+  body.admin-portal #fee-management .fee-total { flex-direction: column; align-items: flex-start; gap: 0; }
+}
+@media (min-width: 900px) {
+  body.admin-portal #fee-form-section { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1rem; align-items: start; }
+  body.admin-portal #fee-form-section > :is(h3, .form-actions) { grid-column: 1 / -1; }
+  body.admin-portal #fee-form-section > .fee-term-pick { grid-column: span 2; }
+  body.admin-portal #fee-form-section > .form-row { display: contents; }
+  body.admin-portal #fee-form-section .fee-term-pick legend { margin-bottom: .375rem; font-size: .875rem; }
+  body.admin-portal #fee-form-section > .fee-form-total { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* ── Lesson note filters on wide screens: one tidy row ── */
+@media (min-width: 900px) {
+  body.admin-portal #ln-admin-filter-bar { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; }
+  body.admin-portal #ln-admin-filter-bar > div:last-child { grid-column: auto; }
+}
+
+/* ── Calendar: four day types as an even grid ── */
+body.admin-portal #school-calendar .cx-type-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+
+/* Settings: long class badge wraps instead of being cut off on small phones */
+body.admin-portal #hierarchy-container .terminal-badge { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+
+/* Financial Reports: balanced rows on wide screens (4 + 3, not 6 + 1) */
+@media (min-width: 900px) {
+  body.admin-portal #financial-reports .stats-grid > .stat-card { flex-basis: 22%; }
+}
+
+@media (max-width: 560px) {
+  /* Record Payment: summary boxes two per row */
+  body.admin-portal #record-payment div[style*="minmax(150px"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: .5rem !important; margin-bottom: 1rem !important;
+  }
+  body.admin-portal #record-payment div[style*="minmax(150px"] > div { padding: .75rem .5rem !important; }
+
+  /* Approve Results: "Select all" on its own line, two equal buttons below */
+  body.admin-portal #result-approvals:has(.ra-bulk-all) div:has(> .ra-bulk-all) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
+  }
+  body.admin-portal #result-approvals .ra-bulk-all { grid-column: 1 / -1; }
+  body.admin-portal #result-approvals div:has(> .ra-bulk-all) > .btn { width: 100%; margin: 0; }
+
+  /* Promotion Requests: Approve all / Reject all side by side */
+  body.admin-portal #bulk-actions[style*="flex"] {
+    display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
+  }
+  body.admin-portal #bulk-actions > .btn { width: 100%; margin: 0; padding-inline: .375rem; justify-content: center; font-size: .875rem; gap: .375rem; }
+
+  /* Pupils: tidy the Select All bar */
+  body.admin-portal #bulk-actions-bar:not([style*="none"]) {
+    display: grid !important; grid-template-columns: auto 1fr auto; align-items: center; gap: .625rem .5rem;
+  }
+  body.admin-portal #bulk-actions-bar > label { margin: 0; justify-self: start; justify-content: flex-start; width: auto; min-width: 0; text-align: left; }
+  body.admin-portal #bulk-actions-bar > .bulk-controls {
+    grid-column: 1 / -1; display: flex; gap: .5rem; width: 100%; margin: 0;
+  }
+  body.admin-portal #bulk-actions-bar .bulk-controls > select { flex: 1; min-width: 0; margin: 0; }
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────── */
+/* "Open Full Report / Print": use the portal's main colour, not bright cyan */
+body.admin-portal #view-results a.btn[target="_blank"] { background: var(--brand) !important; }
+
+/* Keep the gap between a ✓ or ✕ symbol and its words */
+body.admin-portal #result-approvals .btn,
+body.admin-portal #lesson-notes .btn { word-spacing: .2em; }
+
+/* Direct Publish on/off: give it an outline and height so it reads as a button */
+body.admin-portal #teachers td[data-label="Direct Publish"] button {
+  min-height: 30px; min-width: 6rem; padding: .25rem .875rem !important;
+  border: 1px solid rgba(15, 23, 42, .18) !important; font-size: .75rem !important;
+}
+
+/* Pop-up close (×) */
+body.admin-portal [role="dialog"] button[aria-label="Close"],
+body.admin-portal .modal button[aria-label="Close"] { font-size: 1.25rem; line-height: 1; }
+
+/* Payment history buttons keep their words on one line */
+body.admin-portal #record-payment button[onclick^="printReceipt"],
+body.admin-portal #record-payment button[onclick^="cancelPayment"] { white-space: nowrap; }
+
+/* Phones: long button pairs stack full width instead of breaking into two lines */
+@media (max-width: 480px) {
+  body.admin-portal #result-approvals:has(.ra-bulk-all) div:has(> .ra-bulk-all) { grid-template-columns: minmax(0, 1fr); }
+  body.admin-portal #bulk-actions[style*="flex"] { grid-template-columns: minmax(0, 1fr); }
+  body.admin-portal #bulk-actions > .btn { font-size: .9375rem; }
+  body.admin-portal #timetable .ttm-panel-foot .ttm-actions { display: flex; flex-direction: column; width: 100%; gap: .5rem; }
+  body.admin-portal #timetable .ttm-panel-foot .ttm-actions > .btn { width: 100%; flex: none; }
+}
+@media (max-width: 359px) {
+  body.admin-portal #school-calendar .cx-type-row { grid-template-columns: minmax(0, 1fr); }
+  body.admin-portal #fee-management .btn-block { font-size: .875rem; padding-inline: .5rem; }
+  body.admin-portal #fee-management .btn-block > svg { display: none; }
+}
+
+/* Small phones: "Cancel Payment" moves to the next line instead of off the screen */
+@media (max-width: 420px) {
+  body.admin-portal #record-payment div:has(> button[onclick^="printReceipt"]) { display: flex; flex-wrap: wrap; gap: .5rem; }
+  body.admin-portal #record-payment div:has(> button[onclick^="printReceipt"]) > div { flex: 1 1 100%; }
+  body.admin-portal #record-payment button[onclick^="cancelPayment"] { margin-left: 0 !important; }
+}

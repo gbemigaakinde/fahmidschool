@@ -12,6 +12,7 @@
 .att-tabs > .gt-thumb { background: #fff; border-radius: var(--att-r-md); box-shadow: var(--att-sh-sm); }
 .tab-bar > .gt-thumb { background: var(--surface); border-radius: 9px; box-shadow: 0 1px 2px rgba(21, 23, 58, .12); }
 .ttm-seg > .gt-thumb { background: #fff; border-radius: 9px; box-shadow: 0 1px 2px rgba(21, 23, 58, .12), 0 0 0 1px var(--ftt-line); }
+.ttm-days > .gt-thumb { background: var(--ftt-ink); border-radius: 9px; }
 .stg-seg > .gt-thumb { background: var(--brand); border-radius: 999px; }
 .login-tabs > .gt-thumb { background: var(--surface); border-radius: var(--radius-pill); box-shadow: var(--shadow-sm); }
 
