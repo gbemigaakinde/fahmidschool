@@ -991,7 +991,12 @@
         }
 
         // Email confirmed in at least one collection — send the reset link
-        await window.auth.sendPasswordResetEmail(email);
+        try {
+          await window.FahmidAPI.post('/email/password-reset', { email }, { anonymous: true });
+        } catch (mailError) {
+          if (mailError.status === 429) throw mailError;
+          await window.auth.sendPasswordResetEmail(email);
+        }
         document.getElementById('forgot-sent-to').textContent = email;
         document.getElementById('forgot-form-wrap').style.display = 'none';
         document.getElementById('forgot-success').style.display = 'block';

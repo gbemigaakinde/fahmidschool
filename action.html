@@ -637,6 +637,22 @@
 
     // ── Verify the code with Firebase ──
     async function init() {
+      // Email confirmation links (no form needed)
+      if (oobCode && (mode === 'verifyEmail' || mode === 'verifyAndChangeEmail')) {
+        const panel = document.getElementById('state-success');
+        try {
+          await auth.applyActionCode(oobCode);
+          panel.querySelector('h1').textContent = 'Email confirmed';
+          panel.querySelector('p').textContent = 'Thank you. You can now sign in to your school account.';
+          showState('state-success');
+        } catch (err) {
+          document.getElementById('invalid-reason').textContent =
+            'This link has expired or has already been used. Please sign in and ask for a new one.';
+          showState('state-invalid');
+        }
+        return;
+      }
+
       if (!oobCode) {
         document.getElementById('invalid-reason').textContent =
           'No reset code was found in this link. Please request a new password reset from the login page.';
