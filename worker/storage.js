@@ -11,6 +11,8 @@
  *       POST /storage/docs/download      { id, inline? }
  *       POST /storage/docs/update        { id, name?, category?, description? }
  *       POST /storage/docs/delete        { id }
+ *       PUT  /storage/docs/thumb?id=     small JPEG preview made by the admin's browser (empty body = none possible)
+ *       POST /storage/docs/thumb         { id }   returns that preview
  *
  *  2. Old report cards (sessions at least 10 years old) moved from Firestore to B2 as JSON
  *       POST /storage/archive/candidates                  (admin)  which old sessions still have data
@@ -32,6 +34,7 @@
 /* ───────────────────────── limits ───────────────────────── */
 
 const MAX_DOC_BYTES = 50 * 1024 * 1024;          // 50 MB per document (Cloudflare allows 100 MB per request)
+const MAX_THUMB_BYTES = 300 * 1024;              // preview pictures are small
 const MAX_DOC_COUNT = 5000;                      // sanity ceiling on how many documents are listed at once
 const ARCHIVE_MIN_YEARS = 10;                    // a session must be this old before it can be moved. Not changeable from the browser.
 // The first session the school ran online. Nothing earlier can exist, so nothing earlier is ever searched or shown.
@@ -245,6 +248,7 @@ export async function handleStorage(request, env, h, path) {
       if (request.method !== 'PUT') throw new h.HttpError(405, 'Method not allowed');
       return await docUpload(ctx);
     }
+    if (path === '/storage/docs/thumb' && request.method === 'PUT') return await docThumbSave(ctx);
     if (request.method !== 'POST') throw new h.HttpError(405, 'Method not allowed');
 
     let body = {};
@@ -256,6 +260,7 @@ export async function handleStorage(request, env, h, path) {
       case '/storage/docs/download':      return await docDownload(ctx, body);
       case '/storage/docs/update':        return await docUpdate(ctx, body);
       case '/storage/docs/delete':        return await docDelete(ctx, body);
+      case '/storage/docs/thumb':         return await docThumbGet(ctx, body);
       case '/storage/archive/candidates': return await arcCandidates(ctx);
       case '/storage/archive/plan':       return await arcPlan(ctx, body);
       case '/storage/archive/run':        return await arcRun(ctx, body);
@@ -343,7 +348,8 @@ function docOut(d) {
   return {
     id: d.id, name: x.name || '', originalName: x.originalName || '', category: x.category || 'Other',
     description: x.description || '', size: x.size || 0, ext: x.ext || '',
-    uploadedByName: x.uploadedByName || '', uploadedAt: x.uploadedAt instanceof Date ? x.uploadedAt.toISOString() : null
+    uploadedByName: x.uploadedByName || '',
+    thumb: x.thumbKey ? 'ready' : x.noThumb ? 'none' : 'missing', uploadedAt: x.uploadedAt instanceof Date ? x.uploadedAt.toISOString() : null
   };
 }
 
@@ -406,7 +412,7 @@ async function docList(ctx) {
   await h.requireUser(env, request, ['admin']);
   const rows = (await listAll(ctx, 'admin_documents', MAX_DOC_COUNT)).map(docOut);
   rows.sort((a, b) => String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
-  return ctx.json(200, { ok: true, documents: rows, categories: DOC_CATEGORIES, maxMB: MAX_DOC_BYTES / 1048576, types: Object.keys(DOC_TYPES) });
+  return ctx.json(200, { ok: true, documents: rows, categories: DOC_CATEGORIES, maxMB: MAX_DOC_BYTES / 1048576, types: Object.keys(DOC_TYPES), previews: true });
 }
 
 async function loadDoc(ctx, id) {
@@ -421,7 +427,9 @@ async function loadDoc(ctx, id) {
 async function docDownload(ctx, body) {
   const { env, h, request } = ctx;
   const admin = await h.requireUser(env, request, ['admin']);
-  h.rateLimit(request, 'doc-download', 120, 60 * 1000);
+  // Reading a file only to draw its preview picture is limited and logged separately from a real download.
+  const forPreview = body.preview === true;
+  h.rateLimit(request, forPreview ? 'doc-preview' : 'doc-download', forPreview ? 60 : 120, 60 * 1000);
   const d = await loadDoc(ctx, body.id);
   const x = d.data;
 
@@ -439,7 +447,47 @@ async function docDownload(ctx, body) {
   out.set('Cache-Control', 'no-store');
   out.set('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length');
   if (up.headers.get('Content-Length')) out.set('Content-Length', up.headers.get('Content-Length'));
-  await audit(ctx, admin.uid, 'document_download', 'admin_documents', d.id, { name: x.name });
+  await audit(ctx, admin.uid, forPreview ? 'document_preview' : 'document_download', 'admin_documents', d.id, { name: x.name });
+  return new Response(up.body, { status: 200, headers: out });
+}
+
+const thumbKey = id => 'documents/' + id + '.thumb.jpg';
+
+async function docThumbSave(ctx) {
+  const { env, h, request } = ctx;
+  await h.requireUser(env, request, ['admin']);
+  h.rateLimit(request, 'doc-thumb-save', 90, 60 * 1000);
+  const d = await loadDoc(ctx, new URL(request.url).searchParams.get('id'));
+  if (Number(request.headers.get('Content-Length') || 0) > MAX_THUMB_BYTES) throw new h.HttpError(413, 'The preview is too large.');
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if (bytes.length > MAX_THUMB_BYTES) throw new h.HttpError(413, 'The preview is too large.');
+  if (!bytes.length) {   // this file has nothing to show: remember that, so it is not read again
+    await h.fsCommit(env, [h.wUpdate(env, 'admin_documents/' + d.id, { noThumb: true })]);
+    return ctx.json(200, { ok: true });
+  }
+  if (pictureType(bytes) !== 'jpg') throw new h.HttpError(415, 'The preview must be a JPG picture.');
+  await b2Put(env, thumbKey(d.id), bytes, 'image/jpeg');
+  try {
+    await h.fsCommit(env, [h.wUpdate(env, 'admin_documents/' + d.id, { thumbKey: thumbKey(d.id), noThumb: false })]);
+  } catch (e) {
+    try { await b2Delete(env, thumbKey(d.id)); } catch (e2) { /* ignore */ }
+    throw e;
+  }
+  return ctx.json(200, { ok: true });
+}
+
+async function docThumbGet(ctx, body) {
+  const { env, h, request } = ctx;
+  await h.requireUser(env, request, ['admin']);
+  h.rateLimit(request, 'doc-thumb', 600, 60 * 1000);
+  const d = await loadDoc(ctx, body.id);
+  if (!d.data.thumbKey) throw new h.HttpError(404, 'No preview yet.');
+  const up = await b2Get(env, d.data.thumbKey);
+  if (!up.ok) throw new h.HttpError(up.status === 404 ? 404 : 502, 'Preview not available.');
+  const out = new Headers(ctx.cors);
+  out.set('Content-Type', 'image/jpeg');
+  out.set('X-Content-Type-Options', 'nosniff');
+  out.set('Cache-Control', 'no-store');
   return new Response(up.body, { status: 200, headers: out });
 }
 
@@ -472,6 +520,9 @@ async function docDelete(ctx, body) {
   const d = await loadDoc(ctx, body.id);
   // Record first, file second: a failure can then only leave an invisible stray file, never a record pointing at nothing.
   await h.fsCommit(env, [h.wDelete(env, 'admin_documents/' + d.id)]);
+  if (d.data.thumbKey) {
+    try { await b2Delete(env, d.data.thumbKey); } catch (e) { /* a stray preview is harmless */ }
+  }
   try {
     await b2Delete(env, d.data.objectKey);
   } catch (e) {
