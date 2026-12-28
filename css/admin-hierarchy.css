@@ -181,13 +181,6 @@ body.admin-portal #hierarchy-container .terminal-badge { white-space: normal; ov
 }
 
 @media (max-width: 560px) {
-  /* Record Payment: summary boxes two per row */
-  body.admin-portal #record-payment div[style*="minmax(150px"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: .5rem !important; margin-bottom: 1rem !important;
-  }
-  body.admin-portal #record-payment div[style*="minmax(150px"] > div { padding: .75rem .5rem !important; }
-
   /* Approve Results: "Select all" on its own line, two equal buttons below */
   body.admin-portal #result-approvals:has(.ra-bulk-all) div:has(> .ra-bulk-all) {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem;
@@ -229,10 +222,6 @@ body.admin-portal #teachers td[data-label="Direct Publish"] button {
 body.admin-portal [role="dialog"] button[aria-label="Close"],
 body.admin-portal .modal button[aria-label="Close"] { font-size: 1.25rem; line-height: 1; }
 
-/* Payment history buttons keep their words on one line */
-body.admin-portal #record-payment button[onclick^="printReceipt"],
-body.admin-portal #record-payment button[onclick^="cancelPayment"] { white-space: nowrap; }
-
 /* Phones: long button pairs stack full width instead of breaking into two lines */
 @media (max-width: 480px) {
   body.admin-portal #result-approvals:has(.ra-bulk-all) div:has(> .ra-bulk-all) { grid-template-columns: minmax(0, 1fr); }
@@ -245,13 +234,6 @@ body.admin-portal #record-payment button[onclick^="cancelPayment"] { white-space
   body.admin-portal #school-calendar .cx-type-row { grid-template-columns: minmax(0, 1fr); }
   body.admin-portal #fee-management .btn-block { font-size: .875rem; padding-inline: .5rem; }
   body.admin-portal #fee-management .btn-block > svg { display: none; }
-}
-
-/* Small phones: "Cancel Payment" moves to the next line instead of off the screen */
-@media (max-width: 420px) {
-  body.admin-portal #record-payment div:has(> button[onclick^="printReceipt"]) { display: flex; flex-wrap: wrap; gap: .5rem; }
-  body.admin-portal #record-payment div:has(> button[onclick^="printReceipt"]) > div { flex: 1 1 100%; }
-  body.admin-portal #record-payment button[onclick^="cancelPayment"] { margin-left: 0 !important; }
 }
 
 /* Admin > View Results (on screen only). Printed reports use their own stylesheet. */
@@ -305,6 +287,7 @@ body.admin-portal #view-results .vr-panel-head h3 { margin: 0; padding: 0; borde
 #view-results .vr-tabs { display: flex; gap: 2px; padding: 3px; background: #eef0f6; border-radius: 10px; max-width: 100%; }
 #view-results .vr-tabs button { flex: 1 1 auto; border: 0; background: none; padding: .4375rem .75rem; border-radius: 8px; font: 600 .875rem var(--font-ui); color: var(--text-2); cursor: pointer; white-space: nowrap; }
 #view-results .vr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(21, 23, 58, .14); }
+#view-results .vr-stage { overflow: hidden; }
 #view-results .vr-tabs button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
 #view-results .vr-termstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); margin-bottom: .25rem; }
@@ -420,3 +403,77 @@ body.admin-portal #view-results .vr-against select { width: auto; margin: 0; min
 @media (prefers-reduced-motion: reduce) {
   #view-results .vr-loading span { animation: none; }
 }
+
+/* Admin > Record Payment: the fee statement and the payment history */
+#record-payment #payment-status-display { margin-bottom: 1.25rem; }
+#record-payment .pay-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
+#record-payment .pay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: 1.125rem 1.25rem; border-bottom: 1px solid var(--line); }
+#record-payment .pay-head h3 { margin: 0; padding: 0; border: 0; font: 700 1.25rem/1.25 var(--font-display); color: var(--ink); overflow-wrap: anywhere; }
+#record-payment .pay-head p { margin: .25rem 0 0; font-size: .9375rem; color: var(--text-3); }
+#record-payment .pay-head .status-badge { flex: none; white-space: nowrap; }
+
+#record-payment .pay-notes:empty { display: none; }
+#record-payment .pay-note { display: flex; gap: .625rem; padding: .75rem 1.25rem; background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--text-2); }
+#record-payment .pay-note svg { flex: none; width: 18px; height: 18px; margin-top: .125rem; }
+#record-payment .pay-note p { margin: 0; font-size: .9375rem; line-height: 1.45; }
+#record-payment .pay-note strong { color: var(--ink); }
+#record-payment .pay-note.is-warn { background: var(--warn-soft); color: var(--warn); }
+#record-payment .pay-note.is-warn strong { color: var(--warn); }
+#record-payment .pay-note:last-child { border-bottom: 0; }
+
+#record-payment .pay-body { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+#record-payment .pay-balance { display: flex; flex-direction: column; justify-content: center; padding: 1.5rem 1.25rem; border-right: 1px solid var(--line); }
+#record-payment .pay-label { margin: 0; font-size: .9375rem; font-weight: 600; color: var(--text-2); }
+#record-payment .pay-figure { margin: .25rem 0 0; font: 700 clamp(2.125rem, 6vw, 2.75rem)/1.1 var(--font-display); letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#record-payment .pay-card.is-owing .pay-figure { color: var(--bad); }
+#record-payment .pay-card.is-clear .pay-figure { color: var(--ok); }
+#record-payment .pay-meter { height: 8px; margin-top: 1rem; border-radius: var(--r-pill); background: #e9ebf3; overflow: hidden; }
+#record-payment .pay-meter span { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+#record-payment .pay-meter-note { margin: .5rem 0 0; font-size: .875rem; color: var(--text-3); }
+
+#record-payment .pay-lines { margin: 0; padding: .375rem 1.25rem; }
+#record-payment .pay-line { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+#record-payment .pay-line:last-child { border-bottom: 0; }
+#record-payment .pay-line dt { font-size: .9375rem; color: var(--text-2); }
+#record-payment .pay-line dt small { display: block; margin-top: .125rem; font-size: .8125rem; color: var(--text-3); }
+#record-payment .pay-line.is-due dt small { color: var(--bad); }
+#record-payment .pay-line dd { margin: 0; font-weight: 600; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#record-payment .pay-line.is-total { border-bottom-color: var(--ink); }
+#record-payment .pay-line.is-total :is(dt, dd) { font-weight: 700; color: var(--ink); }
+#record-payment .pay-line.is-paid dd { color: var(--ok); }
+
+#record-payment #payment-history-list:has(.pay-txn) { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
+#record-payment .pay-txn { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "top actions" "meta actions" "reason actions"; column-gap: 1.25rem; padding: 1rem 1.25rem; }
+#record-payment .pay-txn + .pay-txn { border-top: 1px solid var(--line); }
+#record-payment .pay-txn-top { grid-area: top; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+#record-payment .pay-txn-amount { margin: 0; font: 700 1.25rem/1.3 var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
+#record-payment .pay-txn.is-void .pay-txn-amount s { color: var(--text-3); }
+#record-payment .pay-void { display: inline-block; margin-left: .375rem; padding: .0625rem .5rem; border-radius: var(--r-pill); background: var(--bad-soft); color: var(--bad); font: 600 .75rem var(--font-ui); vertical-align: .2em; }
+#record-payment .pay-txn-date { margin: 0; font-size: .875rem; color: var(--text-3); }
+#record-payment .pay-txn-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: .625rem 0 0; }
+#record-payment .pay-txn-meta dt { font-size: .75rem; color: var(--text-3); }
+#record-payment .pay-txn-meta dd { margin: 0; font-size: .9375rem; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+#record-payment .pay-txn-reason { grid-area: reason; margin: .625rem 0 0; font-size: .875rem; color: var(--text-2); overflow-wrap: anywhere; }
+#record-payment .pay-txn-actions { grid-area: actions; display: flex; align-items: center; gap: .5rem; }
+body.admin-portal #record-payment .pay-txn-actions button { display: inline-flex; align-items: center; justify-content: center; gap: .375rem; min-height: 38px; margin: 0; white-space: nowrap; }
+body.admin-portal #record-payment .pay-txn-actions svg { width: 15px; height: 15px; }
+body.admin-portal #record-payment .pay-txn-actions .pay-cancel { background: transparent; border: 1px solid transparent; color: var(--bad); }
+body.admin-portal #record-payment .pay-txn-actions .pay-cancel:hover { background: var(--bad-soft); }
+
+@media (max-width: 720px) {
+  #record-payment .pay-body { grid-template-columns: minmax(0, 1fr); }
+  #record-payment .pay-balance { border-right: 0; border-bottom: 1px solid var(--line); }
+  #record-payment .pay-txn { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "meta" "reason" "actions"; }
+  #record-payment .pay-txn-top { justify-content: space-between; }
+  #record-payment .pay-txn-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem 1rem; }
+  #record-payment .pay-txn-actions { margin-top: .875rem; }
+  body.admin-portal #record-payment .pay-txn-actions button { flex: 1 1 0; min-height: 44px; }
+  body.admin-portal #record-payment .pay-txn-actions .pay-cancel { border-color: var(--line-strong); }
+  body.admin-portal #record-payment #record-payment-btn { width: 100%; justify-content: center; }
+}
+#record-payment .pay-head > div { display: contents; }
+#record-payment .pay-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; }
+#record-payment .pay-head h3 { grid-column: 1; grid-row: 1; }
+#record-payment .pay-head .status-badge { grid-column: 2; grid-row: 1; }
+#record-payment .pay-head p { grid-column: 1 / -1; }
+#record-payment .section-gap > h2 { margin-bottom: .75rem; }

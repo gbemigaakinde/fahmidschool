@@ -16,6 +16,8 @@
 .stg-seg > .gt-thumb { background: var(--brand); border-radius: 999px; }
 .login-tabs > .gt-thumb { background: var(--surface); border-radius: var(--radius-pill); box-shadow: var(--shadow-sm); }
 
+.vr-tabs > .gt-thumb { background: var(--surface); border-radius: 8px; box-shadow: 0 1px 3px rgba(21, 23, 58, .14); }
+
 /* The class switch was separate pills; a shared track gives the highlight somewhere to travel */
 .ftt-tabs.gt { display: flex; width: fit-content; max-width: 100%; gap: 2px; padding: 4px; background: #eceef5; border-radius: 22px; }
 .ftt-tabs.gt > .ftt-tab { flex: 1 0 auto; background: transparent; border-color: transparent; }

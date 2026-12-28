@@ -371,3 +371,23 @@
 @media (prefers-reduced-motion: reduce) {
   .stg *, .stg-overlay, .stg-dialog { animation: none !important; transition: none !important; }
 }
+
+/* Document previews. The type label shows until (or unless) a picture is ready. */
+#documents .stg-thumb { --tc: #474b6b; --tb: #eef0f6; position: relative; flex: none; width: 64px; height: 80px; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--tb); cursor: pointer; }
+#documents .stg-thumb.t-pdf { --tc: #b4232f; --tb: #fcebed; }
+#documents .stg-thumb:is(.t-doc, .t-docx) { --tc: #2453a6; --tb: #e8f0fb; }
+#documents .stg-thumb:is(.t-xls, .t-xlsx, .t-csv) { --tc: #12795a; --tb: #e4f4ec; }
+#documents .stg-thumb:is(.t-ppt, .t-pptx) { --tc: #9a4a08; --tb: #fcefe2; }
+#documents .stg-thumb:is(.t-jpg, .t-jpeg, .t-png, .t-webp) { --tc: #6b3a9e; --tb: #f2ebfa; }
+#documents .stg-thumb:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+#documents .stg-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; background: #fff; opacity: 0; transition: opacity .25s; }
+#documents .stg-thumb.has-img img { opacity: 1; }
+#documents .stg-thumb-ext { font: 700 .75rem var(--font-ui); letter-spacing: .04em; text-transform: uppercase; color: var(--tc); }
+#documents .stg-thumb.has-img .stg-thumb-ext { position: absolute; z-index: 1; left: 4px; bottom: 4px; padding: .0625rem .3125rem; border-radius: 4px; background: #fff; font-size: .625rem; box-shadow: 0 0 0 1px var(--line); }
+#documents .stg-thumb.is-loading::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 10px; height: 2px; border-radius: 2px; background: var(--tc); opacity: .35; animation: stg-wait 1s ease-in-out infinite alternate; }
+@keyframes stg-wait { from { transform: scaleX(.2); } to { transform: scaleX(1); } }
+#documents .stg-docs.is-grid .stg-doc-top { flex-direction: column; align-items: stretch; }
+#documents .stg-docs.is-grid .stg-thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+#documents .stg-docs.is-grid .stg-thumb.has-img .stg-thumb-ext { left: 8px; bottom: 8px; font-size: .6875rem; }
+#documents .stg-qthumb { flex: none; width: 36px; height: 44px; object-fit: cover; object-position: top center; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+@media (prefers-reduced-motion: reduce) { #documents .stg-thumb.is-loading::after { animation: none; } }
