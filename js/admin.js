@@ -556,6 +556,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       window.finance?.clearFeeCache?.();
 
+      // A session moved on by hand gets the calendar too
+      if (oldSession !== session) await window.restoreCalendarForNewSession?.(oldSession, session);
+
       // Carry arrears forward whenever the term or session changes
       if (periodChanged) {
         console.log(`⚠️ Term changed: ${oldTerm} → ${newTerm}`);
@@ -4018,18 +4021,28 @@ async function fetchPupilSessionResults(pupilId, session) {
         <div class="vr-panel-head">
           <h3 data-keep>Subject scores</h3>
           <div class="vr-tabs" role="tablist" aria-label="Term">
-            ${present.map((t, i) => `<button type="button" role="tab" data-term="${i}" aria-selected="${t === open}" data-keep>${t}</button>`).join('')}
+            ${present.map((t, i) => `<button type="button" role="tab" id="vr-tab-${i}" aria-controls="vr-term-${i}" data-term="${i}" aria-selected="${t === open}" data-keep>${t}</button>`).join('')}
           </div>
         </div>
-        ${present.map((t, i) => `<div class="vr-term" role="tabpanel" data-term="${i}" ${t === open ? '' : 'hidden'}>${termHtml(t, terms.get(t))}</div>`).join('')}
+        <div class="vr-stage">${present.map((t, i) => `<div class="vr-term" role="tabpanel" id="vr-term-${i}" aria-labelledby="vr-tab-${i}" data-term="${i}" ${t === open ? '' : 'hidden'}>${termHtml(t, terms.get(t))}</div>`).join('')}</div>
       </section>`;
 
     const card = container.querySelector('.vr-terms');
+    const stage = card.querySelector('.vr-stage');
+    let resize = null;
     card.addEventListener('click', e => {
       const tab = e.target.closest('[role="tab"]');
-      if (!tab) return;
+      if (!tab || tab.getAttribute('aria-selected') === 'true') return;
+      const from = stage.offsetHeight;
+      resize?.cancel();
       card.querySelectorAll('[role="tab"]').forEach(b => b.setAttribute('aria-selected', String(b === tab)));
       card.querySelectorAll('.vr-term').forEach(p => { p.hidden = p.dataset.term !== tab.dataset.term; });
+      // Terms can have different numbers of subjects: ease the height so the page below never jumps
+      const to = stage.offsetHeight;
+      if (from !== to && stage.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        resize = stage.animate([{ height: from + 'px' }, { height: to + 'px' }],
+          { duration: 420, easing: 'cubic-bezier(.22,.8,.24,1)' });
+      }
     });
 
     if (!placeholder) {
@@ -4943,6 +4956,73 @@ async function loadPupilsForPayment() {
   }
 }
 
+/* ── Record Payment: the pupil's account for the term ─────────────────────── */
+const naira = n => `₦${Number(n || 0).toLocaleString()}`;
+
+function payNote(icon, title, text, tone = '') {
+  return `<div class="pay-note ${tone}" role="status"><i data-lucide="${icon}" aria-hidden="true"></i><p><strong>${title}</strong> ${text}</p></div>`;
+}
+
+/* One statement instead of separate banners and boxes: what is owed, then how it adds up. */
+function paymentStatementHTML({ pupilName, className, session, term, statusBadge, result }) {
+  const { baseFee, amountDue, arrears, creditIn, totalPaid, totalDue, balance } = result;
+  const departed = result.departed === true;
+  const feeMissing = result.feeMissing === true;
+  const percent = totalDue > 0 ? Math.min(100, Math.round((totalPaid / totalDue) * 100)) : 0;
+  const extra = result.credit || 0;                                   // paid above what was owed
+  const nothingBilled = totalDue === 0 && totalPaid === 0 && !feeMissing;
+  const line = (label, value, note = '', cls = '') => `
+    <div class="pay-line ${cls}">
+      <dt>${label}${note ? `<small>${note}</small>` : ''}</dt>
+      <dd>${value}</dd>
+    </div>`;
+
+  const lines = [];
+  if (arrears > 0) {
+    lines.push(line('Arrears from earlier terms', naira(arrears),
+      totalPaid >= arrears ? 'Cleared by the payments below' : 'Payments clear this first', totalPaid >= arrears ? '' : 'is-due'));
+  }
+  if (!(departed && amountDue === 0)) {
+    let note = '';
+    if (!departed && !feeMissing && baseFee !== amountDue) {
+      note = amountDue === 0 ? `Free education: ${naira(baseFee)} waived`
+        : amountDue < baseFee ? `Discount of ${naira(baseFee - amountDue)} off ${naira(baseFee)}`
+        : `Surcharge of ${naira(amountDue - baseFee)} on ${naira(baseFee)}`;
+    }
+    lines.push(line(departed ? 'Fee in this balance' : `${term} fee`, feeMissing ? 'Not set' : naira(amountDue), note));
+  }
+  if (creditIn > 0) lines.push(line('Credit from earlier terms', `−${naira(creditIn)}`));
+  lines.push(line('Total due', naira(totalDue), '', 'is-total'));
+  lines.push(line('Paid', totalPaid > 0 ? `−${naira(totalPaid)}` : naira(0), '', totalPaid > 0 ? 'is-paid' : ''));
+
+  if (extra > 0) lines.push(line('Paid over the amount due', naira(extra), departed ? 'To be refunded' : 'Comes off the next term', 'is-total-after'));
+
+  const headline = balance > 0 ? 'Balance to pay'
+    : departed ? 'Nothing owed' : feeMissing ? 'Term fee not set' : nothingBilled ? 'Nothing to pay' : 'Paid in full';
+
+  return `
+    <article class="pay-card ${balance > 0 ? 'is-owing' : 'is-clear'}" aria-label="Fee statement">
+      <header class="pay-head">
+        <div>
+          <h3>${AdminUI.esc(pupilName)}</h3>
+          <p>${AdminUI.esc(className)}, ${session}, ${term}</p>
+        </div>
+        ${statusBadge}
+      </header>
+      <div class="pay-notes"></div>
+      <div class="pay-body">
+        <div class="pay-balance">
+          <p class="pay-label">${headline}</p>
+          <p class="pay-figure">${naira(balance)}</p>
+          ${totalDue > 0 ? `
+          <div class="pay-meter" role="progressbar" aria-label="Share of total due paid" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
+          <p class="pay-meter-note">${extra > 0 ? `${naira(totalPaid)} paid against ${naira(totalDue)} due` : totalPaid > 0 ? `${naira(totalPaid)} paid, ${percent}% of ${naira(totalDue)}` : `No payments yet against ${naira(totalDue)}`}</p>` : ''}
+        </div>
+        <dl class="pay-lines">${lines.join('')}</dl>
+      </div>
+    </article>`;
+}
+
 /**
  * Load Pupil Payment Status with safer auto-creation
  */
@@ -4986,13 +5066,20 @@ async function loadPupilPaymentStatus() {
 
     if (result.reason) {
       statusContainer.innerHTML = `
-        <div class="alert alert-info">
-          <strong>${result.reason}</strong>
-          <p>${pupilName} | ${term}, ${session}</p>
-          <p>Admission term: ${pupilData.admissionTerm || 'First Term'} | Exit term: ${pupilData.exitTerm || 'Third Term'}</p>
-          <p>No payment can be recorded here.</p>
-        </div>
-      `;
+        <article class="pay-card" aria-label="Fee statement">
+          <header class="pay-head">
+            <div>
+              <h3>${AdminUI.esc(pupilName)}</h3>
+              <p>${AdminUI.esc(className)}, ${session}, ${term}</p>
+            </div>
+          </header>
+          <div class="pay-note is-warn" role="status">
+            <i data-lucide="triangle-alert" aria-hidden="true"></i>
+            <p><strong>${AdminUI.esc(result.reason)}.</strong> No payment can be recorded here. Admitted ${AdminUI.esc(pupilData.admissionTerm || 'First Term')}; leaves ${AdminUI.esc(pupilData.exitTerm || 'Third Term')}.</p>
+          </div>
+        </article>`;
+      window.lucide?.createIcons();
+      document.getElementById('payment-input-section').style.display = 'none';
       await history;
       return;
     }
@@ -5008,24 +5095,21 @@ async function loadPupilPaymentStatus() {
     
     const feeMissing = result.feeMissing === true;
     const departed = result.departed === true;
-    const canPay = departed ? balance > 0 : (!feeMissing || balance > 0);
+    const canPay = balance > 0;   // the server refuses a payment when nothing is owed
     const creditHTML = [
       result.creditIn > 0 ? `₦${result.creditIn.toLocaleString()} paid earlier over the fee has been taken off this term.` : '',
-      result.credit > 0 ? `₦${result.credit.toLocaleString()} is paid over what was owed${departed ? '. This former pupil has no next term, so refund it outside the portal.' : ' and will be taken off the next term.'}` : ''
-    ].filter(Boolean).map(t => `<div class="alert alert-info" role="status"><span><strong>Credit:</strong> ${t}</span></div>`).join('');
-    const departedHTML = departed ? `
-      <div class="alert alert-info" role="status">
-        <span><strong>Former pupil.</strong> Last billed: ${AdminUI.esc(result.lastBilled.term)}, ${AdminUI.esc(result.lastBilled.session)}. No new fees are added; only this debt can be paid.</span>
-      </div>` : '';
-    const feeMissingHTML = feeMissing ? `
-      <div class="alert alert-warning" role="status">
-        <span><strong>No ${term} fee is set for ${AdminUI.esc(className)}.</strong>
-        ${canPay ? 'Only amounts owed from earlier terms can be paid until you set it in Fee Management.' : 'Set it in Fee Management before recording a payment.'}</span>
-      </div>` : '';
+      result.credit > 0 && departed ? `This former pupil has no next term, so refund the ₦${result.credit.toLocaleString()} paid over outside the portal.` : ''
+    ].filter(Boolean).map(t => payNote('wallet', 'Credit', t)).join('');
+    const departedHTML = departed ? payNote('user-x', 'Former pupil',
+      `Last billed: ${AdminUI.esc(result.lastBilled.term)}, ${AdminUI.esc(result.lastBilled.session)}. No new fees are added; only this debt can be paid.`) : '';
+    const feeMissingHTML = feeMissing ? payNote('triangle-alert', `No ${term} fee is set for ${AdminUI.esc(className)}.`,
+      canPay ? 'Only amounts owed from earlier terms can be paid until you set it in Fee Management.' : 'Set it in Fee Management before recording a payment.', 'is-warn') : '';
 
     let statusBadge = '';
     if (feeMissing && balance <= 0) {
       statusBadge = '<span class="status-badge">Fee not set</span>';
+    } else if (balance <= 0 && result.totalDue === 0 && totalPaid === 0) {
+      statusBadge = '<span class="status-badge fee-paid">No fee due</span>';
     } else if (balance <= 0) {
       statusBadge = '<span class="status-badge fee-paid">Paid in Full</span>';
     } else if (totalPaid > 0) {
@@ -5036,131 +5120,10 @@ async function loadPupilPaymentStatus() {
       statusBadge = '<span class="status-badge fee-owing">Owing</span>';
     }
 
-    // Build adjustment info
-    let adjustmentBadge = '';
-    if (!departed && amountDue !== baseFee) {
-      const difference = baseFee - amountDue;
-      const percentDiff = baseFee > 0 ? Math.abs((difference / baseFee) * 100).toFixed(0) : 0;
-      
-      if (amountDue === 0) {
-        adjustmentBadge = `
-          <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>FREE EDUCATION APPLIED</strong>
-            <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-              Base fee waived: ₦${baseFee.toLocaleString()}
-            </p>
-          </div>
-        `;
-      } else if (amountDue < baseFee) {
-        adjustmentBadge = `
-          <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>SCHOLARSHIP/DISCOUNT APPLIED</strong>
-            <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-              ${percentDiff}% reduction • Saving ₦${difference.toLocaleString()} this term
-            </p>
-          </div>
-        `;
-      } else {
-        adjustmentBadge = `
-          <div style="background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-md); text-align: center;">
-            <strong>FEE SURCHARGE APPLIED</strong>
-            <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-              Additional charge: ₦${Math.abs(difference).toLocaleString()} this term
-            </p>
-          </div>
-        `;
-      }
-    }
-
-    // Arrears warning — only show if arrears haven't been fully paid off yet
-const arrearsCleared = totalPaid >= arrears;
-const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
-  <div style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-lg); box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);">
-    <div style="display: flex; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md);">
-      <i data-lucide="alert-circle" style="width: 32px; height: 32px;"></i>
-      <div>
-        <h3 style="margin: 0; color: white;">Outstanding Arrears</h3>
-        <p style="margin: var(--space-xs) 0 0; opacity: 0.9;">From Previous Term(s)</p>
-      </div>
-    </div>
-    <div style="font-size: var(--text-3xl); font-weight: 700; margin-bottom: var(--space-sm);">
-      ₦${arrears.toLocaleString()}
-    </div>
-    <p style="margin: 0; opacity: 0.9; font-size: var(--text-sm);">
-      Payments will prioritize clearing arrears first.
-    </p>
-  </div>
-` : '';
-
-    const percentPaid = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
-
-    // Render complete UI
-    statusContainer.innerHTML = `
-      <div style="background:white; border:1px solid var(--color-gray-300); border-radius:var(--radius-md); padding:var(--space-lg);">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:var(--space-md);">
-          <div>
-            <h3 style="margin:0;">${AdminUI.esc(pupilName)}</h3>
-            <p style="margin:var(--space-xs) 0 0; color:var(--color-gray-600);">${className} • ${session} • ${term}</p>
-          </div>
-          ${statusBadge}
-        </div>
-
-        ${departedHTML}
-        ${creditHTML}
-        ${feeMissingHTML}
-        ${adjustmentBadge}
-        ${arrearsHTML}
-
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:var(--space-md); margin-bottom:var(--space-xl);">
-          ${!departed && baseFee !== amountDue ? `
-          <div style="text-align:center; padding:var(--space-md); background:#f8fafc; border:1px solid #e2e8f0; border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">Base Fee</div>
-            <div style="font-size:var(--text-lg); font-weight:700; color:var(--color-gray-700); text-decoration: line-through;">₦${baseFee.toLocaleString()}</div>
-          </div>` : ''}
-
-          ${arrears > 0 ? `
-          <div style="text-align:center; padding:var(--space-md); background:#fef2f2; border:2px solid #dc3545; border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:#991b1b; margin-bottom:var(--space-xs); font-weight:600;">Arrears</div>
-            <div style="font-size:var(--text-xl); font-weight:700; color:#dc3545;">₦${arrears.toLocaleString()}</div>
-          </div>` : ''}
-
-          ${departed && amountDue === 0 ? '' : `
-          <div style="text-align:center; padding:var(--space-md); background:var(--color-gray-50); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:var(--color-gray-600); margin-bottom:var(--space-xs);">${departed ? 'Fee in this balance' : 'Current Term Fee'}</div>
-            <div style="font-size:var(--text-xl); font-weight:700; color:var(--color-gray-900);">${feeMissing ? 'Not set' : `₦${amountDue.toLocaleString()}`}</div>
-          </div>`}
-
-          <div style="text-align:center; padding:var(--space-md); background:var(--color-success-light); border:1px solid var(--color-success); border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:var(--color-success-dark); margin-bottom:var(--space-xs);">Total Paid</div>
-            <div style="font-size:var(--text-xl); font-weight:700; color:var(--color-success-dark);">₦${totalPaid.toLocaleString()}</div>
-            <div style="font-size:var(--text-xs); opacity:0.8; margin-top:var(--space-xs);">
-              ${totalPaid > 0 ? percentPaid + '% collected' : 'No payments yet'}
-            </div>
-          </div>
-
-          <div style="text-align:center; padding:var(--space-md); background:${balance > 0 ? 'var(--color-danger-light)' : 'var(--color-success-light)'}; border:2px solid ${balance > 0 ? 'var(--color-danger)' : 'var(--color-success)'}; border-radius:var(--radius-sm);">
-            <div style="font-size:var(--text-xs); color:${balance > 0 ? 'var(--color-danger-dark)' : 'var(--color-success-dark)'}; margin-bottom:var(--space-xs); font-weight:600;">Outstanding</div>
-            <div style="font-size:var(--text-xl); font-weight:700; color:${balance > 0 ? 'var(--color-danger-dark)' : 'var(--color-success-dark)'};">₦${balance.toLocaleString()}</div>
-          </div>
-        </div>
-
-        <div style="margin-top: var(--space-lg); padding: var(--space-md); background: ${balance > 0 ? '#fef2f2' : '#f0fdf4'}; border: 2px solid ${balance > 0 ? '#dc3545' : '#4CAF50'}; border-radius: var(--radius-md);">
-          <h4 style="margin: 0 0 var(--space-sm); color: ${balance > 0 ? '#991b1b' : '#065f46'}; display: flex; align-items: center; gap: var(--space-sm);">
-            <i data-lucide="${balance > 0 ? 'alert-triangle' : 'check-circle'}" style="width: 18px; height: 18px;"></i>
-            ${balance > 0 ? 'Payment Required' : feeMissing ? 'Term Fee Not Set' : 'Term Fees Paid'}
-          </h4>
-          <p style="margin: 0; font-size: var(--text-sm); color: ${balance > 0 ? '#7f1d1d' : '#14532d'};">
-            ${balance > 0 
-              ? `Outstanding balance of ₦${balance.toLocaleString()} for ${term}. ${arrears > 0 ? `Includes ₦${arrears.toLocaleString()} arrears.` : ''}`
-              : departed
-                ? 'This former pupil owes nothing.'
-              : feeMissing
-                ? `Nothing is owed from earlier terms. The ${term} fee has not been set yet.`
-                : `All fees for ${term} have been paid in full. Thank you!`}
-          </p>
-        </div>
-      </div>
-    `;
+    statusContainer.innerHTML = paymentStatementHTML({
+      pupilName, className, session, term, statusBadge, result
+    });
+    statusContainer.querySelector('.pay-notes').innerHTML = departedHTML + creditHTML + feeMissingHTML;
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -5242,6 +5205,7 @@ async function loadPaymentHistory(pupilId, session, term) {
         session: data.session || 'N/A',
         reversed: !!data.reversed,
         reversalReason: data.reversalReason || '',
+        balanceAfter: data.balanceAfter,
         recordedBy: data.recordedBy || 'Unknown'
       });
     });
@@ -5252,34 +5216,33 @@ async function loadPaymentHistory(pupilId, session, term) {
       pageSize: 6,
       label: 'payments',
       render: (txn) => {
-      const date = txn.paymentDate ? txn.paymentDate.toDate().toLocaleDateString('en-GB') : 'N/A';
-      const hasArrears = txn.arrearsPayment > 0;
-      const balanceAfter = typeof txn.balanceAfter === 'number' ? txn.balanceAfter : null;
-      
-      return `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:var(--space-md); background:white; border:1px solid var(--color-gray-300); border-radius:var(--radius-sm); margin-bottom:var(--space-sm);">
-          <div style="flex:1;">
-            <div style="font-weight:700; font-size:var(--text-lg); margin-bottom:var(--space-xs);">
-              ${txn.reversed ? `<s>₦${Number(txn.amountPaid).toLocaleString()}</s> <span style="color:#b91c1c;">CANCELLED</span>` : `₦${Number(txn.amountPaid).toLocaleString()}`}
+        const date = txn.paymentDate
+          ? txn.paymentDate.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+          : 'Date not recorded';
+        const methods = { cash: 'Cash', bank: 'Bank transfer', pos: 'POS / card', online: 'Online', cheque: 'Cheque' };
+        const method = methods[txn.paymentMethod] || txn.paymentMethod;
+        const after = typeof txn.balanceAfter === 'number' && !txn.reversed ? Math.max(0, txn.balanceAfter) : null;
+
+        return `
+          <article class="pay-txn ${txn.reversed ? 'is-void' : ''}">
+            <div class="pay-txn-top">
+              <p class="pay-txn-amount">${txn.reversed ? `<s>${naira(txn.amountPaid)}</s> <span class="pay-void">Cancelled</span>` : naira(txn.amountPaid)}</p>
+              <p class="pay-txn-date">${date}</p>
             </div>
-            ${txn.reversed ? `<div style="font-size:var(--text-sm); color:#b91c1c;">Reason: ${AdminUI.esc(txn.reversalReason)}</div>` : ''}
-            <div style="font-size:var(--text-sm); color:var(--color-gray-600);">
-              ${date} • ${txn.paymentMethod} • Receipt #${txn.receiptNo} • ${txn.term}
+            <dl class="pay-txn-meta">
+              <div><dt>Receipt</dt><dd>${AdminUI.esc(txn.receiptNo)}</dd></div>
+              <div><dt>Method</dt><dd>${AdminUI.esc(method)}</dd></div>
+              <div><dt>Term</dt><dd>${AdminUI.esc(txn.term)}</dd></div>
+              ${after !== null ? `<div><dt>Balance after</dt><dd>${after === 0 ? 'Fully paid' : naira(after)}</dd></div>` : ''}
+            </dl>
+            ${txn.reversed && txn.reversalReason ? `<p class="pay-txn-reason">Reason: ${AdminUI.esc(txn.reversalReason)}</p>` : ''}
+            <div class="pay-txn-actions">
+              <button class="btn-small btn-secondary" onclick="printReceipt('${txn.receiptNo}')"><i data-lucide="printer" aria-hidden="true"></i>Print Receipt</button>
+              ${txn.reversed ? '' : `<button class="btn-small pay-cancel" onclick="cancelPayment('${txn.receiptNo}', this)">Cancel Payment</button>`}
             </div>
-            ${balanceAfter !== null && !txn.reversed ? `
-              <div style="font-size:var(--text-sm); margin-top:var(--space-xs); color:${balanceAfter <= 0 ? '#16a34a' : '#b45309'}; font-weight:600;">
-                Balance after payment: ₦${Math.max(0, balanceAfter).toLocaleString()}
-                ${balanceAfter <= 0 ? ' Fully paid' : ''}
-              </div>
-            ` : ''}
-          </div>
-          <button class="btn-small btn-secondary" onclick="printReceipt('${txn.receiptNo}')">
-            Print Receipt
-          </button>
-          ${txn.reversed ? '' : `<button class="btn-small btn-danger" style="margin-left:8px;" onclick="cancelPayment('${txn.receiptNo}', this)">Cancel Payment</button>`}
-        </div>
-      `;
-      }
+          </article>`;
+      },
+      afterRender: () => window.lucide?.createIcons()
     });
 
     console.log(`✓ Loaded ${transactions.length} payment transactions for ${session}`);
@@ -7336,10 +7299,10 @@ function renderAlumniTable(alumniData, keepPage) {
       <td data-label="Graduation Session">${alumEsc(alum.graduationSession || '-')}</td>
       <td data-label="Graduation Date">${alumDate(alum.graduationDate) || '-'}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-danger" onclick="deleteAlumni('${alum.id}')">Delete</button>
+        <button class="btn-small btn-secondary" onclick="deleteAlumni('${alum.id}')">Restore</button>
       </td>
     `;
-    // The whole row opens the record; the Delete button keeps doing its own job
+    // The whole row opens the record; the Restore button keeps doing its own job
     tr.addEventListener('click', e => {
       if (e.target.closest('button') && !e.target.closest('.alum-open')) return;
       openAlumniRecord(alum.id, tr.querySelector('.alum-open'));
@@ -11238,6 +11201,10 @@ async function updateSessionSettings() {
     await db.collection('settings').doc('current').set(updateData, { merge: true });
     window.SessionCache?.clearCache('settings');
 
+    if (previousSessionName && previousSessionName !== sessionName) {
+      await window.restoreCalendarForNewSession?.(previousSessionName, sessionName);
+    }
+
     // ── Audit log ────────────────────────────────────────────────────────────
     await db.collection('audit_log').add({
       action:           'update_settings',
@@ -11420,6 +11387,7 @@ async function confirmStartNewSession() {
       '• Archive the current session\n' +
       '• Create a new session (next year)\n' +
       '• Reset current term to "First Term"\n' +
+      '• Copy this session\'s holidays and breaks into the new one\n' +
       '• Open promotion period for teachers\n\n' +
       'Continue?'
     );
@@ -11513,6 +11481,9 @@ async function startNewSession() {
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     });
     window.SessionCache?.clearCache('settings');
+
+    // Bring last session's holidays and breaks forward, so the calendar never starts empty.
+    await window.restoreCalendarForNewSession?.(`${currentSession.startYear}/${currentSession.endYear}`, newSessionName);
 
 // ════════════════════════════════════════════════════════════════
 // New-session arrears migration

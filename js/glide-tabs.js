@@ -3,7 +3,7 @@
    as before; this only draws one highlight and slides it to that button. */
 (function () {
   'use strict';
-  var BARS = '.att-tabs, .ftt-tabs, .tab-bar, .ttm-seg, .ttm-days, .stg-seg, .login-tabs, .cx-filters, .stg-chips';
+  var BARS = '.att-tabs, .ftt-tabs, .tab-bar, .ttm-seg, .ttm-days, .stg-seg, .login-tabs, .cx-filters, .stg-chips, .vr-tabs';
   var CHOSEN = 'button[aria-selected="true"], button[aria-pressed="true"]';
   var last = {};   // where each switch's highlight was, for bars that get redrawn
   var done = new WeakSet();

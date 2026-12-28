@@ -100,6 +100,97 @@
     });
   }
 
+  /* ───────────────────────── document previews ───────────────────────── */
+
+  var BACKFILL_MAX = 12 * 1048576;      // older files above this are not downloaded just for a preview
+  var NO_STORE_MAX = 3 * 1048576;       // if the server cannot keep previews yet, only small files are read
+  var T = { url: {}, queued: {}, jobs: [], active: 0, watch: null };
+
+  function setThumb(id, blob) {
+    if (T.url[id]) URL.revokeObjectURL(T.url[id]);
+    T.url[id] = blob ? URL.createObjectURL(blob) : null;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-thumb="' + id + '"]'), paintThumb);
+  }
+  function paintThumb(box) {
+    var url = T.url[box.getAttribute('data-thumb')];
+    box.classList.remove('is-loading');
+    if (!url || box.querySelector('img')) return;
+    var img = new Image();
+    img.alt = '';
+    img.onload = function () { box.classList.add('has-img'); };
+    img.onerror = function () { img.remove(); };
+    img.src = url;
+    box.appendChild(img);
+  }
+  function storeThumb(id, blob) {
+    return (async function () {
+      var res = await fetch(api().baseUrl + '/storage/docs/thumb?id=' + encodeURIComponent(id), {
+        method: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'Authorization': 'Bearer ' + (await idToken()) },
+        body: blob || new Blob([])
+      });
+      if (!res.ok) throw new Error('Preview not saved.');
+    })();
+  }
+
+  function canBackfill(d) {
+    if (!window.DocThumbs || !window.DocThumbs.supports(d.ext) || d.thumb === 'none') return false;
+    if (d.thumb === 'ready') return true;
+    if (navigator.connection && navigator.connection.saveData) return false;
+    return d.size <= (D.previews ? BACKFILL_MAX : NO_STORE_MAX);
+  }
+
+  async function loadThumb(d) {
+    if (d.thumb === 'ready') {
+      try { return setThumb(d.id, await postForFile('/storage/docs/thumb', { id: d.id })); }
+      catch (e) { delete T.queued[d.id]; return setThumb(d.id, null); }
+    }
+    try {
+      var file = await postForFile('/storage/docs/download', { id: d.id, inline: true, preview: true });
+      var picture = await window.DocThumbs.make(file, d.ext);
+      setThumb(d.id, picture);
+      if (D.previews) { await storeThumb(d.id, picture); d.thumb = picture ? 'ready' : 'none'; }
+    } catch (e) {
+      console.warn('Preview not made for', d.name, e.message);
+      if (!T.url[d.id]) setThumb(d.id, null);      // the type label stays; a reload tries again
+    }
+  }
+
+  function pumpThumbs() {
+    while (T.active < 2 && T.jobs.length) {
+      var d = T.jobs.shift();
+      T.active++;
+      loadThumb(d).finally(function () { T.active--; pumpThumbs(); });
+    }
+  }
+
+  /* Only the documents actually on screen are fetched */
+  function watchThumbs(root) {
+    if (T.watch) T.watch.disconnect();
+    var want = function (box) {
+      var id = box.getAttribute('data-thumb');
+      var d = D.docs.find(function (x) { return x.id === id; });
+      if (!d || T.queued[id]) return;
+      T.queued[id] = 1; T.jobs.push(d); pumpThumbs();
+    };
+    T.watch = window.IntersectionObserver ? new IntersectionObserver(function (seen) {
+      seen.forEach(function (s) { if (s.isIntersecting) { T.watch.unobserve(s.target); want(s.target); } });
+    }, { rootMargin: '200px' }) : null;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-thumb]'), function (box) {
+      var id = box.getAttribute('data-thumb');
+      if (id in T.url) return paintThumb(box);
+      var d = D.docs.find(function (x) { return x.id === id; });
+      if (!d || !canBackfill(d)) return box.classList.remove('is-loading');
+      if (T.watch) T.watch.observe(box); else want(box);
+    });
+  }
+
+  function thumbHtml(d, viewable) {
+    var open = viewable ? 'view' : 'download';
+    return '<button type="button" class="stg-thumb t-' + esc(d.ext) + ' is-loading" data-thumb="' + esc(d.id) + '" data-act="' + open + '" ' +
+      'aria-label="' + (viewable ? 'View ' : 'Download ') + esc(d.name) + '">' +
+      '<span class="stg-thumb-ext" aria-hidden="true">' + esc(d.ext) + '</span></button>';
+  }
+
   /* Pagination: "Showing 11-20 of 34" with Previous, page numbers and Next. */
   function pagerHtml(total, page, size, noun) {
     var pages = Math.ceil(total / size);
@@ -256,7 +347,7 @@
     var canView = { pdf: 1, jpg: 1, jpeg: 1, png: 1, webp: 1 };
     box.innerHTML = '<div class="stg-docs ' + (D.view === 'grid' ? 'is-grid' : '') + '">' + rows.map(function (d) {
       return '<article class="stg-doc" data-id="' + esc(d.id) + '">' +
-        '<div class="stg-doc-top">' + tile(d.ext) +
+        '<div class="stg-doc-top">' + thumbHtml(d, !!canView[d.ext]) +
           '<div class="stg-doc-main"><div class="stg-doc-name" title="' + esc(d.name) + '">' + esc(d.name) + '</div>' +
           (d.description ? '<div class="stg-doc-desc" title="' + esc(d.description) + '">' + esc(d.description) + '</div>' : '') +
           '<div class="stg-doc-meta"><span class="stg-pill">' + esc(d.category) + '</span><span>' + fmtSize(d.size) + '</span><span class="dot"></span><span>' + fmtDate(d.uploadedAt) + '</span>' +
@@ -269,12 +360,14 @@
         '</div></article>';
     }).join('') + '</div>' + pagerHtml(all.length, D.page, size, all.length === 1 ? 'document' : 'documents');
     icons();
+    watchThumbs(box);
   }
 
   async function refreshDocs() {
     try {
       var r = await api().post('/storage/docs/list', {});
       D.docs = r.documents || []; D.categories = r.categories || []; D.maxMB = r.maxMB || 50; D.types = r.types || [];
+      D.previews = r.previews === true;
       D.loaded = true;
       $('doc-limits').textContent = 'Up to ' + D.maxMB + ' MB each. ' + D.types.map(function (t) { return t.toUpperCase(); }).join(', ') + '.';
       renderDocs();
@@ -297,20 +390,33 @@
       else if (f.size === 0) err = 'The file is empty';
       else if (f.size > D.maxMB * 1048576) err = 'Larger than ' + D.maxMB + ' MB';
       var dup = D.queue.some(function (q) { return q.file.name === f.name && q.file.size === f.size; });
-      if (!dup) D.queue.push({ file: f, ext: ext, err: err, state: err ? 'bad' : 'wait', pct: 0, msg: err });
+      if (dup) return;
+      var item = { file: f, ext: ext, err: err, state: err ? 'bad' : 'wait', pct: 0, msg: err };
+      D.queue.push(item);
+      if (!err && window.DocThumbs && window.DocThumbs.supports(ext)) {
+        // made from the copy on this device, so it costs no data
+        item.making = window.DocThumbs.make(f, ext).then(function (picture) {
+          item.picture = picture;
+          if (picture && D.queue.indexOf(item) !== -1) { item.url = URL.createObjectURL(picture); renderQueue(); }
+          return true;
+        }).catch(function () { return false; });
+      }
     });
     renderQueue();
   }
 
   function renderQueue() {
     var box = $('doc-queue'); if (!box) return;
+    if ($('doc-desc')) D.lastDesc = $('doc-desc').value;
+    if ($('doc-category')) D.lastCat = $('doc-category').value;
     if (!D.queue.length) { box.innerHTML = ''; return; }
     var rows = D.queue.map(function (q, i) {
       var meta = q.state === 'bad' ? '<span class="stg-qmeta is-bad">' + ic('circle-alert', 'style="width:14px;height:14px"') + esc(q.msg) + '</span>'
         : q.state === 'done' ? '<span class="stg-qmeta is-ok">' + ic('circle-check', 'style="width:14px;height:14px"') + 'Uploaded</span>'
         : q.state === 'up' ? '<span class="stg-qmeta">Uploading ' + Math.round(q.pct * 100) + '%</span>'
         : '<span class="stg-qmeta">' + fmtSize(q.file.size) + ' · ready</span>';
-      return '<div class="stg-qrow" data-i="' + i + '">' + tile(q.ext, true) +
+      return '<div class="stg-qrow" data-i="' + i + '">' +
+        (q.url ? '<img class="stg-qthumb" src="' + q.url + '" alt="">' : tile(q.ext, true)) +
         '<div class="stg-qmain"><div class="stg-qname" title="' + esc(q.file.name) + '">' + esc(q.file.name) + '</div>' + meta +
           (q.state === 'up' || q.state === 'done' ? '<div class="stg-bar ' + (q.state === 'done' ? 'is-ok' : '') + '"><i style="width:' + Math.round((q.state === 'done' ? 1 : q.pct) * 100) + '%"></i></div>' : '') + '</div>' +
         (D.busy ? '' : '<button type="button" class="stg-btn-icon" data-qrm="' + i + '" aria-label="Remove ' + esc(q.file.name) + '">' + ic('x') + '</button>') + '</div>';
@@ -340,7 +446,7 @@
     for (var i = 0; i < jobs.length; i++) {
       var q = jobs[i]; q.state = 'up'; q.pct = 0; renderQueue();
       try {
-        await uploadFile(q.file, { category: category, description: description }, function (p) {
+        var sent = await uploadFile(q.file, { category: category, description: description }, function (p) {
           q.pct = p;
           var row = document.querySelector('.stg-qrow[data-i="' + D.queue.indexOf(q) + '"]');
           if (row) {
@@ -350,6 +456,12 @@
           }
         });
         q.state = 'done'; ok++;
+        if (D.previews && q.making && sent.document && await q.making) {
+          try {
+            await storeThumb(sent.document.id, q.picture);
+            if (q.picture) { T.queued[sent.document.id] = 1; setThumb(sent.document.id, q.picture); }
+          } catch (e) { /* made again the next time the list is opened */ }
+        }
       } catch (e) { q.state = 'bad'; q.msg = e.message; }
       renderQueue();
     }
@@ -379,7 +491,7 @@
         message: '<strong>' + esc(d.name) + '</strong> will be removed from storage for good. This cannot be undone.'
       });
       if (!yes) return;
-      try { await api().post('/storage/docs/delete', { id: id }); toast('Document deleted.', 'success'); await refreshDocs(); }
+      try { await api().post('/storage/docs/delete', { id: id }); setThumb(id, null); delete T.url[id]; toast('Document deleted.', 'success'); await refreshDocs(); }
       catch (e) { toast(e.message, 'danger'); }
     } else if (act === 'edit') {
       var base = d.name.replace(/\.[^.]+$/, '');

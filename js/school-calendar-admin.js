@@ -126,6 +126,136 @@ window.schoolCalendar = {
 console.log('✅ window.schoolCalendar API ready');
 
 /* ─────────────────────────────────────────────────────────────────
+   CARRYING A CALENDAR INTO A NEW SESSION
+   Every marked day of the old session is copied one year on, keeping its type,
+   term and description, so the admin only has to adjust what changed.
+     Public holidays   same calendar date (Easter is recalculated;
+                       Muslim festivals move 11 days earlier and are flagged)
+     Breaks and exams  52 weeks on, so they keep their weekdays
+   A day that already has an entry is never overwritten, and each session is
+   filled automatically only once, so days the admin removes stay removed.
+───────────────────────────────────────────────────────────────── */
+
+const _LUNAR_HOLIDAY = /\b(eid|sallah?|maulud|mawlid|mouloud|fitr|adha|kabir)\b/i;
+
+function _startYearOf(session) {
+  const m = /^(\d{4})\/(\d{4})$/.exec(String(session || ''));
+  return m ? Number(m[1]) : null;
+}
+
+/* Easter Sunday (Gregorian), as a local date */
+function _easterSunday(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114;
+  return new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1);
+}
+
+/** Where one entry falls `years` sessions later. */
+function _shiftCalendarEntry(entry, years) {
+  const [y, m, d] = entry.date.split('-').map(Number);
+  const from = new Date(y, m - 1, d);
+  const plusDays = (date, n) => { const x = new Date(date); x.setDate(x.getDate() + n); return x; };
+
+  if (entry.type !== 'public_holiday') return { date: _toLocalISO(plusDays(from, 364 * years)), check: false };
+
+  const offset = Math.round((from - _easterSunday(y)) / 86400000);
+  if (offset >= -2 && offset <= 1 && /easter|good friday/i.test(entry.description || '')) {
+    return { date: _toLocalISO(plusDays(_easterSunday(y + years), offset)), check: false };
+  }
+  if (_LUNAR_HOLIDAY.test(entry.description || '')) {
+    return { date: _toLocalISO(plusDays(from, 354 * years)), check: true };
+  }
+  const lastDay = new Date(y + years, m, 0).getDate();   // 29 February becomes 28
+  return { date: _toLocalISO(new Date(y + years, m - 1, Math.min(d, lastDay))), check: false };
+}
+
+/** Copies the days of `fromSession` into `toSession`. Returns how many were added and left alone. */
+async function copyCalendarToSession(fromSession, toSession) {
+  const years = _startYearOf(toSession) - _startYearOf(fromSession);
+  if (!_startYearOf(fromSession) || !_startYearOf(toSession) || years < 1) return { found: 0, added: 0, check: 0 };
+
+  const snap = await db.collection(CALENDAR_COLLECTION).where('session', '==', fromSession).get();
+  const source = [];
+  snap.forEach(doc => source.push(doc.data()));
+  // Holidays first: when a holiday and a break land on the same day, the holiday is the one kept
+  source.sort((a, b) => (a.type === 'public_holiday' ? 0 : 1) - (b.type === 'public_holiday' ? 0 : 1));
+
+  const planned = new Map();
+  source.forEach(entry => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.date || '')) return;
+    const to = _shiftCalendarEntry(entry, years);
+    if (planned.has(to.date)) return;
+    const copy = {
+      date: to.date, type: entry.type, description: entry.description || '',
+      session: toSession, term: entry.term || 'First Term', copiedFrom: entry.date,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: auth.currentUser.uid
+    };
+    if (to.check) copy.checkDate = true;
+    planned.set(to.date, copy);
+  });
+
+  const ref = iso => db.collection(CALENDAR_COLLECTION).doc(iso);
+  const all = Array.from(planned.values());
+  const free = [];
+  for (let i = 0; i < all.length; i += 40) {
+    const slice = all.slice(i, i + 40);
+    const found = await Promise.all(slice.map(e => ref(e.date).get()));
+    slice.forEach((e, n) => { if (!found[n].exists) free.push(e); });
+  }
+  for (let i = 0; i < free.length; i += 400) {
+    const batch = db.batch();
+    free.slice(i, i + 400).forEach(e => batch.set(ref(e.date), e));
+    await batch.commit();
+  }
+  return { found: source.length, added: free.length, check: free.filter(e => e.checkDate).length };
+}
+
+function _copySummary(r) {
+  return `${r.added} calendar day${r.added === 1 ? '' : 's'} brought over from last session.` +
+    (r.check ? ` Please confirm ${r.check} moving holiday date${r.check === 1 ? '' : 's'}.` : '');
+}
+
+/* Called when a session starts. Never throws: a calendar problem must not stop the new session. */
+window.restoreCalendarForNewSession = async function (fromSession, toSession) {
+  try {
+    const ref = db.collection('settings').doc('current');
+    const done = (await ref.get()).data()?.calendarCopiedSessions || [];
+    if (done.includes(toSession)) return;
+    const result = await copyCalendarToSession(fromSession, toSession);
+    if (!result.found) return;
+    await ref.update({ calendarCopiedSessions: firebase.firestore.FieldValue.arrayUnion(toSession) });
+    if (result.added) window.showToast?.(_copySummary(result), 'success', 9000);
+  } catch (error) {
+    console.error('Could not carry the calendar into the new session:', error);
+    window.showToast?.('The new session was saved, but last session\'s calendar could not be copied. Open School Calendar to bring it over.', 'warning', 10000);
+  }
+};
+
+/* For a session that was started before this existed, or whose automatic copy failed */
+window.bringOverLastSessionCalendar = async function (button) {
+  if (button) button.disabled = true;
+  try {
+    const { session } = await window.getCurrentSettings();
+    const start = _startYearOf(session);
+    if (!start) throw new Error('Set the session in School Settings first.');
+    const previous = `${start - 1}/${start}`;
+    if (!confirm(`Copy the holidays, breaks and exam days of ${previous} into ${session}?\n\nDays you have already marked stay as they are.`)) return;
+    const result = await copyCalendarToSession(previous, session);
+    window.showToast?.(!result.found ? `Nothing was marked in ${previous}.`
+      : result.added ? _copySummary(result) : 'Every day from last session is already on this calendar.',
+      result.added ? 'success' : 'info', 8000);
+    if (result.added) await _loadCalendarTable();
+  } catch (error) {
+    console.error('bringOverLastSessionCalendar error:', error);
+    window.showToast?.(`Could not copy the calendar: ${error.message}`, 'danger', 8000);
+  } finally {
+    if (button) button.disabled = false;
+  }
+};
+
+/* ─────────────────────────────────────────────────────────────────
    SECTION LOADER  (called from admin.js loadSectionData)
 ───────────────────────────────────────────────────────────────── */
 
@@ -172,6 +302,7 @@ function buildCalendarSectionHTML() {
         </p>
       </div>
       <div class="section-actions">
+        <button type="button" class="btn btn-secondary" onclick="window.bringOverLastSessionCalendar(this)">Copy last session</button>
         <button type="button" class="btn btn-secondary" onclick="window.exportCalendarCSV()">Export CSV</button>
       </div>
     </div>
@@ -703,7 +834,10 @@ function _renderCalendarList() {
             <strong>${_escapeHTML(entry.description || '—')}</strong>
             <small>${_formatDateDisplay(entry.date)}${isWeekend ? ' · weekend' : ''}</small>
           </div>
-          <span class="type-chip">${_escapeHTML(typeInfo.label)}</span>
+          <span class="cx-chips">
+            <span class="type-chip">${_escapeHTML(typeInfo.label)}</span>
+            ${entry.checkDate ? `<button type="button" class="cx-check" onclick="window.openCalendarDay('${_escapeHTML(entry.id)}')">Confirm date</button>` : ''}
+          </span>
           <button type="button" class="cx-remove" aria-label="Remove ${_escapeHTML(entry.date)} from the calendar"
                   onclick="window.deleteCalendarEntry('${_escapeHTML(entry.id)}', '${_escapeHTML(entry.date)}')">${_CAL_ICON_REMOVE}</button>
         </li>`;
@@ -939,6 +1073,7 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
           <p>${_escapeHTML(entry.description || '')}</p>
         </div>
         <p class="fcd-note">${_escapeHTML([entry.session, entry.term].filter(Boolean).join(', '))}</p>
+        ${entry.checkDate ? '<p class="fcd-note">This holiday follows the moon, so its date is an estimate. If it is right, choose Edit and save. If not, remove it and mark the announced day.</p>' : ''}
         ${mode === 'view'
           ? `<div class="fcd-foot"><button type="button" class="fcd-btn is-quiet" data-act="ask">Remove</button><button type="button" class="fcd-btn" data-act="edit">Edit</button></div>`
           : `<p class="fcd-note">Remove this entry? The day will count as a school day again.</p>
@@ -989,7 +1124,7 @@ console.log('   → Admin section: loadSchoolCalendarSection()');
     try {
       const ref = iso => db.collection(CALENDAR_COLLECTION).doc(iso);
       if (entry) {
-        await ref(date).update({ type, description });
+        await ref(date).update(entry.checkDate ? { type, description, checkDate: false } : { type, description });
         return await done('Changes saved');
       }
       if (!settings?.session || !settings?.term) return fail('Set the session and term in School Settings first.');
