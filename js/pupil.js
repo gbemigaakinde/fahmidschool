@@ -78,90 +78,119 @@ function ppResultsSkeleton() {
     return `<div aria-busy="true" aria-label="Loading results">${Array.from({ length: terms }, (_, i) => panel(i, i === terms - 1)).join('')}</div>`;
 }
 
-/** Payment history, drawn like the real one: a header and a record per session, plus "show older" bars. */
+/** Loading placeholder for the payment list, shaped like the real rows. */
 function ppHistorySkeleton() {
-    // pattern = for each session, whether it had older payments hidden behind a "Show older" bar
-    const pattern = (ppSkMemory().histPattern || [false]).slice(0, 4);
-    const meta = icon => `<span style="display: flex; align-items: center; gap: var(--space-xs);">
-        <i data-lucide="${icon}" style="width: 14px; height: 14px;"></i>${ppSk(5.5)}</span>`;
-    const session = hasOlder => `
-            <div style="font-weight: 700; font-size: var(--text-lg); color: #0f172a; margin-top: var(--space-lg); margin-bottom: var(--space-md);
-                        padding-bottom: var(--space-sm); border-bottom: 2px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between;">
-                <span><i data-lucide="calendar" class="pp-inline-icon" aria-hidden="true"></i> ${ppSk(11)}</span>
-            </div>
-            <div style="padding: var(--space-md); background: #f8fafc; border: 1px solid #e2e8f0; border-radius: var(--radius-md); display: flex; justify-content: space-between;
-                        align-items: flex-start; margin-bottom: var(--space-sm); position: relative; width: 100%; min-width: 0; box-sizing: border-box; flex-wrap: wrap; gap: 8px;">
-                <div style="flex: 1; min-width: 0; overflow-wrap: break-word; word-break: break-word;">
-                    <div class="payment-amount" style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: var(--space-xs);">${ppSk(5.5)}</div>
-                    <div style="font-size: var(--text-sm); color: #64748b; display: flex; flex-direction: column; gap: var(--space-xs);">
-                        <div style="display: flex; flex-wrap: wrap; gap: var(--space-md);">
-                            ${meta('calendar')}${meta('bookmark')}${meta('banknote')}${meta('hash')}
-                        </div>
-                        <div style="display: inline-flex; align-items: center; gap: 3px; margin-top: 4px; padding: 2px 6px; border-radius: 16px; font-size: 11px; font-weight: 600; line-height: 1.4; white-space: nowrap; width: fit-content; flex-wrap: nowrap;">
-                            ${ppSk(16)}
-                        </div>
-                    </div>
-                </div>
-                <button class="btn-small btn-secondary" tabindex="-1" disabled style="flex-shrink: 0; align-self: flex-start; margin-top: 4px;">
-                <i data-lucide="eye" style="width: 16px; height: 16px;"></i>
-                        View Receipt
-                </button>
-            </div>
-            ${hasOlder ? `
-            <button class="tp-sk-older" tabindex="-1" disabled style="display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 8px 14px; margin-bottom: var(--space-sm);
-                    border: 1px dashed #cbd5e1; border-radius: var(--radius-md); font-size: 12.5px; font-weight: 600;">
-                <i data-lucide="chevron-down" style="width:14px;height:14px;"></i>
-                Show 1 older payment in this session
-            </button>` : ''}`;
-    return pattern.map(session).join('');   // the list element itself carries .tp-loading
+    const row = `<div class="pf-tx"><div class="pf-what"><span class="pf-amt">${ppSk(5)}</span><span>${ppSk(16)}</span></div></div>`;
+    return row + row;
 }
 
-/** The whole fees card while the balance is worked out. These are direct children of #pp-fees, like the real ones. */
+/** Loading placeholder for the whole fees card. */
 function ppFeeSkeleton() {
-    const mem = ppSkMemory();
-    const card = (label, valueW, extra, cls) => `
-        <div class="tp-fee-sk" style="text-align: center; padding: var(--space-xl); border-radius: var(--radius-lg);">
-            <div style="font-size: var(--text-xs); text-transform: uppercase; margin-bottom: var(--space-xs);">${label}</div>
-            <div style="font-size: var(--text-3xl); font-weight: 700;">${ppSk(valueW)}</div>
-            ${extra ? `<div style="font-size: var(--text-xs); margin-top: var(--space-xs);">${ppSk(5)}</div>` : ''}
-        </div>`;
-    const arrearsBanner = mem.feeBanner ? `
-        <div class="tp-fee-sk" style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-xl);">
-            <div style="display: flex; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md);">
-                <i data-lucide="alert-circle" style="width: 32px; height: 32px; visibility: hidden;"></i>
-                <div>
-                    <h3 style="margin: 0;">Outstanding Arrears</h3>
-                    <p style="margin: var(--space-xs) 0 0;">From Previous Term(s)</p>
-                </div>
-            </div>
-            <div style="font-size: var(--text-3xl); font-weight: 700; margin-bottom: var(--space-sm);">${ppSk(7)}</div>
-            <p style="margin: 0; font-size: var(--text-sm);">This amount must be paid along with current term fees.</p>
-        </div>` : '';
+    return pfCard({ label: ppSk(6), figure: ppSk(6), say: ppSk(20) }) + pfHistoryPanel();
+}
+
+/* ── Fee statement ─────────────────────────────────────────── */
+const pfMoney = n => `₦${Number(n || 0).toLocaleString('en-NG')}`;
+const pfEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function pfHistoryPanel() {
     return `
-        <div class="section-header" aria-busy="true">
-            <div class="section-icon" style="background: #e4e4e7;"><i data-lucide="clock" style="visibility:hidden;"></i></div>
-            <div class="section-title">
-                <h2>Fee Status - ${ppSk(6.5)}</h2>
-                <p>${ppSk(13)}</p>
+        <section class="pf-history">
+            <h3>Payment History</h3>
+            <p class="pp-card__subtitle">Every payment and its receipt, newest first</p>
+            <div id="payment-history-list" class="tp-loading" aria-busy="true">${ppHistorySkeleton()}</div>
+        </section>`;
+}
+
+/** Section header (same parts as the other portal sections), the status, then the breakdown. */
+function pfCard({ tone = 'idle', icon = 'info', label, figure, say, progress = '', who = '', body = '' }) {
+    return `
+        <div class="pp-card__header">
+            <div class="pp-card__header-icon pp-icon-chip pp-icon-chip--indigo" aria-hidden="true"><i data-lucide="wallet"></i></div>
+            <div>
+                <h2 class="pp-card__title" id="fees-heading">School Fees</h2>
+                <p class="pp-card__subtitle">${who || 'What you owe, what you have paid and your receipts'}</p>
             </div>
         </div>
-        ${arrearsBanner}
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg); margin-bottom: var(--space-xl);" aria-label="Loading fee information">
-            ${mem.feeArrearsCard ? card('Arrears', 6, false) : ''}${card('Current Term Fee', 5, false)}${card('Total Paid', 4.5, true)}${card('Outstanding', 5, false)}
-        </div>
-        <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
-            <h3 style="margin: 0 0 var(--space-lg); display: flex; align-items: center; gap: var(--space-sm);">
-                <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
-                Payment History (All Sessions)
-            </h3>
-            <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
-        </div>
-        <div class="tp-fee-sk" style="margin-top: var(--space-xl); padding: var(--space-lg); border: 2px solid #e2e8f0; border-radius: var(--radius-md);">
-            <h4 style="margin: 0 0 var(--space-sm); display: flex; align-items: center; gap: var(--space-sm);">
-                <i data-lucide="info" style="width: 18px; height: 18px; visibility: hidden;"></i>${ppSk(9)}
-            </h4>
-            <p style="margin: 0; font-size: var(--text-sm);">${ppSk(30)}</p>
+        <div class="pf-overview">
+            <div class="pf-state pf-${tone}" role="status">
+                <span class="pf-state-icon" aria-hidden="true"><i data-lucide="${icon}"></i></span>
+                <p class="pf-label">${label}</p>
+                ${figure ? `<p class="pf-figure">${figure}</p>` : ''}
+                <p class="pf-say">${say}</p>
+                ${progress}
+            </div>
+            ${body}
         </div>`;
+}
+
+/** Turns a calculated result into the card. Works for current and former pupils. */
+function pfStatement(result, session, term, who = '') {
+    const { baseFee = 0, amountDue = 0, arrears = 0, creditIn = 0, credit = 0, totalPaid = 0, totalDue = 0, balance = 0 } = result;
+    const departed = result.departed === true;
+    const feeMissing = result.feeMissing === true;
+    const arrearsOpen = arrears > 0 && totalPaid < arrears;
+
+    let state;
+    if (balance > 0) {
+        const serious = departed || arrearsOpen || totalPaid === 0;
+        state = {
+            tone: serious ? 'owing' : 'part', icon: 'triangle-alert', figure: pfMoney(balance),
+            label: departed ? 'You have an unpaid debt' : arrearsOpen ? 'You owe fees from earlier terms' : totalPaid > 0 ? 'You still owe' : 'You owe school fees',
+            say: departed ? 'Please visit the school office to settle it.'
+                : arrearsOpen ? `${pfMoney(arrears - totalPaid)} of this is overdue. Please pay at the school office.`
+                : totalPaid > 0 ? 'Please pay the rest at the school office.' : 'Nothing has been paid yet. Please pay at the school office.'
+        };
+        if (totalPaid > 0) {
+            const percent = Math.min(100, Math.round(totalPaid / totalDue * 100));
+            state.progress = `<div class="pf-meter" aria-hidden="true"><span style="width:${percent}%"></span></div>
+                <p class="pf-meter-note">${pfMoney(totalPaid)} paid of ${pfMoney(totalDue)}</p>`;
+        }
+    } else if (credit > 0) {
+        state = { tone: 'credit', icon: 'piggy-bank', label: 'Paid in full, with extra', figure: pfMoney(credit),
+            say: departed ? 'This is owed back to you. Please contact the school office.' : 'This extra money will come off your next term’s fee.' };
+    } else if (feeMissing) {
+        state = { icon: 'hourglass', label: 'This term’s fee is not ready yet', say: 'You owe nothing from earlier terms. Check back later.' };
+    } else {
+        const nothing = totalDue === 0 && totalPaid === 0;
+        state = { tone: 'clear', icon: 'check', label: nothing ? 'Nothing to pay' : 'Fees paid in full',
+            say: amountDue === 0 && baseFee > 0 ? 'Free education covers your fee this term.'
+                : nothing ? 'You do not owe any school fees.' : 'You do not owe anything. Thank you.' };
+    }
+
+    const line = (name, value, cls = '') => `<div class="${cls}"><dt>${name}</dt><dd>${value}</dd></div>`;
+    const lines = [];
+    if (!(departed && amountDue === 0)) {
+        const fee = departed ? 'Last fee billed' : 'This term’s fee';
+        if (!departed && !feeMissing && amountDue < baseFee) {
+            lines.push(line(fee, pfMoney(baseFee)));
+            lines.push(line(amountDue === 0 ? 'Free education' : 'Discount', `− ${pfMoney(baseFee - amountDue)}`, 'is-good'));
+        } else lines.push(line(fee, feeMissing ? 'Not set' : pfMoney(amountDue)));
+    }
+    if (arrears > 0) lines.push(line('Unpaid from earlier terms', pfMoney(arrears), arrearsOpen ? 'is-owed' : ''));
+    if (creditIn > 0) lines.push(line('Extra you paid before', `− ${pfMoney(creditIn)}`, 'is-good'));
+    if (totalPaid > 0) lines.push(line('You have paid', `− ${pfMoney(totalPaid)}`, 'is-good'));
+    if (credit > 0) lines.push(line('Extra kept as credit', `+ ${pfMoney(credit)}`));
+    lines.push(line('Left to pay', pfMoney(balance), 'is-total'));
+
+    return pfCard({
+        ...state, who,
+        body: totalDue > 0 || baseFee > 0 || feeMissing ? `
+            <div class="pf-breakdown">
+                <h3><i data-lucide="calculator" aria-hidden="true"></i>Fee Breakdown</h3>
+                <dl>${lines.join('')}</dl>
+            </div>` : ''
+    });
+}
+
+/** Card for when there are no figures to show (not enrolled, no fee set, class problem). */
+function pfNotice(label, say, tone = 'idle', icon = 'info', who = '') {
+    return pfCard({ tone, icon, label, say, who });
+}
+
+/** Former pupils get this in place of the section description. The portal header already names them. */
+function pfAlumni(pupil) {
+    return `Alumni, graduated from ${pfEsc(pupil.finalClass || 'the school')}`;
 }
 
 /** A shimmering block that wraps like a text of `len` characters would. */
@@ -832,333 +861,84 @@ function getClassIdSafely(pupilData) {
 
 window.getClassIdSafely = getClassIdSafely;
 
-/** Shows a graduate what they still owe. Shows nothing if it cannot be worked out. */
-async function showFormerPupilBalance(pupilId) {
-    const box = document.getElementById('alumni-balance');
-    if (!box) return;
-    try {
-        const settings = await window.getCurrentSettings();
-        const result = await window.calculateCurrentOutstanding(pupilId, settings.session, settings.term);
-        if (result.reason) return;
-        if (result.credit > 0 && !(result.balance > 0)) {
-            box.innerHTML = `<div class="alert alert-info" role="status" style="margin-bottom: var(--space-xl);"><span>You have paid <strong>₦${result.credit.toLocaleString()}</strong> more than you owed. Please contact the school office.</span></div>`;
-            return;
-        }
-        if (!(result.balance > 0)) return;
-        box.innerHTML = `
-            <div class="alert alert-warning" role="status" style="margin-bottom: var(--space-xl);">
-                <span><strong>You still owe ₦${result.balance.toLocaleString()}</strong> in school fees
-                (last billed: ${result.lastBilled.term}, ${result.lastBilled.session}).
-                Please contact the school office to pay.</span>
-            </div>`;
-    } catch (error) {
-        console.warn('Could not work out the balance:', error.message);
-    }
-}
-
 async function loadFeeBalance() {
     if (!currentPupilId) return;
 
     const feeSection = document.getElementById('fee-balance-section');
     if (!feeSection) return;
 
+    const icons = () => { if (typeof lucide !== 'undefined') lucide.createIcons(); };
     feeSection.style.display = 'block';
     feeSection.innerHTML = ppFeeSkeleton();
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    icons();
 
     try {
         const pupilDoc = await window.PupilData.pupil(currentPupilId).then(
             first => window.PupilData.doc('pupils', currentPupilId).latest || first);
-        if (!pupilDoc.exists) {
-            throw new Error('Pupil profile not found');
-        }
+        if (!pupilDoc.exists) throw new Error('Pupil profile not found');
 
         const pupilData = pupilDoc.data();
         const isAlumni = pupilData.status === 'alumni' || pupilData.isActive === false;
-
-        if (isAlumni) {
-            feeSection.innerHTML = `
-                <div class="section-header">
-                    <div class="section-icon" style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%);">
-                        <i data-lucide="graduation-cap"></i>
-                    </div>
-                    <div class="section-title">
-                        <h2>Payment Records</h2>
-                        <p style="color: #4CAF50; font-weight: 600;">Alumni • Graduated</p>
-                    </div>
-                </div>
-
-                <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-xl);">
-                    <div style="display: flex; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md);">
-                        <i data-lucide="graduation-cap" style="width: 32px; height: 32px;"></i>
-                        <div>
-                            <h3 style="margin: 0; color: white;">Alumni Status</h3>
-                            <p style="margin: var(--space-xs) 0 0; opacity: 0.9;">Graduated from ${pupilData.finalClass || 'School'}</p>
-                        </div>
-                    </div>
-                    <p style="margin: 0; opacity: 0.9; font-size: var(--text-sm);">
-                        You have successfully graduated. Below is your complete payment history for reference.
-                    </p>
-                </div>
-
-                <div id="alumni-balance"></div>
-
-                <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
-                    <h3 style="margin: 0 0 var(--space-lg); display: flex; align-items: center; gap: var(--space-sm);">
-                        <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
-                        Complete Payment History
-                    </h3>
-                    <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
-                </div>
-
-                <div style="margin-top: var(--space-xl); padding: var(--space-lg); background: #f0fdf4; border: 2px solid #4CAF50; border-radius: var(--radius-md);">
-                    <h4 style="margin: 0 0 var(--space-sm); color: #065f46; display: flex; align-items: center; gap: var(--space-sm);">
-                        <i data-lucide="info" style="width: 18px; height: 18px;"></i>
-                        Need Documents?
-                    </h4>
-                    <p style="margin: 0; font-size: var(--text-sm); color: #14532d;">
-                        For transcript requests or payment verification, please contact the school office.
-                    </p>
-                </div>
-            `;
-
-            if (typeof lucide !== 'undefined') lucide.createIcons();
-            await showFormerPupilBalance(currentPupilId);
-            await loadAllPaymentHistory(currentPupilId);
-            return;
-        }
-
         const settings = await window.getCurrentSettings();
         const session = settings.session;
-        const currentTerm = settings.term;
-
-        let classId = null;
-        let className = 'Unknown';
-
-        if (pupilData.class) {
-            if (typeof pupilData.class === 'object') {
-                classId = pupilData.class.id || null;
-                className = pupilData.class.name || 'Unknown';
-            } else if (typeof pupilData.class === 'string') {
-                className = pupilData.class;
-
-                const classesSnap = await db.collection('classes')
-                    .where('name', '==', className)
-                    .limit(1)
-                    .get();
-
-                if (!classesSnap.empty) {
-                    classId = classesSnap.docs[0].id;
-                }
+        const term = settings.term;
+        
+        if (!isAlumni) {
+            const cls = pupilData.class;
+            let classId = cls && typeof cls === 'object' ? cls.id : null;
+            if (typeof cls === 'string' && cls) {
+                const snap = await db.collection('classes').where('name', '==', cls).limit(1).get();
+                if (!snap.empty) classId = snap.docs[0].id;
+            }
+            if (!classId || classId === 'undefined' || classId === 'null') {
+                feeSection.innerHTML = pfNotice('Your class record needs updating',
+                    'Please ask the school office to update your class so your fees can be shown.', 'owing', 'triangle-alert');
+                icons();
+                return;
             }
         }
 
-        if (!classId || classId === 'undefined' || classId === 'null') {
-            feeSection.innerHTML = `
-                <div class="section-header">
-                    <div class="section-icon" style="background: linear-gradient(135deg, #f44336 0%, #d32f2f 100%);">
-                        <i data-lucide="alert-triangle"></i>
-                    </div>
-                    <div class="section-title">
-                        <h2>Fee Information Unavailable</h2>
-                        <p>Class information missing or outdated</p>
-                    </div>
-                </div>
-                <div style="background: #fef2f2; border: 2px solid #dc3545; border-radius: var(--radius-md); padding: var(--space-xl); margin-top: var(--space-lg);">
-                    <h3 style="margin: 0 0 var(--space-md); color: #991b1b;">Invalid Class Data</h3>
-                    <p style="margin: 0 0 var(--space-md); color: #7f1d1d;">
-                        Your pupil record has outdated class information. Please contact the school office to update your record.
-                    </p>
-                </div>
-            `;
-            if (typeof lucide !== 'undefined') lucide.createIcons();
-            return;
+        let result = null;
+        try {
+            result = await window.calculateCurrentOutstanding(currentPupilId, session, term);
+        } catch (error) {
+            if (!isAlumni) throw error;
+            console.warn('Could not work out the balance:', error.message);
         }
 
-        const result = await window.calculateCurrentOutstanding(
-            currentPupilId,
-            session,
-            currentTerm
-        );
-
-        if (result.reason) {
-            feeSection.innerHTML = `
-                <div class="section-header">
-                    <div class="section-icon" style="background: linear-gradient(135deg, #9e9e9e 0%, #757575 100%);">
-                        <i data-lucide="info"></i>
-                    </div>
-                    <div class="section-title">
-                        <h2>Fee Information</h2>
-                        <p>${result.reason}</p>
-                    </div>
-                </div>
-            `;
-            if (typeof lucide !== 'undefined') lucide.createIcons();
-            return;
+        let top;
+        const who = isAlumni ? pfAlumni(pupilData) : '';
+        if (isAlumni && !result) {
+            top = pfNotice('Balance could not be worked out',
+                'Your payments are still listed. Please contact the school office to confirm your balance.', 'idle', 'info', who);
+        } else if (isAlumni && result.reason) {
+            top = pfNotice('No unpaid fees on record',
+                'For a transcript or proof of payment, ask at the school office.', 'clear', 'circle-check', who);
+        } else if (result.reason) {
+            const unset = result.feeMissing === true;
+            top = /invalid class/i.test(result.reason)
+                ? pfNotice('Your class record needs updating', 'Please contact the school office.', 'owing', 'triangle-alert')
+                : pfNotice(unset ? 'This term’s fee is not ready yet' : 'No bill for this term',
+                    unset ? 'The school has not published the fee for your class. Check back later.' : pfEsc(result.reason) + '.',
+                    'idle', unset ? 'hourglass' : 'info');
+        } else {
+            top = pfStatement(result, session, term, who);
         }
 
-        const baseFee = result.baseFee;
-        const amountDue = result.amountDue;
-        const arrears = result.arrears;
-        const totalPaid = result.totalPaid;
-        const balance = result.balance;
-        const status = result.status;
-
-        const feeMissing = result.feeMissing === true;
-        let statusColor = '#f44336';
-        let statusText = 'Outstanding Balance';
-        let statusIcon = 'alert-circle';
-
-        if (feeMissing && balance <= 0) {
-            statusColor = '#64748b';
-            statusText = 'Term fee not yet published';
-            statusIcon = 'info';
-        } else if (balance <= 0) {
-            statusColor = '#4CAF50';
-            statusText = 'Fully Paid';
-            statusIcon = 'check-circle';
-        } else if (totalPaid > 0) {
-            statusColor = '#ff9800';
-            statusText = 'Partial Payment';
-            statusIcon = 'clock';
-        }
-
-        let specialCaseBadge = '';
-        if (feeMissing) {
-            specialCaseBadge = `
-                <div class="alert alert-info" role="status">
-                    <span>The ${currentTerm} fee has not been published yet. Amounts from earlier terms are shown below.</span>
-                </div>
-            `;
-        } else if (amountDue === 0 && baseFee > 0) {
-            specialCaseBadge = `
-                <div style="background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
-                    <strong><i data-lucide="graduation-cap" class="pp-inline-icon" aria-hidden="true"></i> FREE EDUCATION APPLIED</strong>
-                    <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-                        This pupil is enrolled under free education program
-                    </p>
-                </div>
-            `;
-        } else if (amountDue < baseFee && amountDue > 0) {
-            const discount = baseFee - amountDue;
-            const discountPercent = ((discount / baseFee) * 100).toFixed(0);
-            specialCaseBadge = `
-                <div style="background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; padding: var(--space-md); border-radius: var(--radius-md); margin-bottom: var(--space-lg); text-align: center;">
-                    <strong><i data-lucide="badge-percent" class="pp-inline-icon" aria-hidden="true"></i> SCHOLARSHIP/DISCOUNT APPLIED</strong>
-                    <p style="margin: var(--space-xs) 0 0; opacity: 0.9; font-size: var(--text-sm);">
-                        ${discountPercent}% reduction • Saving ₦${discount.toLocaleString()} this term
-                    </p>
-                </div>
-            `;
-        }
-
-        const arrearsCleared = balance <= amountDue;
-        const arrearsHTML = (arrears > 0 && !arrearsCleared) ? `
-            <div style="background: linear-gradient(135deg, #dc3545 0%, #c82333 100%); color: white; padding: var(--space-xl); border-radius: var(--radius-lg); margin-bottom: var(--space-xl); box-shadow: 0 4px 20px rgba(220, 53, 69, 0.3);">
-                <div style="display: flex; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md);">
-                    <i data-lucide="alert-circle" style="width: 32px; height: 32px;"></i>
-                    <div>
-                        <h3 style="margin: 0; color: white;">Outstanding Arrears</h3>
-                        <p style="margin: var(--space-xs) 0 0; opacity: 0.9;">From Previous Term(s)</p>
-                    </div>
-                </div>
-                <div style="font-size: var(--text-3xl); font-weight: 700; margin-bottom: var(--space-sm);">
-                    ₦${arrears.toLocaleString()}
-                </div>
-                <p style="margin: 0; opacity: 0.9; font-size: var(--text-sm);">
-                    This amount must be paid along with current term fees.
-                </p>
-            </div>
-        ` : '';
-
-        ppSkRemember({ feeBanner: !!(arrears > 0 && !arrearsCleared), feeArrearsCard: arrears > 0 });
-        const totalDue = result.totalDue;
-        const creditHTML = [
-            result.creditIn > 0 ? `₦${result.creditIn.toLocaleString()} paid earlier over the fee has been taken off this term.` : '',
-            result.credit > 0 ? `₦${result.credit.toLocaleString()} is paid over what was owed${result.departed ? '. Please contact the school office about it.' : ' and will be taken off your next term.'}` : ''
-        ].filter(Boolean).map(t => `<div class="alert alert-info" role="status" style="margin-bottom: var(--space-lg);"><span><strong>Credit:</strong> ${t}</span></div>`).join('');
-        const percentPaid = totalDue > 0 ? Math.round((totalPaid / totalDue) * 100) : 0;
-
-        feeSection.innerHTML = `
-            <div class="section-header">
-                <div class="section-icon" style="background: linear-gradient(135deg, ${statusColor} 0%, ${statusColor}dd 100%);">
-                    <i data-lucide="${statusIcon}"></i>
-                </div>
-                <div class="section-title">
-                    <h2>Fee Status - ${currentTerm}</h2>
-                    <p style="color: ${statusColor}; font-weight: 600;">${session} • ${statusText}</p>
-                </div>
-            </div>
-
-            ${specialCaseBadge}
-            ${creditHTML}
-            ${arrearsHTML}
-
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg); margin-bottom: var(--space-xl);">
-                ${arrears > 0 ? `
-                <div style="text-align: center; padding: var(--space-xl); background: #fef2f2; border: 2px solid #dc3545; border-radius: var(--radius-lg);">
-                    <div style="font-size: var(--text-xs); color: #991b1b; margin-bottom: var(--space-xs); font-weight: 600;">Arrears</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700; color: #dc3545;">₦${arrears.toLocaleString()}</div>
-                </div>` : ''}
-
-                <div style="text-align: center; padding: var(--space-xl); background: linear-gradient(135deg, #2196F3 0%, #1976D2 100%); color: white; border-radius: var(--radius-lg);">
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; margin-bottom: var(--space-xs);">Current Term Fee</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700;">${feeMissing ? 'Not set' : `₦${amountDue.toLocaleString()}`}</div>
-                    ${amountDue !== baseFee ? `<div style="font-size: var(--text-xs); opacity: 0.8; margin-top: var(--space-xs);">Base: ₦${baseFee.toLocaleString()}</div>` : ''}
-                </div>
-
-                <div style="text-align: center; padding: var(--space-xl); background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%); color: white; border-radius: var(--radius-lg);">
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; margin-bottom: var(--space-xs);">Total Paid</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700;">₦${totalPaid.toLocaleString()}</div>
-                    <div style="font-size: var(--text-xs); opacity: 0.8; margin-top: var(--space-xs);">
-                        ${totalPaid > 0 ? percentPaid + '% paid' : 'No payments yet'}
-                    </div>
-                </div>
-
-                <div style="text-align: center; padding: var(--space-xl); background: linear-gradient(135deg, ${statusColor} 0%, ${statusColor}dd 100%); color: white; border-radius: var(--radius-lg);">
-                    <div style="font-size: var(--text-xs); opacity: 0.9; text-transform: uppercase; margin-bottom: var(--space-xs);">Outstanding</div>
-                    <div style="font-size: var(--text-3xl); font-weight: 700;">₦${balance.toLocaleString()}</div>
-                </div>
-            </div>
-
-            <div style="background: white; padding: var(--space-xl); border-radius: var(--radius-lg); border: 1px solid #e2e8f0;">
-                <h3 style="margin: 0 0 var(--space-lg); display: flex; align-items: center; gap: var(--space-sm);">
-                    <i data-lucide="receipt" style="width: 20px; height: 20px;"></i>
-                    Payment History (All Sessions)
-                </h3>
-                <div id="payment-history-list" class="tp-loading" aria-busy="true" style="display: grid; gap: var(--space-md);">${ppHistorySkeleton()}</div>
-            </div>
-
-            <div style="margin-top: var(--space-xl); padding: var(--space-lg); background: ${balance > 0 ? '#fef2f2' : '#f0fdf4'}; border: 2px solid ${balance > 0 ? '#dc3545' : '#4CAF50'}; border-radius: var(--radius-md);">
-                <h4 style="margin: 0 0 var(--space-sm); color: ${balance > 0 ? '#991b1b' : '#065f46'}; display: flex; align-items: center; gap: var(--space-sm);">
-                    <i data-lucide="${balance > 0 ? 'alert-triangle' : 'check-circle'}" style="width: 18px; height: 18px;"></i>
-                    ${balance > 0 ? 'Payment Required' : feeMissing ? 'Term Fee Not Set' : 'Term Fees Paid'}
-                </h4>
-                <p style="margin: 0; font-size: var(--text-sm); color: ${balance > 0 ? '#7f1d1d' : '#14532d'};">
-                    ${balance > 0
-                        ? `Outstanding balance of ₦${balance.toLocaleString()} for ${currentTerm}. Please visit the school office.`
-                        : feeMissing
-                            ? `Nothing is owed from earlier terms. The ${currentTerm} fee has not been published yet.`
-                            : `All fees for ${currentTerm} have been paid in full. Thank you!`}
-                </p>
-            </div>
-        `;
-
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        // Always show the history: earlier payments still matter when there is no bill this term
+        feeSection.innerHTML = top + pfHistoryPanel();
+        icons();
         await loadAllPaymentHistory(currentPupilId);
 
     } catch (error) {
+        console.error('Unable to load fee information:', error);
         feeSection.innerHTML = `
-            <div style="text-align:center; padding:var(--space-2xl); color:var(--color-danger);">
-                <i data-lucide="alert-triangle" style="width: 48px; height: 48px;"></i>
-                <p style="font-weight: 600;">Unable to load fee information</p>
-                <p style="font-size: var(--text-sm);">Error: ${error.message}</p>
-                <button class="btn btn-primary" onclick="loadFeeBalance()" style="margin-top: var(--space-lg);">
-                    <i data-lucide="refresh-cw" class="pp-inline-icon" aria-hidden="true"></i> Retry
-                </button>
-            </div>
-        `;
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+            <div class="pf-card pf-error" role="alert">
+                <h2 id="fees-heading">Your fees could not be loaded</h2>
+                <p>Check your internet connection, then try again.</p>
+                <button type="button" class="pf-btn" onclick="loadFeeBalance()">Try again</button>
+            </div>`;
+        icons();
     }
 }
 
@@ -1168,6 +948,12 @@ async function loadAllPaymentHistory(pupilId) {
     if (!pupilId) return;
     const container = document.getElementById('payment-history-list');
     if (!container) return;
+    const done = html => {
+        container.classList.remove('tp-loading');
+        container.setAttribute('aria-busy', 'false');
+        container.innerHTML = html;
+        if (typeof lucide !== 'undefined') lucide.createIcons();
+    };
 
     try {
         const snapshot = await db.collection('payment_transactions')
@@ -1175,226 +961,99 @@ async function loadAllPaymentHistory(pupilId) {
             .orderBy('paymentDate', 'desc')
             .get();
 
-        container.classList.remove('tp-loading');
-        container.setAttribute('aria-busy', 'false');
-
         if (snapshot.empty) {
-            container.innerHTML = `
-                <div style="text-align:center; padding:var(--space-xl); color:var(--color-gray-600); background: #f8fafc; border-radius: var(--radius-md);">
-                    <i data-lucide="inbox" style="width: 40px; height: 40px; margin: 0 auto var(--space-md); opacity: 0.5;"></i>
-                    <p style="margin: 0;">No payment history yet</p>
-                </div>
-            `;
-            if (typeof lucide !== 'undefined') lucide.createIcons();
+            done(`<div class="pf-empty"><i data-lucide="receipt-text" aria-hidden="true"></i><p><b>No payments yet</b>Your receipts will be listed here.</p></div>`);
             return;
         }
 
-        container.innerHTML = '';
+        const settings = await window.getCurrentSettings();
+        const year = k => parseInt(k, 10) || 0;
+        const order = { 'First Term': 1, 'Second Term': 2, 'Third Term': 3 };
+        const when = t => t.paymentDate ? t.paymentDate.toDate().getTime() : 0;
 
-        const transactionsBySession = {};
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            const session = data.session || 'Unknown Session';
-            if (!transactionsBySession[session]) transactionsBySession[session] = [];
-            transactionsBySession[session].push({ id: doc.id, ...data });
-        });
+        // session -> term -> receipts, newest first
+        const sessions = new Map();
+        const group = (session, term) => {
+            if (!sessions.has(session)) sessions.set(session, new Map());
+            if (!sessions.get(session).has(term)) sessions.get(session).set(term, []);
+            return sessions.get(session).get(term);
+        };
+        const all = [];
+        snapshot.forEach(doc => all.push(doc.data()));
+        all.sort((a, b) => when(b) - when(a))
+            .forEach(t => group(t.session || 'Unknown session', t.term || 'Term not recorded').push(t));
 
-        const sortedSessions = Object.keys(transactionsBySession).sort((a, b) => {
-            return (parseInt(b.split('/')[0]) || 0) - (parseInt(a.split('/')[0]) || 0);
-        });
+        const pupil = await window.PupilData.pupil(pupilId);
+        const data = pupil.exists ? pupil.data() : {};
+        const current = data.status !== 'alumni' && data.isActive !== false;
+        if (current) group(settings.session, settings.term);   // shown even before its first payment
 
-        function buildTransactionCard(txn) {
-            const paymentDate = txn.paymentDate
-                ? txn.paymentDate.toDate().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
-                : 'N/A';
-            const amountPaid = Number(txn.amountPaid || 0);
-            const paymentMethodIcon = (txn.paymentMethod || 'Cash').toLowerCase() === 'cash' ? 'banknote' : 'credit-card';
-            const balanceAfter = typeof txn.balanceAfter === 'number' && !txn.reversed ? txn.balanceAfter : null;
-
-            const itemDiv = document.createElement('div');
-            itemDiv.style.cssText = `
-    padding: var(--space-md); background: #f8fafc; border: 1px solid #e2e8f0;
-    border-radius: var(--radius-md); display: flex; justify-content: space-between;
-    align-items: flex-start; transition: all 0.2s ease; margin-bottom: var(--space-sm);
-    position: relative; width: 100%; min-width: 0; box-sizing: border-box;
-    flex-wrap: wrap; gap: 8px;
-`;
-
-            itemDiv.innerHTML = `
-                <div style="flex: 1; min-width: 0; overflow-wrap: break-word; word-break: break-word;">
-                    <div class="payment-amount" style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: var(--space-xs);">
-                           ${txn.reversed ? `<s>₦${amountPaid.toLocaleString()}</s> <span style="color:#b91c1c;">CANCELLED</span>` : `₦${amountPaid.toLocaleString()}`}
-                      </div>
-                    <div style="font-size: var(--text-sm); color: #64748b; display: flex; flex-direction: column; gap: var(--space-xs);">
-                        <div style="display: flex; flex-wrap: wrap; gap: var(--space-md);">
-                            <span style="display: flex; align-items: center; gap: var(--space-xs);">
-                                <i data-lucide="calendar" style="width: 14px; height: 14px;"></i>
-                                ${paymentDate}
-                            </span>
-                            <span style="display: flex; align-items: center; gap: var(--space-xs);">
-                                <i data-lucide="bookmark" style="width: 14px; height: 14px;"></i>
-                                ${txn.term || 'N/A'}
-                            </span>
-                            <span style="display: flex; align-items: center; gap: var(--space-xs);">
-                                <i data-lucide="${paymentMethodIcon}" style="width: 14px; height: 14px;"></i>
-                                ${txn.paymentMethod || 'Cash'}
-                            </span>
-                            <span style="display: flex; align-items: center; gap: var(--space-xs);">
-                                <i data-lucide="hash" style="width: 14px; height: 14px;"></i>
-                                ${txn.receiptNo || 'N/A'}
-                            </span>
-                        </div>
-                        ${balanceAfter !== null ? `
-                        <div style="
-                            display: inline-flex; align-items: center; gap: 3px; margin-top: 4px;
-                            padding: 2px 6px; border-radius: 16px; font-size: 11px; font-weight: 600;
-                            line-height: 1.4; white-space: nowrap; width: fit-content; flex-wrap: nowrap;
-                            background-color: ${balanceAfter <= 0 ? 'rgba(22,163,74,0.08)' : 'rgba(180,83,9,0.08)'};
-                            color: ${balanceAfter <= 0 ? '#15803d' : '#a16207'};
-                            border: 1px solid ${balanceAfter <= 0 ? 'rgba(22,163,74,0.25)' : 'rgba(180,83,9,0.25)'};
-                         ">
-                            <i data-lucide="${balanceAfter <= 0 ? 'check-circle' : 'alert-circle'}" style="width: 12px; height: 12px;"></i>
-                            Balance after payment: ₦${Math.max(0, balanceAfter).toLocaleString()}
-                            ${balanceAfter <= 0 ? ' · Fully paid' : ''}
-                        </div>` : ''}
+        const row = txn => {
+            const date = txn.paymentDate
+                ? txn.paymentDate.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+                : 'Date not recorded';
+            const no = txn.receiptNo ? pfEsc(txn.receiptNo) : '';
+            const after = txn.reversed ? '<span class="pf-after is-void">This payment was cancelled</span>'
+                : typeof txn.balanceAfter !== 'number' ? ''
+                : txn.balanceAfter <= 0 ? '<span class="pf-after is-paid">Fees fully paid with this payment</span>'
+                : `<span class="pf-after">Balance after this payment: <b>${pfMoney(txn.balanceAfter)}</b></span>`;
+            return `
+                <li class="pf-tx ${txn.reversed ? 'is-cancelled' : ''}">
+                    <span class="pf-tile" aria-hidden="true"><i data-lucide="${txn.reversed ? 'x' : 'receipt-text'}"></i></span>
+                    <div class="pf-what">
+                        <span class="pf-amt">${pfMoney(txn.amountPaid)}</span>
+                        <span>${pfEsc(txn.term || 'Term not recorded')}, ${date}, ${pfEsc(txn.paymentMethod || 'Cash')}</span>
+                        ${no ? `<span class="pf-no">Receipt ${no}</span>` : ''}
+                        ${after}
                     </div>
-                </div>
-                <button class="btn-small btn-secondary" onclick="viewReceipt('${txn.receiptNo}')" style="flex-shrink: 0; align-self: flex-start; margin-top: 4px;">
-                <i data-lucide="eye" style="width: 16px; height: 16px;"></i>
-                        View Receipt
-                </button>
-            `;
+                    ${no ? `<button type="button" class="pf-btn" data-receipt="${no}" aria-label="View receipt ${no}"><i data-lucide="eye" aria-hidden="true"></i>View receipt</button>` : ''}
+                </li>`;
+        };
 
-            itemDiv.onmouseenter = () => {
-                itemDiv.style.background = 'white';
-                itemDiv.style.borderColor = '#cbd5e1';
-                itemDiv.style.boxShadow = '0 2px 8px rgba(0,0,0,0.05)';
-            };
-            itemDiv.onmouseleave = () => {
-                itemDiv.style.background = '#f8fafc';
-                itemDiv.style.borderColor = '#e2e8f0';
-                itemDiv.style.boxShadow = 'none';
-            };
+        const termBlock = (name, list, open, isCurrent) => {
+            const good = list.filter(t => !t.reversed);
+            const paid = good.reduce((sum, t) => sum + (Number(t.amountPaid) || 0), 0);
+            const older = list.slice(3);
+            const more = `Show ${older.length} earlier payment${older.length > 1 ? 's' : ''}`;
+            return `
+                <details class="pf-term ${isCurrent ? 'is-current' : ''}" ${open ? 'open' : ''}>
+                    <summary>
+                        <span><span class="pf-term-name">${pfEsc(name)}${isCurrent ? '<em>Current term</em>' : ''}</span>
+                        <span class="pf-term-sum">${good.length ? `${pfMoney(paid)} paid in ${good.length} payment${good.length > 1 ? 's' : ''}` : 'No payments yet'}</span></span>
+                        <i data-lucide="chevron-down" aria-hidden="true"></i>
+                    </summary>
+                    ${list.length ? `<ul>${list.slice(0, 3).map(row).join('')}</ul>` : '<p class="pf-none">Receipts for this term will appear here.</p>'}
+                    ${older.length ? `<ul hidden>${older.map(row).join('')}</ul>
+                    <button type="button" class="pf-more" aria-expanded="false" data-label="${more}">${more}</button>` : ''}
+                </details>`;
+        };
 
-            return itemDiv;
-        }
+        let first = true;
+        done([...sessions.keys()].sort((a, b) => year(b) - year(a)).map(session => `
+            <section>
+                <h4>${pfEsc(session)} Session</h4>
+                ${[...sessions.get(session).keys()].sort((a, b) => (order[b] || 0) - (order[a] || 0)).map(term => {
+                    const isCurrent = current && session === settings.session && term === settings.term;
+                    const open = isCurrent || (!current && first);
+                    first = false;
+                    return termBlock(term, sessions.get(session).get(term), open, isCurrent);
+                }).join('')}
+            </section>`).join(''));
 
-        ppSkRemember({ histPattern: sortedSessions.map(sn => transactionsBySession[sn].length > 1).slice(0, 4) });
-
-        sortedSessions.forEach((session, sessionIndex) => {
-            const txns = transactionsBySession[session];
-            const isMostRecent = sessionIndex === 0;
-            const hiddenCount = txns.length - 1;
-
-            const header = document.createElement('div');
-            header.style.cssText = `
-                font-weight: 700; font-size: var(--text-lg);
-                color: #0f172a; margin-top: var(--space-lg); margin-bottom: var(--space-md);
-                padding-bottom: var(--space-sm); border-bottom: 2px solid #e2e8f0;
-                display: flex; align-items: center; justify-content: space-between;
-            `;
-            header.innerHTML = `
-                <span><i data-lucide="calendar" class="pp-inline-icon" aria-hidden="true"></i> ${session} (${txns.length} payment${txns.length > 1 ? 's' : ''})</span>
-            `;
-            container.appendChild(header);
-
-            container.appendChild(buildTransactionCard(txns[0]));
-
-            if (hiddenCount > 0) {
-                const collapseId = `history-collapse-${sessionIndex}`;
-
-                const olderWrapper = document.createElement('div');
-                olderWrapper.id = collapseId;
-                olderWrapper.style.cssText = `
-                     display: none;
-                     flex-direction: column;
-                     margin-top: 0;
-                     width: 100%;
-                     min-width: 0;
-                     box-sizing: border-box;
-                     overflow: hidden;
-                 `;
-
-                txns.slice(1).forEach(txn => {
-                    olderWrapper.appendChild(buildTransactionCard(txn));
-                });
-
-                container.appendChild(olderWrapper);
-
-                const toggleBtn = document.createElement('button');
-                toggleBtn.style.cssText = `
-                    display: flex; align-items: center; justify-content: center; gap: 6px;
-                    width: 100%; padding: 8px 14px; margin-bottom: var(--space-sm);
-                    background: #f1f5f9; border: 1px dashed #cbd5e1; border-radius: var(--radius-md);
-                    font-size: 12.5px; font-weight: 600; color: #475569;
-                    cursor: pointer; transition: all 0.2s ease;
-                `;
-                toggleBtn.innerHTML = `
-                    <i data-lucide="chevron-down" style="width:14px;height:14px; transition: transform 0.25s ease;"></i>
-                    Show ${hiddenCount} older payment${hiddenCount > 1 ? 's' : ''} in this session
-                `;
-
-                let expanded = false;
-                toggleBtn.addEventListener('click', () => {
-                    expanded = !expanded;
-
-                    if (expanded) {
-                        // Loading state — dimmed button + pulsing text, no spinner
-                        toggleBtn.disabled = true;
-                        toggleBtn.style.cursor = 'not-allowed';
-                        toggleBtn.style.background = '#eef2ff';
-                        toggleBtn.style.borderColor = '#c7d2fe';
-                        toggleBtn.style.borderStyle = 'solid';
-                        toggleBtn.style.color = '#4338ca';
-                        toggleBtn.innerHTML = `<span class="cbt-btn-loading-text">Loading older payments…</span>`;
-
-                        setTimeout(() => {
-                            olderWrapper.style.display = 'flex';
-                            olderWrapper.style.flexDirection = 'column';
-                            olderWrapper.style.width = '100%';
-                            olderWrapper.style.minWidth = '0';
-                            olderWrapper.style.boxSizing = 'border-box';
-                            olderWrapper.style.overflow = 'hidden';
-
-                            toggleBtn.disabled = false;
-                            toggleBtn.style.cursor = 'pointer';
-                            toggleBtn.style.borderStyle = 'dashed';
-                            toggleBtn.innerHTML = `
-                                <i data-lucide="chevron-up" style="width:14px;height:14px;"></i>
-                                Hide older payments
-                            `;
-                            toggleBtn.style.background = '#e0e7ff';
-                            toggleBtn.style.borderColor = '#a5b4fc';
-                            toggleBtn.style.color = '#3730a3';
-                            if (typeof lucide !== 'undefined') lucide.createIcons();
-                        }, 200);
-                    } else {
-                        olderWrapper.style.display = 'none';
-                        toggleBtn.innerHTML = `
-                            <i data-lucide="chevron-down" style="width:14px;height:14px;"></i>
-                            Show ${hiddenCount} older payment${hiddenCount > 1 ? 's' : ''} in this session
-                        `;
-                        toggleBtn.style.background = '#f1f5f9';
-                        toggleBtn.style.borderColor = '#cbd5e1';
-                        toggleBtn.style.color = '#475569';
-                        if (typeof lucide !== 'undefined') lucide.createIcons();
-                    }
-                });
-
-                container.appendChild(toggleBtn);
-            }
-        });
-
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        container.onclick = event => {
+            const receipt = event.target.closest('[data-receipt]');
+            if (receipt) return viewReceipt(receipt.dataset.receipt);
+            const more = event.target.closest('.pf-more');
+            if (!more) return;
+            const open = more.getAttribute('aria-expanded') !== 'true';
+            more.setAttribute('aria-expanded', open);
+            more.previousElementSibling.hidden = !open;
+            more.textContent = open ? 'Hide earlier payments' : more.dataset.label;
+        };
 
     } catch (error) {
-        container.classList.remove('tp-loading');
-        container.setAttribute('aria-busy', 'false');
-        container.innerHTML = `
-            <div style="text-align:center; padding:var(--space-lg); color:var(--color-danger); background: #fef2f2; border-radius: var(--radius-md);">
-                <p style="margin: 0;">Error loading payment history</p>
-            </div>
-        `;
+        console.error('Unable to load payment history:', error);
+        done(`<div class="pf-empty" role="alert"><p><strong>Payment history could not be loaded</strong>Check your connection.</p><button type="button" class="pf-btn" onclick="loadFeeBalance()">Try again</button></div>`);
     }
 }
 
