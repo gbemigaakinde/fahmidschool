@@ -16,182 +16,71 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Serif+Display&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=IBM+Plex+Mono:wght@400;600;700&family=DM+Serif+Display&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Serif+Display&display=swap" rel="stylesheet"></noscript>
 
   <style id="page-rule"></style>
   <style>
-    :root {
-      --navy: #1f2467;
-      --red: #b01e28;
-      --ink: #1a1b26;
-      --grey: #5d6072;
-      --rule: #dcdde6;
-      --tint: #f4f5fa;
-      --desk: #e6e7ee;
-      --serif: 'DM Serif Display', Georgia, serif;
-      --sans: 'DM Sans', system-ui, sans-serif;
-    }
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    [hidden] { display: none !important; }
-    body {
-      background: var(--desk); color: var(--ink);
-      font: 400 13px/1.4 var(--sans);
-      padding: 20px 12px 40px;
-      -webkit-print-color-adjust: exact; print-color-adjust: exact;
-    }
-
-    /* Paper choice sets how wide the receipt is (132mm, 97mm or 72mm when printed) */
-    .toolbar, main { width: 100%; max-width: 500px; margin: 0 auto; }
-    body[data-paper="a6"] main { max-width: 97mm; }
-    body[data-paper="roll"] main { max-width: 72mm; }
-    main { container-type: inline-size; }
-
-    .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-    .btn, .paper select {
-      min-height: 40px; border-radius: 8px; font: 600 13px var(--sans);
-      border: 1px solid #b9bbcf; background: #fff; color: var(--navy);
-    }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 14px; cursor: pointer; }
-    .btn--quiet { background: transparent; }
-    .btn--main { background: var(--navy); border-color: var(--navy); color: #fff; }
-    .btn:disabled { opacity: .45; cursor: default; }
-    .btn:focus-visible, .paper select:focus-visible { outline: 3px solid #7d84d6; outline-offset: 2px; }
-    .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .paper { margin-left: auto; min-width: 0; }
-    .paper select { width: 100%; padding: 0 8px; }
-    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-
-    .notice { padding: 32px 20px; background: #fff; border-radius: 4px; text-align: center; color: var(--grey); }
-
-    .receipt {
-      position: relative; isolation: isolate; overflow: hidden; background: #fff;
-      padding: 24px 28px 16px; border-radius: 3px;
-      box-shadow: 0 1px 2px rgba(31,36,103,.10), 0 18px 36px -24px rgba(31,36,103,.40);
-    }
-    .watermark { position: absolute; z-index: -1; width: 58%; left: 21%; top: 34%; opacity: .045; mix-blend-mode: multiply; pointer-events: none; }
-
-    .letterhead { display: flex; align-items: center; gap: 12px; padding-bottom: 11px; border-bottom: 3px double var(--navy); }
-    .letterhead img { width: 52px; height: 52px; flex: none; }
-    .school { font: 400 18px/1.15 var(--serif); color: var(--navy); text-wrap: balance; }
-    .motto { font-style: italic; font-size: 11.5px; color: var(--red); margin: 1px 0 2px; }
-    .contact { font-size: 11px; color: var(--grey); line-height: 1.4; }
-    .contact span { display: inline-block; margin-right: 10px; }
-
-    .titlebar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding: 13px 0 9px; }
-    .titlebar h2 { font: 400 19px/1.1 var(--serif); color: var(--navy); }
-    .serial { text-align: right; }
-    .serial p:first-child { color: var(--red); font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .serial p + p { color: var(--grey); font-size: 11px; }
-
-    .line { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: baseline; padding: 6px 0 4px; border-bottom: 1px solid var(--rule); }
-    .line dt { color: var(--grey); font-size: 11.5px; }
-    .line dd { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-    .line dd.pupil { font: 400 15.5px/1.2 var(--serif); }
-    .line dd small { font: 400 11.5px var(--sans); color: var(--grey); margin-left: 8px; white-space: nowrap; }
-
-    .settlement { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; margin-top: 14px; align-items: start; }
-    .figure { border: 1.5px solid var(--navy); border-radius: 5px; padding: 8px 12px 9px; background: rgba(244,245,250,.75); }
-    .figure p:first-child { font-size: 11px; color: var(--grey); }
-    .figure p + p { font-size: 22px; font-weight: 700; color: var(--navy); line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-
-    .account { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    .account caption { text-align: left; font-weight: 700; color: var(--navy); padding-bottom: 3px; border-bottom: 1px solid var(--navy); }
-    .account th { text-align: left; font-weight: 400; color: var(--grey); padding: 3.5px 0; }
-    .account td { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; padding: 3.5px 0 3.5px 8px; }
-    .account tr + tr > * { border-top: 1px solid var(--rule); }
-    .account .sub th { padding-left: 10px; font-size: 11px; }
-    .account .sub td { font-weight: 400; font-size: 11px; }
-    .account .closing > * { border-top: 1px solid var(--navy); border-bottom: 3px double var(--navy); color: var(--ink); font-weight: 700; }
-
-    .note { margin-top: 9px; font-size: 11.5px; color: var(--grey); overflow-wrap: anywhere; }
-    .note b { color: var(--ink); font-weight: 600; }
-
-    .closing-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-top: 16px; }
-    .stamp {
-      --stamp: #1d6b45; flex: none; white-space: nowrap; text-align: center; margin: 0 0 4px 4px; padding: 3px 11px 4px;
-      transform: rotate(-5deg); color: var(--stamp); border: 1.5px solid var(--stamp); outline: 1px solid var(--stamp); outline-offset: 2px; border-radius: 4px;
-    }
-    .stamp--part { --stamp: var(--red); }
-    .stamp strong { display: block; font: 400 14.5px/1.15 var(--serif); }
-    .stamp span { display: block; font-size: 11px; font-weight: 600; }
-    .sign { width: 200px; max-width: 55%; text-align: center; font-size: 11px; color: var(--grey); }
-    .sign div { height: 28px; border-bottom: 1px solid var(--ink); margin-bottom: 3px; }
-
-    .foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 7px; border-top: 1px solid var(--rule); font-size: 11px; color: var(--grey); }
-    .foot p:last-child { text-align: right; white-space: nowrap; }
-
-    /* Narrow: phones, A6 and the 80mm roll */
-    @container (max-width: 440px) {
-      .receipt { padding: 16px 16px 12px; }
-      .letterhead { flex-direction: column; text-align: center; gap: 5px; }
-      .letterhead img { width: 44px; height: 44px; }
-      .school { font-size: 17px; }
-      .line { grid-template-columns: 90px 1fr; }
-      .line dd small { display: block; margin: 0; }
-      .settlement { grid-template-columns: 1fr; gap: 10px; }
-      .figure { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-      .figure p + p { font-size: 19px; }
-      .foot { flex-direction: column; gap: 2px; text-align: center; }
-      .foot p:last-child { text-align: center; }
-    }
-    @container (max-width: 300px) {
-      .receipt { padding: 12px 10px 10px; }
-      .titlebar { flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-      .serial { text-align: center; }
-      .line { grid-template-columns: 1fr; gap: 0; }
-      .closing-row { flex-direction: column; align-items: center; gap: 4px; margin-top: 14px; }
-      .sign { max-width: none; width: 100%; }
-    }
-
-    /* A6 is small, so the same parts sit closer together */
-    body[data-paper="a6"] .receipt { padding: 10px 14px 8px; }
-    body[data-paper="a6"] .letterhead { flex-direction: row; text-align: left; gap: 8px; padding-bottom: 6px; }
-    body[data-paper="a6"] .letterhead img { width: 42px; height: 42px; }
-    body[data-paper="a6"] .school { font-size: 14.5px; }
-    body[data-paper="a6"] .motto { font-size: 11px; margin: 0; }
-    body[data-paper="a6"] .contact { line-height: 1.3; }
-    body[data-paper="a6"] .titlebar { padding: 6px 0 2px; }
-    body[data-paper="a6"] .titlebar h2 { font-size: 15px; }
-    body[data-paper="a6"] .line { padding: 3px 0 2px; }
-    body[data-paper="a6"] .line dd { font-size: 12px; }
-    body[data-paper="a6"] .line dd.pupil { font-size: 13.5px; }
-    body[data-paper="a6"] .line dd small { display: inline; margin-left: 6px; }
-    body[data-paper="a6"] .settlement { gap: 6px; margin-top: 7px; }
-    body[data-paper="a6"] .figure { padding: 3px 10px; }
-    body[data-paper="a6"] .figure p + p { font-size: 17px; }
-    body[data-paper="a6"] .account th, body[data-paper="a6"] .account td { padding-top: 1.5px; padding-bottom: 1.5px; }
-    body[data-paper="a6"] .note { margin-top: 5px; }
-    body[data-paper="a6"] .closing-row { margin-top: 6px; }
-    body[data-paper="a6"] .stamp strong { font-size: 13px; }
-    body[data-paper="a6"] .sign div { height: 20px; }
-    body[data-paper="a6"] .foot { margin-top: 6px; padding-top: 4px; gap: 0; }
-
-    /* The roll printer is black only: no colour, tint or watermark */
-    body[data-paper="roll"] .receipt {
-      --navy: #000; --red: #000; --ink: #000; --grey: #000; --rule: #999;
-      padding-left: 2px; padding-right: 2px;
-    }
-    body[data-paper="roll"] .watermark { display: none; }
-    body[data-paper="roll"] .letterhead img { filter: grayscale(1) brightness(1.06) contrast(1.2); }
-    body[data-paper="roll"] .figure { background: none; }
-    body[data-paper="roll"] .stamp { --stamp: #000; }
-
-    @media print {
-      body { background: #fff; padding: 0; }
-      .toolbar, .notice { display: none !important; }
-      main { width: 132mm; max-width: none; zoom: var(--fit, 1); }
-      body[data-paper="a6"] main { width: 97mm; }
-      body[data-paper="roll"] main { width: 72mm; }
-      .receipt { box-shadow: none; border: 1px solid #b9bbcf; break-inside: avoid; }
-      body[data-paper="roll"] .receipt { border: 0; }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    [hidden]{display:none!important}
+    body{min-height:100vh;background:radial-gradient(120% 80% at 50% 0,#33406f,#171c38 70%) #171c38;color:#23221f;font:400 13px/1.45 'IBM Plex Mono',ui-monospace,'Courier New',monospace;padding:14px 12px 56px;overflow-x:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .toolbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:460px;margin:0 auto 18px}
+    .btn,.toolbar select{min-height:42px;padding:0 13px;border-radius:10px;border:1px solid #ffffff3d;background:#ffffff12;color:#fff;font:600 13px 'DM Sans',system-ui,sans-serif;cursor:pointer}
+    .toolbar select option{color:#000}
+    html{overflow-x:clip}
+    .btn{display:inline-flex;align-items:center;gap:7px}
+    .btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8}
+    .btn--main{background:#fff;color:#171c38;border-color:#fff}
+    .btn:disabled{opacity:.45}
+    .btn:focus-visible,select:focus-visible{outline:3px solid #9fb0ff;outline-offset:2px}
+    .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+    main{width:min(100% - 36px,360px);margin:0 auto}
+    .notice{padding:32px 20px;background:#fbfaf5;border-radius:4px;text-align:center}
+    .slot{position:relative;z-index:3;height:18px;margin:0 -8px -7px;border-radius:9px;background:linear-gradient(#6b7499,#2a3052 45%,#0b0e1f 55%,#3b4268);box-shadow:0 6px 10px -4px #0009}
+    .stage{position:relative;perspective:1100px;perspective-origin:50% 30%}
+    .stage::before{content:'';position:absolute;inset:40px 24px 0;background:#000;opacity:.4;filter:blur(24px);transform:translate(calc(var(--sway,0px)*.6),18px)}
+    .stage:not(.is-ready)::before{display:none}
+    .receipt{position:relative;background:#fbfaf5;padding:28px 22px 34px;--teeth:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%;-webkit-mask:var(--teeth);mask:var(--teeth)}
+    .stage.is-live>.receipt{position:absolute;inset:0 0 auto;opacity:0;pointer-events:none}
+    .rig{position:relative;transform-style:preserve-3d;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+    .rig:active{cursor:grabbing}
+    .strip{position:absolute;left:0;width:100%;overflow:hidden;transform-origin:0 0;backface-visibility:hidden}
+    .strip>.receipt{position:absolute;left:0;width:100%}
+    .strip>i{position:absolute;inset:0;pointer-events:none;-webkit-mask:none}
+    .head{text-align:center}
+    .head img{width:54px;height:54px;filter:grayscale(1) contrast(1.3)}
+    .school{font-size:17px;line-height:1.25;text-transform:uppercase;margin:6px 0 4px}
+    .small{font-size:11px;color:#57544c}
+    .rule{border-top:1.5px dashed #8c887c;margin:14px 0}
+    h2{font-size:13px;text-align:center;letter-spacing:.18em;text-transform:uppercase}
+    .row{display:flex;justify-content:space-between;gap:12px;padding:2px 0}
+    .row>:last-child{text-align:right;font-weight:600;overflow-wrap:anywhere;min-width:0}
+    .total{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 10px;font-weight:700}
+    .total b{font-size:27px;letter-spacing:-.04em}
+    .words{font-size:11.5px;margin-top:4px}
+    .acct{margin-top:6px}
+    .sub{padding-left:14px;font-size:11.5px;color:#57544c}
+    .closing{border-top:1.5px solid #23221f;margin-top:6px;padding-top:6px;font-weight:700}
+    .stamp{width:max-content;max-width:100%;margin:18px auto;padding:7px 18px;border:3px double currentColor;border-radius:8px;color:#1d7a4c;text-align:center;transform:rotate(-7deg);mix-blend-mode:multiply}
+    .stamp strong{display:block;font-size:17px;letter-spacing:.12em;text-transform:uppercase}
+    .stamp span{font-size:10.5px}
+    .stamp--part{color:#b3262e}
+    .sign{margin-top:30px;border-top:1px solid #23221f;padding-top:4px;text-align:center;font-size:10.5px}
+    .barcode{display:block;width:100%;height:46px;margin:18px 0 4px}
+    .foot{text-align:center}
+    @media print{
+      body{background:#fff;padding:0;min-height:0;overflow:visible}
+      .toolbar,.slot,.rig,.stage::before{display:none!important}
+      main{width:340px;zoom:var(--fit,1)}
+      .stage.is-live>.receipt{position:relative;opacity:1}
+      .receipt{-webkit-mask:none;mask:none;padding-bottom:10px}
     }
   </style>
 </head>
 <body data-paper="a5">
 
   <nav class="toolbar" aria-label="Receipt actions">
-    <button type="button" class="btn btn--quiet" id="close-btn">Close</button>
+    <button type="button" class="btn" id="close-btn">Close</button>
     <label class="paper">
       <span class="visually-hidden">Paper size</span>
       <select id="paper-size">
@@ -201,6 +90,7 @@
         <option value="a4">A4 paper</option>
       </select>
     </label>
+    <button type="button" class="btn" id="breeze-btn" aria-pressed="true" disabled>Hold still</button>
     <button type="button" class="btn btn--main" id="print-btn" disabled>
       <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
       Print
@@ -208,65 +98,45 @@
   </nav>
 
   <main>
-    <p class="notice" id="notice" role="status">Loading your receipt…</p>
-
-    <article class="receipt" id="receipt" aria-label="Payment receipt" hidden>
-      <img class="watermark" src="IMG_4628.jpeg" alt="" aria-hidden="true">
-
-      <header class="letterhead">
-        <img src="icons/crest-144.png" alt="Fahmid School crest" width="76" height="76">
-        <div>
-          <h1 class="school">Fahmid Nursery &amp; Primary School</h1>
-          <p class="motto">Academic Excellence; Our Duty, Our Right.</p>
-          <p class="contact">18 Shittu Street, Adura Bus Stop, Alagbado, Lagos State<br>
-            <span>+234 806 142 7297</span><span>info@fahmidschool.com.ng</span></p>
-        </div>
-      </header>
-
-      <div class="titlebar">
-        <h2>Payment receipt</h2>
-        <div class="serial">
-          <p>No. <span id="receipt-no"></span></p>
-          <p id="receipt-date"></p>
-        </div>
+    <p class="notice" id="notice" role="status">Printing your receipt…</p>
+    <div id="holder" hidden>
+      <div class="slot" aria-hidden="true"></div>
+      <div class="stage" id="stage">
+        <article class="receipt" id="receipt" aria-label="Payment receipt">
+          <header class="head">
+            <img src="icons/crest-144.png" alt="Fahmid School crest" width="54" height="54">
+            <h1 class="school">Fahmid Nursery &amp; Primary School</h1>
+            <p class="small">18 Shittu Street, Adura Bus Stop,<br>Alagbado, Lagos State<br>+234 806 142 7297<br>info@fahmidschool.com.ng</p>
+          </header>
+          <div class="rule"></div>
+          <h2>Payment receipt</h2>
+          <div class="row"><span>No.</span><span id="receipt-no"></span></div>
+          <div class="row"><span>Date</span><span id="receipt-date"></span></div>
+          <div class="rule"></div>
+          <div class="row"><span>Pupil</span><span id="student-name"></span></div>
+          <div class="row"><span>Class</span><span id="student-class"></span></div>
+          <div class="row"><span>Term</span><span id="receipt-term"></span></div>
+          <div class="row"><span>Session</span><span id="receipt-session"></span></div>
+          <div class="row"><span>Paid by</span><span id="payment-method"></span></div>
+          <div class="rule"></div>
+          <div class="total"><span>AMOUNT PAID</span><b id="amount-paid-display"></b></div>
+          <p class="words" id="amount-words"></p>
+          <div class="rule"></div>
+          <div class="acct">
+            <div class="row" id="row-before"><span>Owed before</span><span id="balance-before"></span></div>
+            <div class="row"><span>This payment</span><span id="this-payment"></span></div>
+            <div class="row sub" id="row-arrears" hidden><span>to arrears</span><span id="to-arrears"></span></div>
+            <div class="row sub" id="row-term" hidden><span>to this term</span><span id="to-term"></span></div>
+            <div class="row closing"><span>Balance left</span><span id="balance-remaining"></span></div>
+          </div>
+          <p class="words" id="notes-row" hidden><b>Note:</b> <span id="payment-notes"></span></p>
+          <div class="stamp" id="stamp"><strong id="stamp-title"></strong><span id="stamp-date"></span></div>
+          <p class="sign">For the school: name and signature</p>
+          <svg class="barcode" id="barcode" preserveAspectRatio="none" role="img" aria-label="Barcode of the receipt number"></svg>
+          <footer class="foot small"><p>Keep this receipt. Questions go to the school bursar.</p><p>Printed <span id="generated-date"></span></p></footer>
+        </article>
       </div>
-
-      <dl>
-        <div class="line"><dt>Received for</dt><dd class="pupil"><span id="student-name"></span><small id="student-class"></small></dd></div>
-        <div class="line"><dt>The sum of</dt><dd id="amount-words"></dd></div>
-        <div class="line"><dt>Being payment of</dt><dd>School fees, <span id="receipt-term"></span>, <span id="receipt-session"></span> session</dd></div>
-        <div class="line"><dt>Paid by</dt><dd id="payment-method"></dd></div>
-      </dl>
-
-      <div class="settlement">
-        <div class="figure">
-          <p>Amount paid</p>
-          <p id="amount-paid-display"></p>
-        </div>
-        <table class="account">
-          <caption>Fee account</caption>
-          <tbody>
-            <tr id="row-before"><th scope="row">Owed before this payment</th><td id="balance-before"></td></tr>
-            <tr><th scope="row">This payment</th><td id="this-payment"></td></tr>
-            <tr class="sub" id="row-arrears" hidden><th scope="row">Towards arrears</th><td id="to-arrears"></td></tr>
-            <tr class="sub" id="row-term" hidden><th scope="row">Towards this term</th><td id="to-term"></td></tr>
-            <tr class="closing"><th scope="row">Balance outstanding</th><td id="balance-remaining"></td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <p class="note" id="notes-row" hidden><b>Note:</b> <span id="payment-notes"></span></p>
-
-      <div class="closing-row">
-        <div class="stamp" id="stamp"><strong id="stamp-title"></strong><span id="stamp-date"></span></div>
-        <div class="sign"><div></div>For the school: name and signature</div>
-      </div>
-
-      <footer class="foot">
-        <p>Please keep this receipt. Questions about it go to the school bursar.</p>
-        <p>Printed <span id="generated-date"></span></p>
-      </footer>
-    </article>
+    </div>
   </main>
 
   <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
@@ -274,6 +144,7 @@
   <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
   <script src="firebase-init.js?v=20261129"></script>
   <script src="js/finance.js?v=20270101"></script>
+  <script src="js/paper.js?v=20270405"></script>
 
   <script>
     var receiptNo = new URLSearchParams(window.location.search).get('receipt');
@@ -282,22 +153,44 @@
 
     /* Paper size: A5 unless this device last chose another */
     var PAPERS = { a4: { width: 210, height: 297, margin: 10 }, a5: { width: 148, height: 210, margin: 8 },
-                   a6: { width: 105, height: 148, margin: 4 }, roll: { width: 80, margin: 4 } };
+                   a6: { width: 105, height: 148, margin: 4 }, roll: { width: 80, height: 0, margin: 4 } };
     var PX_PER_MM = 96 / 25.4;
 
     function preparePage() {
-      var key = document.body.dataset.paper, paper = PAPERS[key], main = document.querySelector('main');
-      main.style.setProperty('--fit', 1);
-      // Measure at the printed width.
-      main.style.width = main.style.maxWidth = (key === 'roll' ? 72 : key === 'a6' ? 97 : 132) + 'mm';
-      var height = byId('receipt').offsetHeight;
-      main.style.width = main.style.maxWidth = '';
-      var size = paper.width + 'mm ' + paper.height + 'mm';
-      if (key === 'roll') size = '80mm ' + Math.ceil(height / PX_PER_MM + 2 * paper.margin + 3) + 'mm';
-      // A very long name or note is scaled down slightly so it stays on one sheet.
-      else if (height) main.style.setProperty('--fit', Math.min(1, (paper.height - 2 * paper.margin - 2) * PX_PER_MM / height));
+      var paper = PAPERS[document.body.dataset.paper], height = byId('receipt').offsetHeight || 700;
+      var wide = (paper.width - 2 * paper.margin) * PX_PER_MM, size = paper.width + 'mm ' + paper.height + 'mm';
+      var fit = Math.min(wide / 340, paper.height ? (paper.height - 2 * paper.margin - 2) * PX_PER_MM / height : 9);
+      if (!paper.height) size = '80mm ' + Math.ceil(height * fit / PX_PER_MM + 2 * paper.margin + 3) + 'mm';
+      document.querySelector('main').style.setProperty('--fit', fit);
       byId('page-rule').textContent = '@page { size: ' + size + '; margin: ' + paper.margin + 'mm; }';
     }
+
+    /* Code 39: nine bars and gaps per character, three of them wide. Scanners read it. */
+    function drawBarcode(value) {
+      var keys = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-*';
+      var bits = ('000110100 100100001 001100001 101100000 000110001 100110000 001110000 000100101 100100100 001100100 ' +
+        '100001001 001001001 101001000 000011001 100011000 001011000 000001101 100001100 001001100 000011100 ' +
+        '100000011 001000011 101000010 000010011 100010010 001010010 000000111 100000110 001000110 000010110 ' +
+        '110000001 011000001 111000000 010010001 110010000 011010000 010000101 010010100').split(' ');
+      var x = 10, bars = '';
+      ('*' + String(value).toUpperCase().replace(/[^0-9A-Z-]/g, '') + '*').split('').forEach(function (ch) {
+        bits[keys.indexOf(ch)].split('').forEach(function (wide, i) {
+          var w = wide === '1' ? 3 : 1;
+          if (i % 2 === 0) bars += '<rect x="' + x + '" width="' + w + '" height="10"/>';
+          x += w;
+        });
+        x += 1;
+      });
+      byId('barcode').setAttribute('viewBox', '0 0 ' + (x + 9) + ' 10');
+      byId('barcode').innerHTML = bars;
+    }
+
+    var paperFx;
+    byId('breeze-btn').addEventListener('click', function () {
+      paperFx.breeze(!paperFx.on());
+      this.textContent = paperFx.on() ? 'Hold still' : 'Let it blow';
+      this.setAttribute('aria-pressed', paperFx.on());
+    });
 
     function choosePaper(key) {
       if (!PAPERS[key]) key = 'a5';
@@ -321,7 +214,7 @@
     function showNotice(message) {
       setText('notice', message);
       byId('notice').hidden = false;
-      byId('receipt').hidden = true;
+      byId('holder').hidden = true;
     }
 
     function money(n) {
@@ -406,7 +299,12 @@
 
       document.title = 'Receipt ' + (data.receiptNo || receiptNo);
       byId('notice').hidden = true;
-      byId('receipt').hidden = false;
+      byId('holder').hidden = false;
+      drawBarcode(data.receiptNo || receiptNo);
+      byId('stage').classList.add('is-ready');
+      if (!paperFx) paperFx = FahmidPaper(byId('stage'), byId('receipt'));
+      if (!paperFx.on()) byId('breeze-btn').textContent = 'Let it blow';
+      byId('breeze-btn').disabled = false;
       byId('print-btn').disabled = false;
     }
 
