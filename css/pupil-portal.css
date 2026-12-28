@@ -922,69 +922,6 @@
   color: var(--pp-gray-9);
 }
 
-/* ── Fee section (JS-injected content) ──────────────────────── */
-/* These rules style what loadFeeBalance() injects */
-
-#fee-balance-section .section-header,
-#pp-fees .section-header {
-  display: flex;
-  align-items: center;
-  gap: var(--pp-gap-md);
-  padding: var(--pp-gap-xl) var(--pp-gap-xl) var(--pp-gap-lg);
-  border-bottom: 1px solid var(--pp-gray-1);
-  margin-bottom: var(--pp-gap-xl);
-}
-
-#fee-balance-section .section-header .section-icon,
-#pp-fees .section-header .section-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--pp-r-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-#fee-balance-section .section-header .section-title h2,
-#pp-fees .section-header .section-title h2 {
-  font-family: var(--pp-font-head) !important;
-  font-size: 1.2rem !important;
-  font-weight: 800 !important;
-  color: var(--pp-gray-9) !important;
-  margin: 0 !important;
-  letter-spacing: -.02em !important;
-  text-align: left !important;
-}
-
-#fee-balance-section .section-header .section-title h2::after,
-#pp-fees .section-header .section-title h2::after {
-  display: none !important;
-}
-
-#fee-balance-section .section-header .section-title p,
-#pp-fees .section-header .section-title p {
-  font-size: 13px !important;
-  color: var(--pp-gray-5) !important;
-  margin: 2px 0 0 !important;
-}
-
-/* Fee stat cards (the grid injected by JS) */
-#fee-balance-section > div[style*="display: grid"],
-#pp-fees > div[style*="display: grid"] {
-  padding: 0 var(--pp-gap-xl) var(--pp-gap-lg);
-}
-
-/* Payment history section */
-#payment-history-list {
-  padding: 0;
-}
-
-#fee-balance-section > div[style*="background: white"],
-#pp-fees > div[style*="background: white"] {
-  margin: 0 var(--pp-gap-xl) var(--pp-gap-xl);
-  border-radius: var(--pp-r-lg) !important;
-}
-
 /* ── Loading skeleton ────────────────────────────────────────── */
 .pp-skeleton-row {
   display: flex;
@@ -1177,13 +1114,6 @@
   .pp-bottom-nav__link i[data-lucide] {
     width: 18px;
     height: 18px;
-  }
-
-  /* FIX 6: fee stat card numbers scale down on small screens */
-  #pp-fees > div[style*="display: grid"] > div > div:nth-child(2) {
-    font-size: 1.35rem !important;
-    letter-spacing: -0.02em !important;
-    word-break: break-all;
   }
 }
 
@@ -1475,7 +1405,86 @@
 @media (prefers-reduced-motion: reduce) { .tp-sk::before, .tp-loading select, .tp-loading .pp-action-btn, .tp-loading .btn-small, .tp-loading .cbt-load-more-btn, .tp-loading .term-panel__toggle { animation: none; } }
 
 /* Fee skeleton: plain grey cards instead of the coloured ones, text kept legible */
-#pp-fees .tp-fee-sk { background: var(--pp-gray-1) !important; border-color: var(--pp-gray-2) !important; color: var(--pp-gray-5) !important; box-shadow: none !important; }
-#pp-fees .tp-fee-sk h3, #pp-fees .tp-fee-sk p, #pp-fees .tp-fee-sk h4 { color: var(--pp-gray-5) !important; }
 .tp-loading .tp-sk-older { background: transparent; color: transparent; border-color: var(--pp-gray-2) !important; }
 .tp-loading .tp-sk-older svg { visibility: hidden; }
+
+/* ── School Fees ────────────────────────────────────────────── */
+#pp-fees { font-variant-numeric: tabular-nums; container-type: inline-size; }
+#pp-fees::before { display: none; }
+#pp-fees p, #pp-fees dl, #pp-fees dd, #pp-fees ul { margin: 0; }
+#pp-fees h2.pp-card__title, #pp-fees h3 { margin: 0; padding: 0; border: 0; text-align: left; }
+#pp-fees h2::after, #pp-fees h3::after { display: none; }
+.pf-overview { display: grid; gap: var(--pp-gap-lg); padding: 0 var(--pp-gap-xl); }
+@container (min-width: 700px) { .pf-overview:has(.pf-breakdown) { grid-template-columns: 1.2fr 1fr; } }
+
+/* The status: colour, shape and words all change with what is owed */
+.pf-state { padding: 24px; border-radius: var(--pp-r-lg); border: 1px solid var(--pp-gray-2); background: var(--pp-gray-0); color: var(--pp-gray-8); }
+.pf-state-icon { display: grid; place-items: center; width: 48px; height: 48px; margin-bottom: 16px; border-radius: 50%; background: var(--pp-gray-2); }
+.pf-state-icon svg { width: 24px; height: 24px; }
+#pp-fees .pf-label { font: 800 1.2rem/1.3 var(--pp-font-head); }
+#pp-fees .pf-figure { margin: 4px 0; font: 800 clamp(2.5rem, 9cqi, 3.6rem)/1.15 var(--pp-font-head); letter-spacing: -.04em; overflow-wrap: anywhere; }
+#pp-fees .pf-say { margin-top: 6px; font-size: .92rem; line-height: 1.55; }
+.pf-owing, .pf-part { color: #fff; border: 0; }
+.pf-owing { background: linear-gradient(135deg, #c81e1e, #8f1414); box-shadow: 0 18px 30px -22px #8f1414; }
+.pf-part { background: linear-gradient(135deg, #b45309, #853a06); box-shadow: 0 18px 30px -22px #853a06; }
+.pf-owing .pf-state-icon { background: #fff; color: #b91c1c; }
+.pf-part .pf-state-icon { background: #fff; color: #92400e; }
+.pf-clear, .pf-credit { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.pf-clear { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.pf-clear .pf-state-icon { width: 72px; height: 72px; background: #059669; color: #fff; box-shadow: 0 0 0 10px #d1fae5; }
+.pf-clear .pf-state-icon svg { width: 38px; height: 38px; stroke-width: 3; }
+.pf-credit { background: #ecfeff; border-color: #a5f3fc; color: #155e75; }
+.pf-meter { height: 10px; margin-top: 18px; border-radius: 99px; background: #ffffff40; overflow: hidden; }
+.pf-meter span { display: block; height: 100%; border-radius: inherit; background: #fff; }
+#pp-fees .pf-meter-note { margin-top: 8px; font-size: .84rem; font-weight: 600; }
+
+/* Breakdown, in the same style as Academic Details */
+.pf-breakdown { padding: var(--pp-gap-lg); border-radius: var(--pp-r-lg); background: var(--pp-blue-xlight); border: 1px solid var(--pp-blue-light); }
+#pp-fees .pf-breakdown h3 { display: flex; align-items: center; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--pp-blue-light); font: 700 11px var(--pp-font-head); text-transform: uppercase; letter-spacing: .06em; color: var(--pp-blue); }
+.pf-breakdown h3 svg { width: 18px; height: 18px; }
+.pf-breakdown dl > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 8px; padding: 11px 14px; border-radius: var(--pp-r-sm); background: #fff; font-size: .88rem; color: var(--pp-gray-6); }
+.pf-breakdown dd { font: 700 .98rem var(--pp-font-head); color: var(--pp-gray-9); white-space: nowrap; }
+.pf-breakdown .is-good dd { color: #047857; }
+.pf-breakdown .is-owed, .pf-breakdown .is-owed dd { color: #b91c1c; }
+.pf-breakdown dl > .is-total { background: #17265f; color: #fff; font-weight: 700; }
+.pf-breakdown .is-total dd { color: #fff; font-size: 1.2rem; }
+
+.pf-history { margin-top: var(--pp-gap-xl); padding: var(--pp-gap-xl); border-top: 1px solid var(--pp-gray-1); }
+#pp-fees .pf-history h3 { font: 800 1.1rem var(--pp-font-head); color: var(--pp-gray-9); }
+#pp-fees .pf-history h4 { margin: 20px 0 8px; padding: 0; border: 0; font: 700 11px var(--pp-font-head); text-transform: uppercase; letter-spacing: .06em; color: var(--pp-gray-5); text-align: left; }
+.pf-term { border: 1px solid var(--pp-gray-2); border-radius: var(--pp-r-md); overflow: hidden; }
+.pf-term + .pf-term { margin-top: 8px; }
+.pf-term summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; }
+.pf-term summary::-webkit-details-marker { display: none; }
+.pf-term.is-current { border-color: var(--pp-blue-light); }
+.pf-term.is-current summary { background: var(--pp-blue-xlight); }
+.pf-term summary > svg { width: 20px; height: 20px; flex: none; color: var(--pp-blue); }
+.pf-term[open] summary > svg { transform: rotate(180deg); }
+.pf-term-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 700 .98rem var(--pp-font-head); color: var(--pp-gray-9); }
+.pf-term-name em { padding: 2px 10px; border-radius: 99px; background: var(--pp-blue); color: #fff; font: 700 .68rem var(--pp-font-body); }
+.pf-term-sum { display: block; margin-top: 2px; font-size: .82rem; color: var(--pp-gray-6); }
+.pf-term ul { padding: 0; list-style: none; }
+.pf-tx { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px; border-top: 1px solid var(--pp-gray-2); }
+.pf-tile { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--pp-r-md); background: var(--pp-blue-xlight); color: var(--pp-blue); }
+.pf-tile svg { width: 20px; height: 20px; }
+.pf-what { display: grid; gap: 2px; min-width: 0; font-size: .82rem; color: var(--pp-gray-6); overflow-wrap: anywhere; }
+.pf-amt { font: 800 1.4rem/1.25 var(--pp-font-head); color: var(--pp-gray-9); }
+.pf-no { color: var(--pp-gray-5); }
+.pf-after { margin-top: 4px; color: var(--pp-gray-7); }
+.pf-after.is-paid { color: #047857; font-weight: 700; } .pf-after.is-void { color: #b91c1c; font-weight: 700; }
+.is-cancelled .pf-amt { text-decoration: line-through; color: var(--pp-gray-4); }
+.is-cancelled .pf-tile { background: var(--pp-red-light); color: var(--pp-red); }
+.pf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 8px 16px; border: 1.5px solid var(--pp-blue-light); border-radius: var(--pp-r-full); background: #fff; color: var(--pp-blue); font: 700 .82rem var(--pp-font-body); cursor: pointer; }
+.pf-btn:hover { background: var(--pp-blue); border-color: var(--pp-blue); color: #fff; }
+.pf-btn svg { width: 15px; height: 15px; }
+.pf-term summary:focus-visible, .pf-more:focus-visible, .pf-btn:focus-visible { outline: 3px solid var(--pp-blue-mid); outline-offset: 2px; }
+#pp-fees .pf-none { padding: 18px 16px; border-top: 1px solid var(--pp-gray-2); font-size: .85rem; color: var(--pp-gray-5); }
+.pf-more { width: 100%; min-height: 46px; border: 0; border-top: 1px solid var(--pp-gray-2); background: var(--pp-gray-0); color: var(--pp-blue); font: 700 .85rem var(--pp-font-body); cursor: pointer; }
+.pf-empty { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 18px; border-radius: var(--pp-r-md); background: var(--pp-blue-xlight); font-size: .85rem; color: var(--pp-gray-6); }
+.pf-empty svg { width: 24px; height: 24px; color: var(--pp-blue); flex: none; }
+.pf-empty b { display: block; color: var(--pp-gray-9); }
+.pf-error { padding: 32px 20px; text-align: center; }
+@container (max-width: 430px) {
+  .pf-tx { grid-template-columns: 44px minmax(0, 1fr); align-items: start; }
+  .pf-tx .pf-btn { grid-column: 1 / -1; }
+}
