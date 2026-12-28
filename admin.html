@@ -61,7 +61,7 @@
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270210"></script>
+    <script src="js/admin.js?v=20270501"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20270410"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
@@ -913,29 +913,26 @@
 
             <!-- Pupil Info Card -->
             <div id="pupil-info-card" class="form-section pupil-info-card" style="display:none;">
-                <div class="pupil-info-row">
-                    <div class="pupil-info-main">
-                        <h3>
-                            <span id="pupil-info-name">Pupil Name</span>
-                        </h3>
-                        <div class="status-body">
-                            <div class="status-item">
-                                <span class="status-label">Class</span>
-                                <span class="status-value" id="pupil-info-class">—</span>
-                            </div>
-                            <div class="status-item">
-                                <span class="status-label">Session</span>
-                                <span class="status-value" id="pupil-info-session">—</span>
-                            </div>
-                            <div class="status-item">
-                                <span class="status-label">Gender</span>
-                                <span class="status-value" id="pupil-info-gender">—</span>
-                            </div>
-                        </div>
+                <div class="vr-head">
+                    <div>
+                        <h2 id="pupil-info-name">Pupil Name</h2>
+                        <ul class="vr-meta">
+                            <li id="pupil-info-class">—</li>
+                            <li id="pupil-info-session">—</li>
+                            <li id="pupil-info-gender">—</li>
+                        </ul>
                     </div>
-                    <button class="btn btn-secondary" onclick="exportPupilResults()">
-                        <i data-lucide="download"></i> Export
-                    </button>
+                    <div class="vr-actions" id="vr-actions" hidden>
+                        <a class="btn btn-primary" id="vr-print-link" target="_blank" rel="noopener noreferrer">
+                            <i data-lucide="printer"></i> Full report / Print
+                        </a>
+                        <button type="button" class="btn btn-secondary" onclick="loadSessionComparison()">
+                            <i data-lucide="bar-chart-3"></i> Compare
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="exportPupilResults()">
+                            <i data-lucide="download"></i> Export
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -950,9 +947,9 @@
                 <div class="panel-head panel-head--wrap">
                     <div>
                         <h2>Session comparison</h2>
-                        <p class="panel-note">Performance across sessions</p>
+                        <p class="panel-note">How this pupil has done over time</p>
                     </div>
-                    <button class="btn btn-secondary" onclick="toggleSessionComparison()">Hide Comparison</button>
+                    <button class="btn btn-secondary" onclick="toggleSessionComparison()">Close</button>
                 </div>
                 <div id="session-comparison-content"></div>
             </div>
@@ -2420,7 +2417,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
-<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270430">
+<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270501">
 <script src="js/admin-date-placeholders.js?v=20270430"></script>
 <script src="js/glide-tabs.js?v=20270430"></script>
 </body>
