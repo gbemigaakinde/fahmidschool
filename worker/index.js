@@ -35,6 +35,7 @@
 import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
 import { handleStorage, archiveHelpers } from './storage.js';
 import { handleAnnouncements, runAnnouncementCron, runQueue } from './announcements.js';
+import { handleEmail } from './email/index.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -142,6 +143,11 @@ export default {
 
       if (path.indexOf('/announcements/') === 0 || path.indexOf('/push/') === 0) {
         return reply(200, await handleAnnouncements(env, request, body, announceDeps(), path, ctx));
+      }
+
+      if (path.indexOf('/email/') === 0) {
+        return reply(200, await handleEmail(env, request, body, path,
+          { identityToolkit, requireUser, rateLimit, HttpError }));
       }
 
       switch (path) {
