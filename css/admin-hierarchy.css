@@ -148,7 +148,7 @@ body.admin-portal #fee-management .fee-total { align-items: center; margin-top: 
 body.admin-portal #fee-management .fee-total strong { font-size: 1.25rem; }
 @media (min-width: 640px) {
   body.admin-portal #fee-management .fee-terms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  body.admin-portal #fee-management #bulk-generate-btn { width: auto; }
+  body.admin-portal #fee-management #migrate-arrears-btn { width: auto; }
 }
 @media (min-width: 640px) and (max-width: 899px) {
   body.admin-portal #fee-management .fee-term { padding: .75rem .625rem; }
