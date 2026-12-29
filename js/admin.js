@@ -784,16 +784,22 @@ window.downloadAuditLog = downloadAuditLog;
  * Helper: Get action badge with color coding
  */
 function getActionBadge(action) {
-  const badges = {
-    'delete_user': '<span style="background:#dc3545; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">DELETE USER</span>',
-    'delete_item': '<span style="background:#ff9800; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">DELETE ITEM</span>',
-    'create_user': '<span style="background:#28a745; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">CREATE USER</span>',
-    'update_settings': '<span style="background:#2196F3; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">UPDATE SETTINGS</span>',
-    'promotion_approved': '<span style="background:#4CAF50; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">✓ PROMOTION APPROVED</span>',
-    'promotion_rejected': '<span style="background:#f44336; color:white; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">✗ PROMOTION REJECTED</span>'
+  const name = String(action || 'unknown');
+  const colours = {
+    delete_user: '#c62f3e', delete_item: '#b35300', create_user: '#1e7e34',
+    update_settings: '#1565c0', promotion_approved: '#2e7d32', promotion_rejected: '#c62828'
   };
-  
-  return badges[action] || `<span style="color:var(--color-gray-700); font-weight:600;">${action}</span>`;
+  // Any other action is coloured by what it does, so new ones get a badge too.
+  const byVerb = [
+    [/delete|remove|purge|reject/, '#c62f3e'],
+    [/disable|revoke|unlock|cancel/, '#b35300'],
+    [/create|add|enable|approve|grant|restore/, '#1e7e34'],
+    [/freeze|lock/, '#5b3fa8'],
+    [/update|edit|set|change/, '#1565c0']
+  ];
+  const colour = colours[name] || (byVerb.find(([verb]) => verb.test(name)) || [null, '#4f5570'])[1];
+  const mark = name === 'promotion_approved' ? '✓ ' : name === 'promotion_rejected' ? '✗ ' : '';
+  return `<span style="display:inline-block; max-width:100%; overflow-wrap:anywhere; background:${colour}; color:#fff; padding:4px 8px; border-radius:4px; font-size:12px; font-weight:600;">${mark}${alumEsc(name.replace(/[_-]+/g, ' ').toUpperCase())}</span>`;
 }
 
 /**
@@ -1769,9 +1775,26 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       return { pupilRef: db.collection('pupils').doc(pupilId), pupilData };
     }
 
+    // Placeholders such as '-' and 'Unknown' are not names.
+    const teacherNameOnly = name => ['-', 'Unknown'].includes(String(name || '').trim()) ? '' : String(name || '').trim();
+
+    // The teacher of each graduating pupil's class, read from the class itself.
+    const finalTeachers = new Map();
+    const leavers = (data.isTerminalClass ? promotedList : [])
+      .concat([...overrideMap.values()].filter(o => o.classId === 'alumni').map(o => o.pupilId));
+    for (const id of leavers) {
+      const classId = pupilDocs.get(id)?.class?.id || data.fromClass.id;
+      if (!finalTeachers.has(classId)) {
+        const classDoc = await db.collection('classes').doc(classId).get();
+        const fields = await teacherFieldsFor(classDoc.exists ? classDoc.data() : null);
+        finalTeachers.set(classId, teacherNameOnly(fields['assignedTeacher.name']));
+      }
+    }
+
     function toAlumni(pupilId, pupilRef, pupilData, extra) {
       const finalClassName = pupilData.class?.name || data.fromClass?.name || 'Unknown';
-      const finalTeacherName = pupilData.assignedTeacher?.name || 'Unknown';
+      const finalTeacherName = finalTeachers.get(pupilData.class?.id || data.fromClass.id)
+        || teacherNameOnly(pupilData.assignedTeacher?.name) || 'Unknown';
       currentBatch.update(pupilRef, {
         status: 'alumni',
         isActive: false,
@@ -5849,12 +5872,25 @@ window.updateFinancialDisplays = updateFinancialDisplays;
 
 /* ---- the fee form ---- */
 
+/* Longest amount one fee box accepts: 9 digits, up to ₦999,999,999. */
+const FEE_MAX_DIGITS = 9;
+const FEE_MAX = 10 ** FEE_MAX_DIGITS - 1;
+
+// Runs before the total is worked out (capture phase), so an over-long figure never reaches it.
+document.addEventListener('input', e => {
+  const box = e.target;
+  if (FEE_FIELDS.some(([, id]) => box.id === id) && box.value.replace(/\D/g, '').length > FEE_MAX_DIGITS) {
+    box.value = box.value.replace(/\D/g, '').slice(0, FEE_MAX_DIGITS);
+    window.showToast?.('A fee can be at most ₦999,999,999', 'warning');
+  }
+}, true);
+
 function readFeeForm() {
   const fees = {};
   for (const [key, id] of FEE_FIELDS) {
     const raw = String(document.getElementById(id)?.value || '').trim();
     const value = raw === '' ? 0 : Math.round(Number(raw));
-    if (!Number.isFinite(value) || value < 0) return null;
+    if (!Number.isFinite(value) || value < 0 || value > FEE_MAX) return null;
     fees[key] = value;
   }
   return { fees, total: Object.values(fees).reduce((a, b) => a + b, 0) };
@@ -7344,7 +7380,7 @@ function openAlumniRecord(alumniId, opener) {
     ]),
     section('School record', [
       item('Final class', alumEsc(alum.finalClass)),
-      item('Final class teacher', alumEsc(alum.finalTeacher === 'Unknown' ? '' : alum.finalTeacher)),
+      item('Final class teacher', `<span id="alumni-final-teacher">${alumEsc(realTeacherName(alum.finalTeacher)) || 'Not recorded'}</span>`),
       item('Admitted', alumEsc([alum.admissionTerm, alum.admissionSession].filter(Boolean).join(', '))),
       item('Graduation date', alumDate(alum.graduationDate))
     ])
@@ -7355,6 +7391,42 @@ function openAlumniRecord(alumniId, opener) {
   modal.scrollTop = 0;
   document.body.style.overflow = 'hidden';
   modal.querySelector('.modal-close').focus({ preventScroll: true });
+  if (!realTeacherName(alum.finalTeacher)) recoverFinalTeacher(alum);
+}
+
+/** Placeholders such as '-' and 'Unknown' are not names. */
+function realTeacherName(name) {
+  const text = String(name || '').trim();
+  return text === '-' || text === 'Unknown' ? '' : text;
+}
+
+/**
+ * For pupils who graduated before the teacher was stored: copy the name from their locked
+ * report cards of the graduation session. Never guesses from today's class teacher.
+ */
+async function recoverFinalTeacher(alum) {
+  if (!window.ReportFreeze || !alum.graduationSession || !alum.finalClass) return;
+  try {
+    let teacher = '';
+    for (const term of [...window.ReportFreeze.TERMS].reverse()) {
+      const snap = await window.ReportFreeze.getSnapshot(alum.id, alum.graduationSession, term);
+      if (snap?.student?.className === alum.finalClass) teacher = realTeacherName(snap.student.teacherName);
+      if (teacher) break;
+    }
+    if (!teacher) return;
+    const batch = db.batch();
+    batch.update(db.collection('pupils').doc(alum.id), { finalTeacher: teacher });
+    batch.set(db.collection('alumni').doc(alum.id), { finalTeacher: teacher }, { merge: true });
+    await batch.commit();
+    alum.finalTeacher = teacher;
+    const cell = document.getElementById('alumni-final-teacher');
+    if (cell && document.getElementById('alumni-record-name').textContent === (alum.name || 'Unknown')) {
+      cell.textContent = teacher;
+      cell.closest('dd').classList.remove('is-empty');
+    }
+  } catch (error) {
+    console.warn('Could not recover the final class teacher:', error.message);
+  }
 }
 
 function closeAlumniRecord() {
