@@ -1260,6 +1260,16 @@ async function arrearsFor(env, pupilId, pupil, session, term, depth) {
   return balanceAtEndOfTerm(env, pupilId, pupil, prevSession, prevTerm, depth + 1);
 }
 
+// Same rule as finance.billedClass in js/finance.js.
+function billedClass(p, record, session) {
+  const now = { id: (p.class && p.class.id) || null, name: (p.class && p.class.name) || '' };
+  if (!record) return now;
+  if (record.heldClassId) return { id: record.heldClassId, name: record.className };
+  const movedOn = record.classId && record.classId !== now.id &&
+    (p.promotionHistory || []).some(h => h && h.promoted && h.session === session && h.fromClass === record.className);
+  return movedOn ? { id: record.classId, name: record.className } : now;
+}
+
 async function outstanding(env, pupilId, pupil, session, term, depth) {
   const none = { amountDue: 0, arrears: 0, totalDue: 0, totalPaid: 0, balance: 0, credit: 0, creditIn: 0 };
   if (isDeparted(pupil)) {
@@ -1285,8 +1295,13 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
     }
   }
   const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
-  const classId = (pay && pay.data.heldClassId) || (pupil.class && pupil.class.id);
-  if (!classId) return none;
+  const classId = billedClass(pupil, pay && pay.data, session).id;
+  if (!classId) {
+    // No class: nothing new is billed, but an old debt or credit still counts.
+    const carry = await arrearsFor(env, pupilId, pupil, session, term, depth);
+    const paid = pay ? naira(pay.data.totalPaid) : 0;
+    return carry === 0 && paid === 0 ? none : position(0, carry, paid);
+  }
   const fee = await cachedGet(env, 'fee_structures/fee_' + classId);
   const termFee = feeForTerm(fee && fee.data, term, session);
   const enrolled = isEnrolled(pupil, session, term);
@@ -1386,9 +1401,7 @@ async function financePayment(env, request, body) {
       ({ classId, className, baseFee, amountDue, arrears, creditIn } = pos);
       debtOnly = !pos.isLast;
     } else {
-      const held = existing && existing.data.heldClassId;
-      classId = held || (p.class && p.class.id);
-      className = (held ? existing.data.className : p.class && p.class.name) || '';
+      ({ id: classId, name: className } = billedClass(p, existing && existing.data, session));
       if (!classId) throw new HttpError(400, 'This pupil has no class. Please fix the pupil record first.');
       arrears = Math.max(0, carry);
       creditIn = Math.max(0, -carry);
@@ -1747,8 +1760,8 @@ async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user
   if (p.status === 'alumni' || p.isActive === false) return { pupilId, outcome: 'skipped', reason: 'not active' };
   const id = 'payments/' + paymentDocId(pupilId, session, term);
   const existing = await payGet(env, pupilId, id);
-  const held = existing && existing.data.heldClassId;
-  const classId = held || (p.class && p.class.id);
+  const billed = billedClass(p, existing && existing.data, session);
+  const classId = billed.id;
   if (!classId) return { pupilId, outcome: 'skipped', reason: 'no class' };
   if (mode === 'ensure' && existing) return { pupilId, outcome: 'skipped', reason: 'already exists', repaired: 0 };
 
@@ -1769,7 +1782,7 @@ async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user
     if (!enrolled) return { pupilId, outcome: 'skipped', reason: 'not enrolled this term', repaired };
     return {
       pupilId, outcome: 'skipped', reason: 'no fee set for class', repaired,
-      feeMissing: (held ? existing.data.className : p.class && p.class.name) || classId,
+      feeMissing: billed.name || classId,
       arrears: Math.max(0, await arrearsFor(env, pupilId, p, session, term, 0))
     };
   }
@@ -1778,8 +1791,10 @@ async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user
   const carry = await arrearsFor(env, pupilId, p, session, term, 0);
   const arrears = Math.max(0, carry);
   const now = new Date();
-  const className = (held ? existing.data.className : p.class && p.class.name) || 'Unknown';
-  const pin = mode === 'promotion' ? { heldClassId: hold ? classId : null } : {};
+  const className = billed.name || 'Unknown';
+  // Outside promotion, a term held to an older class stays held, so it is closed at that class too.
+  const pin = mode === 'promotion' ? { heldClassId: hold ? classId : null }
+    : classId !== (p.class && p.class.id) ? { heldClassId: classId } : {};
   const logWrite = () => wSet(env, `arrears_log/${paymentDocId(pupilId, session, term)}`, {
     pupilId, pupilName: p.name || 'Unknown', session, term, arrearsAmount: arrears,
     migratedAt: now, migratedBy: user.uid, migrationReason: 'Term rollover'
