@@ -1700,7 +1700,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     ]);
     const stillSameSession = data.fromSession === feeSettings.session;
     const billedTerm = stillSameSession ? feeSettings.term : 'Third Term';
-    if (fromFee.exists && window.finance.feeForTerm(fromFee.data(), billedTerm) === null) {
+    if (fromFee.exists && window.finance.feeForTerm(fromFee.data(), billedTerm, stillSameSession ? feeSettings.session : data.fromSession) === null) {
       throw new Error(`Set the ${billedTerm} fee for ${data.fromClass.name} in Fee Management before promoting, or that term would not be billed.`);
     }
 
@@ -4973,6 +4973,7 @@ function paymentStatementHTML({ pupilName, className, session, term, statusBadge
   const { baseFee, amountDue, arrears, creditIn, totalPaid, totalDue, balance } = result;
   const departed = result.departed === true;
   const feeMissing = result.feeMissing === true;
+  const notBilled = !departed && result.enrolled === false;           // left, or not yet joined
   const percent = totalDue > 0 ? Math.min(100, Math.round((totalPaid / totalDue) * 100)) : 0;
   const extra = result.credit || 0;                                   // paid above what was owed
   const nothingBilled = totalDue === 0 && totalPaid === 0 && !feeMissing;
@@ -4989,12 +4990,14 @@ function paymentStatementHTML({ pupilName, className, session, term, statusBadge
   }
   if (!(departed && amountDue === 0)) {
     let note = '';
-    if (!departed && !feeMissing && baseFee !== amountDue) {
+    if (notBilled) {
+      note = 'Not a pupil of the school this term';
+    } else if (!departed && !feeMissing && baseFee !== amountDue) {
       note = amountDue === 0 ? `Free education: ${naira(baseFee)} waived`
         : amountDue < baseFee ? `Discount of ${naira(baseFee - amountDue)} off ${naira(baseFee)}`
         : `Surcharge of ${naira(amountDue - baseFee)} on ${naira(baseFee)}`;
     }
-    lines.push(line(departed ? 'Fee in this balance' : `${term} fee`, feeMissing ? 'Not set' : naira(amountDue), note));
+    lines.push(line(departed ? 'Fee in this balance' : `${term} fee`, notBilled ? 'Not billed' : feeMissing ? 'Not set' : naira(amountDue), note));
   }
   if (creditIn > 0) lines.push(line('Credit from earlier terms', `−${naira(creditIn)}`));
   lines.push(line('Total due', naira(totalDue), '', 'is-total'));
@@ -5179,11 +5182,14 @@ async function loadPaymentHistory(pupilId, session, term) {
 
   try {
     // Query by pupilId and session only (term is already in document ID)
-    const snapshot = await db.collection('payment_transactions')
-      .where('pupilId', '==', pupilId)
-      .where('session', '==', session)
-      .orderBy('paymentDate', 'desc')
-      .get();
+    const [snapshot, cancelled] = await Promise.all([
+      db.collection('payment_transactions')
+        .where('pupilId', '==', pupilId)
+        .where('session', '==', session)
+        .orderBy('paymentDate', 'desc')
+        .get(),
+      window.finance.cancelledReceipts({ pupilId, session })
+    ]);
     if (request !== paymentHistoryRequest) return;
 
     if (snapshot.empty) {
@@ -5208,8 +5214,8 @@ async function loadPaymentHistory(pupilId, session, term) {
         paymentMethod: data.paymentMethod || 'Cash',
         term: data.term || 'N/A',
         session: data.session || 'N/A',
-        reversed: !!data.reversed,
-        reversalReason: data.reversalReason || '',
+        reversed: !!data.reversed || cancelled.has(data.receiptNo),
+        reversalReason: cancelled.get(data.receiptNo)?.reason || data.reversalReason || '',
         balanceAfter: data.balanceAfter,
         recordedBy: data.recordedBy || 'Unknown'
       });
@@ -5307,7 +5313,9 @@ function outstandingRow(pupil, currentTerm, former) {
     const tr = document.createElement('tr');
 
     let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
-    if (pupil.amountDue !== pupil.baseFee) {
+    if (pupil.enrolled === false) {
+      feeDisplay = 'Not billed';
+    } else if (pupil.amountDue !== pupil.baseFee) {
       feeDisplay = `
         <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
         <br>
@@ -5323,7 +5331,7 @@ function outstandingRow(pupil, currentTerm, former) {
     tr.innerHTML = `
       <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
       <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
-      <td data-label="Amount Due">${feeDisplay}${arrearsNote}</td>
+      <td data-label="Amount Due"><span>${feeDisplay}${arrearsNote}</span></td>
       <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
       <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
       <td data-label="Status">
@@ -5615,6 +5623,7 @@ async function loadFinancialReports() {
 
     let totalCurrentFees  = 0;
     let totalArrears      = 0;
+    let totalBilled       = 0;
     let totalCollected    = 0;
     let totalCovered      = 0;
     let totalOutstanding  = 0;
@@ -5641,15 +5650,16 @@ async function loadFinancialReports() {
 
       totalCurrentFees += result.amountDue;
       totalArrears     += result.arrears;
+      totalBilled      += result.totalDue;       // arrears and fee, less any credit carried in
       totalCollected   += result.totalPaid;
       totalCovered     += window.finance.currentFeeCovered(result);
       totalOutstanding += result.balance;
 
-      if (result.balance === 0 && result.totalPaid > 0) {
-        paidInFull++;
-      } else if (result.totalPaid > 0 && result.balance > 0) {
+      if (result.balance === 0) {
+        paidInFull++;                 // includes free education and fees covered by credit
+      } else if (result.totalPaid > 0) {
         partialPayments++;
-      } else if (result.totalPaid === 0) {
+      } else {
         noPayment++;
       }
 
@@ -5665,7 +5675,7 @@ async function loadFinancialReports() {
     console.log(`   Collected: ₦${totalCollected.toLocaleString()}`);
     console.log(`   Outstanding: ₦${totalOutstanding.toLocaleString()}`);
 
-    const totalExpected = totalCurrentFees + totalArrears;
+    const totalExpected = totalBilled;          // the same figure the CSV and PDF reports use
 
     const currentTermCollected = totalCovered;
     const currentTermCollectionRate = totalCurrentFees > 0
@@ -5869,7 +5879,7 @@ async function saveFeeStructure() {
       `• ${term}: ${beforeTerms[term] ? feeNaira(beforeTerms[term].total) : 'not set'} → ${feeNaira(entry.total)}`);
     let message = `Save fees for ${className}?\n\n${changes.join('\n')}\n\nTerms you did not tick stay as they are.`;
     if (chosen.includes(settings.term)) {
-      message += `\n\n${settings.term} is the term running NOW, so this changes what pupils in ${className} owe today. Terms already closed are not changed.`;
+      message += `\n\n${settings.term} is the term running NOW, so this changes what pupils in ${className} owe today. Earlier terms are not changed.`;
     }
     if (!confirm(message)) return;
 
@@ -5878,7 +5888,11 @@ async function saveFeeStructure() {
       const old = snap.exists ? snap.data() : null;
       // Starting from what is in force now also carries an old single fee into all three terms.
       const terms = old ? feeTermsOf(old) : {};
-      chosen.forEach(term => { terms[term] = { fees: { ...entry.fees }, total: entry.total }; });
+      const now = (await tx.get(db.collection('settings').doc('current'))).data();
+      if (!now || !window.finance.sessionStartYear(now.session) || !now.term) {
+        throw new Error('Set the school session and term in Settings first.');
+      }
+      const change = window.finance.feeChange(old, terms, chosen, entry, now);
 
       if (old) {
         tx.set(db.collection('fee_structure_history').doc(), {
@@ -5893,7 +5907,7 @@ async function saveFeeStructure() {
         ...(old || {}),
         classId,
         className,
-        terms,
+        ...change,
         createdAt: old?.createdAt || firebase.firestore.FieldValue.serverTimestamp(),
         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       });
@@ -8143,8 +8157,6 @@ document.addEventListener('DOMContentLoaded', () => {
           // or every earlier fee and arrear would disappear. Only a NEW pupil gets today's session.
           admissionSession: existingPupil ? (existingPupil.admissionSession || null) : (settings.session || null),
           exitTerm: document.getElementById('pupil-exit-term')?.value || 'Third Term',
-          feeAdjustmentPercent: parseFloat(document.getElementById('pupil-fee-adjustment-percent')?.value) || 0,
-          feeAdjustmentAmount: parseFloat(document.getElementById('pupil-fee-adjustment-amount')?.value) || 0,
 
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
@@ -8159,6 +8171,23 @@ document.addEventListener('DOMContentLoaded', () => {
         pupilData.exitSession = settings.session || null;
       }
 
+      // A changed adjustment starts from the term running now. Earlier terms keep what they had.
+      const percent = parseFloat(document.getElementById('pupil-fee-adjustment-percent')?.value) || 0;
+      const amount = parseFloat(document.getElementById('pupil-fee-adjustment-amount')?.value) || 0;
+      let adjustmentFrom = null;
+      if (existingPupil) {
+        const now = (await db.collection('settings').doc('current').get()).data();
+        if (!now || !window.finance.sessionStartYear(now.session) || !now.term) {
+          throw new Error('Set the school session and term in Settings before editing pupils.');
+        }
+        const change = window.finance.adjustmentChange(existingPupil, percent, amount, now);
+        Object.assign(pupilData, change);
+        if (change.feeAdjustmentHistory) adjustmentFrom = `${now.term}, ${now.session}`;
+      } else {
+        pupilData.feeAdjustmentPercent = percent;
+        pupilData.feeAdjustmentAmount = amount;
+      }
+
       if (pupilId) {
         // UPDATE EXISTING PUPIL
         console.log(`📝 Updating pupil: ${pupilId}`);
@@ -8166,7 +8195,16 @@ document.addEventListener('DOMContentLoaded', () => {
         await db.collection('pupils').doc(pupilId).update(pupilData);
         
         console.log('✓ Pupil updated');
-        window.showToast?.(`Pupil "${name}" updated successfully`, 'success');
+        window.showToast?.(`Pupil "${name}" updated successfully` +
+          (adjustmentFrom ? `. The new fee adjustment applies from ${adjustmentFrom}.` : ''), 'success', 6000);
+
+        // Bring this term's bill up to date (a new adjustment, class or exit term).
+        try {
+          await window.FahmidAPI.post('/finance/sync', { pupilIds: [pupilId], mode: 'rollover' });
+        } catch (syncError) {
+          console.warn('Pupil saved, but the term record was not refreshed:', syncError.message);
+          window.showToast?.('Pupil saved. The fee record could not be updated just now; use "Migrate Arrears" in Fee Management.', 'warning', 8000);
+        }
         
       } else {
         // CREATE NEW PUPIL
@@ -9748,8 +9786,11 @@ async function editPupil(uid) {
 
     const percentInput = document.getElementById('pupil-fee-adjustment-percent');
     const amountInput = document.getElementById('pupil-fee-adjustment-amount');
-    if (percentInput) percentInput.value = data.feeAdjustmentPercent || 0;
-    if (amountInput) amountInput.value = data.feeAdjustmentAmount || 0;
+    // Show what applies in the term running now.
+    const now = await window.getCurrentSettings();
+    const adjustment = window.finance.adjustmentFor(data, now.session, now.term);
+    if (percentInput) percentInput.value = adjustment.percent;
+    if (amountInput) amountInput.value = adjustment.amount;
 
     // Handle old-format class data
     if (!classId && data.class && typeof data.class === 'string') {

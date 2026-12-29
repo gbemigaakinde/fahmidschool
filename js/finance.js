@@ -114,6 +114,79 @@ const finance = {
     return true;
   },
 
+  // ───────────────────── prices that start from a term ─────────────────────
+  // A class fee or a pupil's fee adjustment applies from the term it was changed in, never earlier.
+  // Each change is kept as {session, term, ...}; the first entry (no session) is what applied before.
+  // Same rules as inForce() and adjustmentFor() in worker/index.js.
+
+  _from(entry) {
+    return this.sessionStartYear(entry.session) ? this.periodIndex(entry.session, entry.term) : 0;
+  },
+
+  inForce(history, session, term) {
+    if (!Array.isArray(history) || !history.length || !this.sessionStartYear(session)) return null;
+    const at = this.periodIndex(session, term);
+    return history.filter(e => this._from(e) <= at).sort((a, b) => this._from(a) - this._from(b)).pop() || null;
+  },
+
+  adjustmentFor(pupilData, session, term) {
+    const e = this.inForce(pupilData.feeAdjustmentHistory, session, term);
+    return {
+      percent: Number(e ? e.percent : pupilData.feeAdjustmentPercent) || 0,
+      amount:  Number(e ? e.amount  : pupilData.feeAdjustmentAmount)  || 0
+    };
+  },
+
+  /** The fields to save when an admin changes a pupil's adjustment during the term `now`. */
+  adjustmentChange(pupilData, percent, amount, now) {
+    const old = this.adjustmentFor(pupilData, now.session, now.term);
+    if (old.percent === percent && old.amount === amount) return {};     // nothing changed
+    const history = (pupilData.feeAdjustmentHistory || []).length ? pupilData.feeAdjustmentHistory : [{
+      session: null, term: null,
+      percent: Number(pupilData.feeAdjustmentPercent) || 0, amount: Number(pupilData.feeAdjustmentAmount) || 0
+    }];
+    const at = this.periodIndex(now.session, now.term);
+    return {
+      feeAdjustmentPercent: percent,
+      feeAdjustmentAmount: amount,
+      feeAdjustmentHistory: history.filter(e => this._from(e) < at)
+        .concat({ session: now.session, term: now.term, percent, amount })
+    };
+  },
+
+  /**
+   * The fields to save when an admin sets `entry` for the `chosen` terms during the term `now`.
+   * `oldTerms` is what the class record holds today ({} for a new record).
+   */
+  feeChange(oldData, oldTerms, chosen, entry, now) {
+    const history = (oldData && oldData.feeHistory) || [{ session: null, term: null, terms: oldTerms }];
+    const at = this.periodIndex(now.session, now.term);
+    const set = terms => {
+      const out = { ...terms };
+      chosen.forEach(t => { out[t] = { fees: { ...entry.fees }, total: entry.total }; });
+      return out;
+    };
+    const current = this.inForce(history, now.session, now.term);
+    const next = history.filter(e => this._from(e) < at)
+      .concat({ session: now.session, term: now.term, terms: set(current ? current.terms : oldTerms) },
+        // the school term was set back: later changes stay, with the new amounts for the ticked terms
+        history.filter(e => this._from(e) > at).map(e => ({ ...e, terms: set(e.terms) })));
+    return { terms: next[next.length - 1].terms, feeHistory: next };
+  },
+
+  // ───────────────────── cancelled receipts ─────────────────────
+  // An issued receipt is never changed. A cancellation is noted on the pupil's term record instead.
+  // (`reversed` on a receipt is only found on ones cancelled before this rule.)
+
+  async cancelledReceipts(filters) {
+    let query = db.collection('payments');
+    Object.entries(filters).forEach(([field, value]) => { query = query.where(field, '==', value); });
+    const snap = await this._fromServer(query);
+    const map = new Map();
+    snap.docs.forEach(d => Object.entries(d.data().cancelledReceipts || {}).forEach(([no, info]) => map.set(no, info)));
+    return map;
+  },
+
   /**
    * The fee a pupil owes for one term after discount / surcharge.
    * Pass the session as the 4th value so admission and exit are judged properly.
@@ -132,8 +205,7 @@ const finance = {
         })();
     if (!enrolled) return 0;
 
-    const percent = Number(pupilData.feeAdjustmentPercent) || 0;
-    const fixed   = Number(pupilData.feeAdjustmentAmount)  || 0;
+    const { percent, amount: fixed } = this.adjustmentFor(pupilData, session, currentTerm);
 
     // Percent first (negative = discount), then the fixed naira amount
     const afterPercent = Math.round(base + base * (percent / 100));
@@ -198,8 +270,11 @@ const finance = {
   },
 
   /** The class fee for one term, or null when none has been set for it. */
-  feeForTerm(feeData, term) {
+  feeForTerm(feeData, term, session) {
     if (!feeData) return null;
+    // For a named session, use the fee that was in force then, not today's.
+    const version = this.inForce(feeData.feeHistory, session, term);
+    if (version) feeData = { terms: version.terms };
     // Once a record has per-term fees, only those count: a missing term is "not set".
     const source = feeData.terms ? feeData.terms[term] : feeData;
     const total = Math.round(Number(source && source.total) || 0);
@@ -321,7 +396,7 @@ const finance = {
     const className = (held ? record.className : pupilData.class?.name) || 'Unknown';
 
     const feeData   = await this._feeData(classId);
-    const termFee   = this.feeForTerm(feeData, term);
+    const termFee   = this.feeForTerm(feeData, term, session);
     const baseFee   = termFee || 0;
     const enrolled  = this.isEnrolled(pupilData, session, term);
     const feeMissing = enrolled && termFee === null;
@@ -438,9 +513,30 @@ const finance = {
           this.periodIndex(prevSession, prevTerm) < this.periodIndex(pupilData.admissionSession, pupilData.admissionTerm || 'First Term')) {
         return 0;
       }
+      if (!this.sessionStartYear(pupilData.admissionSession) &&
+          await this._beforeRecords(pupilId, prevSession, prevTerm)) {
+        return 0;
+      }
 
       return await this._balanceAtEndOfTerm(pupilId, prevSession, prevTerm, pupilData, _depth + 1);
     }
+  },
+
+  /**
+   * For a pupil with no admission session on file: true when (session, term) is older than the last
+   * closed term AND nothing was ever recorded for them that far back. Such terms are never billed,
+   * or a pupil with an incomplete profile would be charged for years before they joined.
+   * Same rule as beforeRecords() in worker/index.js.
+   */
+  async _beforeRecords(pupilId, session, term) {
+    const cur = await this._currentPeriod();
+    if (!cur) return false;
+    const at = this.periodIndex(session, term);
+    if (at >= this.periodIndex(cur.session, cur.term) - 1) return false;
+    if (await this._read('payments', this.paymentDocId(pupilId, session, term))) return false;
+    const rows = await this._paymentsOf(pupilId);
+    return !rows.some(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term] &&
+      this.periodIndex(r.session, r.term) <= at);
   },
 
   /** What a pupil owed at the end of a whole session (the Third Term position). */
@@ -525,8 +621,10 @@ const finance = {
   async getCashReceived(session, term = null) {
     let query = db.collection('payment_transactions').where('session', '==', session);
     if (term) query = query.where('term', '==', term);
-    const snap = await this._fromServer(query);
-    return snap.docs.map(d => d.data()).filter(t => !t.reversed)
+    const [snap, cancelled] = await Promise.all([
+      this._fromServer(query), this.cancelledReceipts(term ? { session, term } : { session })
+    ]);
+    return snap.docs.map(d => d.data()).filter(t => !t.reversed && !cancelled.has(t.receiptNo))
       .reduce((a, t) => a + Math.max(0, Math.round(Number(t.amountPaid) || 0)), 0);
   },
 

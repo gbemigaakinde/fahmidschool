@@ -130,6 +130,7 @@ function pfStatement(result, session, term, who = '') {
     const departed = result.departed === true;
     const feeMissing = result.feeMissing === true;
     const arrearsOpen = arrears > 0 && totalPaid < arrears;
+    const notBilled = !departed && result.enrolled === false;        // left, or not yet joined
 
     let state;
     if (balance > 0) {
@@ -154,7 +155,7 @@ function pfStatement(result, session, term, who = '') {
     } else {
         const nothing = totalDue === 0 && totalPaid === 0;
         state = { tone: 'clear', icon: 'check', label: nothing ? 'Nothing to pay' : 'Fees paid in full',
-            say: amountDue === 0 && baseFee > 0 ? 'Free education covers your fee this term.'
+            say: !notBilled && amountDue === 0 && baseFee > 0 ? 'Free education covers your fee this term.'
                 : nothing ? 'You do not owe any school fees.' : 'You do not owe anything. Thank you.' };
     }
 
@@ -162,7 +163,12 @@ function pfStatement(result, session, term, who = '') {
     const lines = [];
     if (!(departed && amountDue === 0)) {
         const fee = departed ? 'Last fee billed' : 'This term’s fee';
-        if (!departed && !feeMissing && amountDue < baseFee) {
+        if (notBilled) {
+            lines.push(line(fee, 'Not billed'));
+        } else if (!departed && !feeMissing && amountDue > baseFee) {
+            lines.push(line(fee, pfMoney(baseFee)));
+            lines.push(line('Extra charge', `+ ${pfMoney(amountDue - baseFee)}`));
+        } else if (!departed && !feeMissing && amountDue < baseFee) {
             lines.push(line(fee, pfMoney(baseFee)));
             lines.push(line(amountDue === 0 ? 'Free education' : 'Discount', `− ${pfMoney(baseFee - amountDue)}`, 'is-good'));
         } else lines.push(line(fee, feeMissing ? 'Not set' : pfMoney(amountDue)));
@@ -956,10 +962,13 @@ async function loadAllPaymentHistory(pupilId) {
     };
 
     try {
-        const snapshot = await db.collection('payment_transactions')
-            .where('pupilId', '==', pupilId)
-            .orderBy('paymentDate', 'desc')
-            .get();
+        const [snapshot, cancelled] = await Promise.all([
+            db.collection('payment_transactions')
+                .where('pupilId', '==', pupilId)
+                .orderBy('paymentDate', 'desc')
+                .get(),
+            window.finance.cancelledReceipts({ pupilId })
+        ]);
 
         if (snapshot.empty) {
             done(`<div class="pf-empty"><i data-lucide="receipt-text" aria-hidden="true"></i><p><b>No payments yet</b>Your receipts will be listed here.</p></div>`);
@@ -979,7 +988,10 @@ async function loadAllPaymentHistory(pupilId) {
             return sessions.get(session).get(term);
         };
         const all = [];
-        snapshot.forEach(doc => all.push(doc.data()));
+        snapshot.forEach(doc => {
+            const t = doc.data();
+            all.push(cancelled.has(t.receiptNo) ? { ...t, reversed: true } : t);
+        });
         all.sort((a, b) => when(b) - when(a))
             .forEach(t => group(t.session || 'Unknown session', t.term || 'Term not recorded').push(t));
 

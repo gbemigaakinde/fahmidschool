@@ -367,12 +367,13 @@ async function gatherFinancialData() {
       .where('session', '==', session)
       .where('term', '==', term));
     
+    const cancelled = await window.finance.cancelledReceipts({ session, term });
     const transactions = [];
     const paymentMethods = {};
     
     transactionsSnap.forEach(doc => {
       const tx = doc.data();
-      if (tx.reversed) return;
+      if (tx.reversed || cancelled.has(tx.receiptNo)) return;
       
       transactions.push({
         receiptNo: tx.receiptNo,
