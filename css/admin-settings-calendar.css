@@ -324,7 +324,7 @@
 
 .cx-range { display: flex; align-items: center; gap: .625rem; margin: 0 0 1rem; font-size: .9375rem; font-weight: 500; color: var(--text-2); cursor: pointer; }
 #cal-range-group { margin-bottom: 1rem; }
-#cal-range-group .form-group { margin-bottom: 0; max-width: 12rem; }
+#cal-range-group .form-group { margin-bottom: 0; max-width: 18rem; }
 #school-calendar .form-warning { margin: .375rem 0 0; }
 
 .cx-save-to { flex: 1 1 14rem; font-size: .9375rem; color: var(--text-3); }
