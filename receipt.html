@@ -99,6 +99,7 @@
 
   <main>
     <p class="notice" id="notice" role="status">Printing your receipt…</p>
+    <p class="notice" id="void-notice" role="alert" style="color:#b3262e;font-weight:700" hidden>This receipt was cancelled by the school. It is not valid as proof of payment.</p>
     <div id="holder" hidden>
       <div class="slot" aria-hidden="true"></div>
       <div class="stage" id="stage">
@@ -133,7 +134,7 @@
           <div class="stamp" id="stamp"><strong id="stamp-title"></strong><span id="stamp-date"></span></div>
           <p class="sign">For the school: name and signature</p>
           <svg class="barcode" id="barcode" preserveAspectRatio="none" role="img" aria-label="Barcode of the receipt number"></svg>
-          <footer class="foot small"><p>Keep this receipt. Questions go to the school bursar.</p><p>Printed <span id="generated-date"></span></p></footer>
+          <footer class="foot small"><p>Keep this receipt. Questions go to the school bursar.</p><p>Issued <span id="generated-date"></span></p></footer>
         </article>
       </div>
     </div>
@@ -143,7 +144,7 @@
   <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
   <script src="firebase-init.js?v=20261129"></script>
-  <script src="js/finance.js?v=20270101"></script>
+  <script src="js/finance.js?v=20270506"></script>
   <script src="js/paper.js?v=20270405"></script>
 
   <script>
@@ -250,9 +251,10 @@
     function has(v) { return v !== undefined && v !== null; }
 
     function renderReceipt(data) {
-      var paidOn = data.paymentDate ? data.paymentDate.toDate() : new Date();
-      var day = paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-      var time = paidOn.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
+      var paidOn = data.paymentDate ? data.paymentDate.toDate() : null;
+      // Everything printed comes from the receipt as issued, never from today's date or today's records.
+      var day = paidOn ? paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }) : '-';
+      var time = paidOn ? paidOn.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Lagos' }) : '';
       var amount = Number(data.amountPaid) || 0;
 
       var balance = 0;
@@ -262,7 +264,7 @@
       balance = Math.max(0, balance);
 
       setText('receipt-no', data.receiptNo || receiptNo);
-      setText('receipt-date', day + ', ' + time);
+      setText('receipt-date', day + (time ? ', ' + time : ''));
       setText('student-name', data.pupilName || '-');
       setText('student-class', data.className || '');
       setText('amount-words', amountInWords(amount));
@@ -289,13 +291,8 @@
 
       byId('stamp').classList.toggle('stamp--part', balance > 0);
       setText('stamp-title', balance > 0 ? 'Part payment' : 'Paid in full');
-      setText('stamp-date', paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }));
-      if (data.reversed) {
-        byId('stamp').classList.add('stamp--part');
-        setText('stamp-title', 'CANCELLED');
-        setText('stamp-date', 'Not valid as proof of payment');
-      }
-      setText('generated-date', new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }));
+      setText('stamp-date', paidOn ? paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }) : '');
+      setText('generated-date', day);
 
       document.title = 'Receipt ' + (data.receiptNo || receiptNo);
       byId('notice').hidden = true;
@@ -334,8 +331,13 @@
           showNotice('Receipt not found, or you do not have permission to view it.');
           return;
         }
-        renderReceipt(doc.data());
-        document.fonts.ready.then(preparePage);
+        var data = doc.data();
+        // A cancellation is noted on the term record. The receipt itself is shown exactly as issued.
+        return finance._read('payments', finance.paymentDocId(data.pupilId, data.session, data.term)).then(function(record) {
+          renderReceipt(data);
+          byId('void-notice').hidden = !(data.reversed || (record && record.cancelledReceipts && record.cancelledReceipts[data.receiptNo || receiptNo]));
+          document.fonts.ready.then(preparePage);
+        });
       }).catch(function(error) {
         console.error('Receipt error:', error);
         var message = 'The receipt could not be loaded.';

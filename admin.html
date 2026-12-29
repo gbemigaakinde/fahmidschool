@@ -54,14 +54,14 @@
     <script src="js/api.js?v=20261205"></script>
     <script src="js/archive-client.js?v=20261221"></script>
     <script src="js/report-freeze.js?v=20270107"></script>
-    <script src="js/finance.js?v=20270115"></script>
+    <script src="js/finance.js?v=20270506"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/pupils-export.js?v=20270122"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270504"></script>
+    <script src="js/admin.js?v=20270506"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20270502"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
@@ -721,7 +721,7 @@
                                        placeholder="e.g. -5000" step="1">
                             </div>
                         </div>
-                        <small>Negative = discount · Positive = surcharge · Percentage applied first, then fixed amount</small>
+                        <small>Negative = discount · Positive = surcharge · Percentage applied first, then fixed amount · A change applies from the current term onwards</small>
                     </div>
 
                     <details>
@@ -732,7 +732,7 @@
                                 <li><strong>50% scholarship:</strong> Percent = -50 → ₦20,000 × 0.5 = ₦10,000</li>
                                 <li><strong>₦5,000 discount:</strong> Amount = -5000 → ₦20,000 − ₦5,000 = ₦15,000</li>
                                 <li><strong>Free:</strong> Percent = -100 → ₦0</li>
-                                <li>Applies to <strong>every term's</strong> fee — leave blank for standard class fee</li>
+                                <li>Applies from the <strong>current term</strong> until you change or remove it. Earlier terms stay as they were</li>
                             </ul>
                         </div>
                     </details>
@@ -2003,7 +2003,7 @@
     <script src="session-cache.js?v=20261129"></script>
     <script src="js/button-loader.js?v=20261129"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="js/financial-report-generator.js?v=20270114"></script>
+    <script src="js/financial-report-generator.js?v=20270506"></script>
 
     <!-- Design-only behaviour: navigation chrome, topbar, dashboard header. No business logic here. -->
 <script>
