@@ -164,7 +164,7 @@ const lanes = admin.includes('PROMOTION_FEE_LANES')   // older copies have no su
   ? piece('// How many fee-preparation calls', 'async function executePromotion') : '';
 const executePromotion = new Function('window', 'db', 'firebase', 'auth', 'console',
   lanes + piece('async function executePromotion', 'async function rejectPromotion') +
-  piece('async function syncPupils', '/**\n * Generate Payment Records') + 'return executePromotion;'
+  piece('async function syncPupils', '/**\n * Record payment with atomic') + 'return executePromotion;'
 )(window, appDb, firebase, { currentUser: { uid: 'admin1' } }, { log() {}, warn() {}, error() {} });
 
 // ---------- a class ready to move ----------
