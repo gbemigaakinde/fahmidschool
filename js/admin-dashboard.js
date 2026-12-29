@@ -109,7 +109,7 @@
       var diff = Math.round((d - new Date(today + 'T00:00:00')) / 86400000);
       var when = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : 'In ' + diff + ' days';
       return '<li data-type="' + esc(e.type) + '"><span class="dx-next-date"><b>' + d.getDate() + '</b><small>' + MONTHS[d.getMonth()].slice(0, 3) + '</small></span>' +
-        '<span class="dx-next-text"><strong>' + esc(e.description || TYPE_LABEL[e.type] || 'Non-school day') + '</strong><span>' + esc(TYPE_LABEL[e.type] || '') + ' · ' + when + '</span></span></li>';
+        '<span class="dx-next-text"><strong>' + esc(e.description || TYPE_LABEL[e.type] || 'Non-school day') + '</strong><span>' + (e.description && e.description !== TYPE_LABEL[e.type] ? esc(TYPE_LABEL[e.type] || '') + ', ' + when.toLowerCase() : when) + '</span></span></li>';
     }).join('');
   }
 
@@ -316,7 +316,7 @@
     if (widest) document.documentElement.style.setProperty('--dx-digit-w', (Math.ceil(widest) / 100) + 'em');
   }
 
-  var deck = { placed: false, paused: false, items: [], sig: '', book: null };
+  var deck = { placed: false, items: [], index: 0, paper: null, auto: true, elapsed: 0, timer: 0, html: '', over: false, tilt: false };
 
   /* The clock and the lessons in session sit on the dashboard and only run while on screen. */
   var live = false;
@@ -333,11 +333,10 @@
           '<small id="dxc-sub"></small></div>' +
       '</section>' +
       '<section class="dxc-session" aria-labelledby="dxc-h">' +
-        '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><p id="dxc-count"></p></header>' +
+        '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><button type="button" class="dx-link" data-dx-go="timetable">Edit timetable</button><p id="dxc-count"></p></header>' +
         '<div id="dxc-body"></div>' +
       '</section>';
-    wireDeck(host.querySelector('#dxc-body'));
-    deck.paused = reduced();
+    deck.auto = !reduced();
     paintEvent();
     fitDigits();
     paintClockText(new Date());
@@ -351,7 +350,7 @@
     live = true;
     clk.minuteKey = '';
     clk.raf = requestAnimationFrame(tickHands);
-    if (deck.book) deck.book.start();
+    runSlip(true);
     whenReady(async function () {
       try { await Promise.all([loadCalendar(false).catch(function () {}), loadTimetables(false)]); } catch (e) {}
       clk.minuteKey = '';
@@ -374,7 +373,7 @@
     live = false;
     if (clk.raf) cancelAnimationFrame(clk.raf);
     clk.raf = 0; clk.minuteKey = '';
-    if (deck.book) deck.book.stop();
+    runSlip(false);
   }
 
   function paintClockText(n) {
@@ -423,17 +422,17 @@
     var body = $('dxc-body'), count = $('dxc-count');
     n = n || new Date();
     if (clk.state === 'loading' || clk.state === 'idle') {
-      if (body && !deck.items.length) { deck.sig = ''; body.innerHTML = '<div class="dxd-skel" role="status" aria-label="Loading timetables"><span></span><span></span><span></span></div>'; }
+      if (body && !deck.items.length) { body.innerHTML = '<div class="dxs-skel" role="status" aria-label="Loading timetables"><span></span><span></span></div>'; }
       return;
     }
     if (clk.state !== 'ready') {
-      deck.sig = ''; deck.items = []; dropBook();
+      dropSlip();
       if (body) body.innerHTML = deckMessage(clk.state === 'denied'
         ? 'Firestore has not been told about the timetable yet.<br><button type="button" class="dx-link" data-dx-go="timetable">Open Timetable for the two rules to add</button>'
         : 'Timetables could not be loaded. Check your connection and reload the page.');
       return;
     }
-    if (!clk.classes.length) { if (body) { deck.sig = ''; dropBook(); body.innerHTML = deckMessage('No classes yet.'); } return; }
+    if (!clk.classes.length) { if (body) { dropSlip(); body.innerHTML = deckMessage('No classes yet.'); } return; }
 
     var todayIdx = (n.getDay() + 6) % 7, nowMin = n.getHours() * 60 + n.getMinutes();
     var en = entryFor(iso(n));
@@ -441,7 +440,7 @@
     var live = 0, anySet = 0, weekendNoLessons = true;
 
     var items = clk.classes.map(function (c) {
-      var it = { name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', left: '', pct: null };
+      var it = { id: c.id, name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', left: '', pct: null };
       var r = TT.resolveFromAll(clk.all, c.id);
       if (!r) return it;
       anySet++;
@@ -472,99 +471,186 @@
     paintDeck(body, items);
   }
 
-  /* ───────────── one class at a time: a top-bound jotter (js/flipbook.js) ───────────── */
+  /* ───────────── one class at a time, on a real sheet of paper (js/paper.js) ───────────── */
+
+  var DWELL_MS = 10000;     /* how long a class stays before the next sheet, if nobody is touching it */
+  var RULE = 28;            /* line spacing of the exercise-book sheet; matches the CSS */
 
   function reduced() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
-  function cardInner(it, i, total) {
-    return '<div class="dxd-top"><h3>' + esc(it.name) + '</h3><span>' + (i + 1) + ' of ' + total + '</span></div>' +
-      '<div class="dxd-mid"><p class="dxd-label">' + esc(it.label) + '</p><p class="dxd-meta">' + esc(it.meta) + '</p></div>' +
-      '<div class="dxd-foot">' +
-        (it.pct != null ? '<div class="dxd-track" role="progressbar" aria-label="Lesson progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + it.pct + '"><i style="width:' + it.pct + '%"></i></div>' : '') +
-        '<div class="dxd-line"><span>' + (it.next ? 'Next: <b>' + esc(it.next) + '</b>' : '') + '</span>' + (it.left ? '<b>' + it.left + '</b>' : '') + '</div>' +
+
+  function slipHtml(it, i, total) {
+    var stamp = it.kind === 'live' ? ['In lesson', it.left] : it.kind === 'break' ? ['On break', it.left] : null;
+    return '<div class="dxs-head"><h3>' + esc(it.name) + '</h3><span>' + (i + 1) + ' of ' + total + '</span></div>' +
+      '<p class="dxs-label">' + esc(it.label) + '</p>' +
+      '<p class="dxs-meta">' + esc(it.meta) + '</p>' +
+      '<div class="dxs-progress">' + (it.pct != null ? '<div class="dxs-track"><div class="dxs-fill" style="width:' + it.pct + '%"></div></div>' : '') + '</div>' +
+      '<div class="dxs-foot">' +
+        '<p class="dxs-next">' + (it.next ? 'Next<br><b>' + esc(it.next) + '</b>' : '') + '</p>' +
+        (stamp ? '<div class="dxs-stamp"><strong>' + stamp[0] + '</strong><span>' + stamp[1] + '</span></div>' : '') +
       '</div>';
   }
-  function tone(it) { return it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep + ';' : ''; }
-  function page(i) {
-    var it = deck.items[i];
-    return {
-      html: '<article class="dxp is-' + it.kind + '" style="' + tone(it) + '">' + cardInner(it, i, deck.items.length) + '</article>',
-      back: it.kind === 'live' ? mix(TT.subjectTone(it.label).deep) : '#f1efe8'
-    };
+
+  /* the blue feint lines and red margin of a school exercise book, printed on the paper itself */
+  function ruled(g, w, h) {
+    g.lineWidth = 1;
+    g.strokeStyle = '#cfdbea';
+    for (var y = RULE * 2; y < h; y += RULE) { g.beginPath(); g.moveTo(0, y - .5); g.lineTo(w, y - .5); g.stroke(); }
+    g.strokeStyle = '#e2a3a3';
+    g.beginPath(); g.moveTo(38.5, 0); g.lineTo(38.5, h); g.stroke();
   }
-  /* the back of a coloured page: the same colour showing faintly through white paper */
-  function mix(hex) {
-    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || '');
-    if (!m) return '#e9e8e4';
-    return 'rgb(' + [1, 2, 3].map(function (k) { return Math.round(parseInt(m[k], 16) * .2 + 244 * .8); }).join(',') + ')';
+
+  function buildSlip(body) {
+    body.innerHTML =
+      '<div class="dxs">' +
+        '<div class="dxs-desk">' +
+          '<div class="dxs-slot" aria-hidden="true"></div>' +
+          '<div class="dxs-stage"><article class="dxs-sheet" id="dxs-sheet" aria-live="off"></article></div>' +
+        '</div>' +
+        '<div class="dxs-nav">' +
+          '<div class="dxs-bar">' +
+            '<button type="button" class="dxs-arrow" data-slip="-1" aria-label="Previous class">' + ICON_PREV + '</button>' +
+            '<button type="button" class="dxs-jump" aria-haspopup="dialog" aria-expanded="false" aria-controls="dxs-picker"><i class="ph ph-squares-four" aria-hidden="true"></i>Jump to class</button>' +
+            '<button type="button" class="dxs-arrow" data-slip="1" aria-label="Next class">' + ICON_NEXT + '</button>' +
+          '</div>' +
+          '<div class="dxs-picker" id="dxs-picker" role="dialog" aria-label="Jump to class" hidden></div>' +
+        '</div>' +
+        '<div class="dxs-options">' +
+          '<button type="button" class="dxs-switch" role="switch" data-opt="auto"><i aria-hidden="true"></i>Auto-change</button>' +
+          '<button type="button" class="dxs-switch" role="switch" data-opt="move"><i aria-hidden="true"></i>Paper movement</button>' +
+          '<button type="button" class="dx-link" data-opt="tilt" hidden>Turn on tilt</button>' +
+        '</div>' +
+      '</div>';
+
+    var root = body.querySelector('.dxs'), stage = root.querySelector('.dxs-stage');
+    var picker = root.querySelector('.dxs-picker'), jump = root.querySelector('.dxs-jump');
+
+    root.querySelectorAll('[data-slip]').forEach(function (b) {
+      b.addEventListener('click', function () { var d = +b.getAttribute('data-slip'); showClass(deck.index + d, d); });
+    });
+    jump.addEventListener('click', function () { picker.hidden ? openPicker() : closePicker(); });
+    picker.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-go]'); if (!b) return;
+      var to = +b.getAttribute('data-go');
+      closePicker(true);
+      showClass(to, to > deck.index ? 1 : -1);
+    });
+    root.querySelector('.dxs-nav').addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !picker.hidden) { e.stopPropagation(); closePicker(true); }
+    });
+    root.querySelector('[data-opt="auto"]').addEventListener('click', function () { deck.auto = !deck.auto; deck.elapsed = 0; paintOptions(); });
+    root.querySelector('[data-opt="move"]').addEventListener('click', function () { if (deck.paper) deck.paper.move(!deck.paper.on()); paintOptions(); });
+    root.querySelector('[data-opt="tilt"]').addEventListener('click', function () {
+      var b = this;
+      deck.paper.askMotion().then(function (ok) { deck.tilt = ok; if (ok) paintOptions(); else b.textContent = 'Tilt is blocked'; });
+    });
+    stage.parentNode.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') deck.over = true; });
+    stage.parentNode.addEventListener('pointerleave', function () { deck.over = false; });
   }
-  function dropBook() { if (deck.book) { deck.book.stop(); deck.book = null; } }
+
+  function paintOptions() {
+    var root = document.querySelector('.dxs'); if (!root) return;
+    var p = deck.paper, moving = !!p && p.on();
+    root.querySelector('[data-opt="auto"]').setAttribute('aria-checked', deck.auto);
+    var move = root.querySelector('[data-opt="move"]');
+    move.hidden = !p || !p.available();
+    move.setAttribute('aria-checked', moving);
+    root.querySelector('[data-opt="tilt"]').hidden = !(moving && p.needsMotionPermission() && !deck.tilt);
+  }
+  window.addEventListener('paper-motion', paintOptions);
+
+  function openPicker() {
+    var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
+    picker.innerHTML = deck.items.map(function (it, i) {
+      return '<button type="button" data-go="' + i + '" class="is-' + it.kind + '"' + (i === deck.index ? ' aria-current="true"' : '') +
+        ' style="' + (it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep : '') + '">' + esc(it.name) + '</button>';
+    }).join('');
+    picker.hidden = false;
+    jump.setAttribute('aria-expanded', 'true');
+    var cur = picker.querySelector('[aria-current]'); if (cur) cur.focus({ preventScroll: true });
+    if (picker.getBoundingClientRect().top < 72) picker.scrollIntoView({ block: 'nearest' });
+  }
+  function closePicker(refocus) {
+    var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
+    if (!picker || picker.hidden) return;
+    picker.hidden = true; deck.elapsed = 0;
+    jump.setAttribute('aria-expanded', 'false');
+    if (refocus) jump.focus({ preventScroll: true });
+  }
+  document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('.dxs-nav')) closePicker(); });
+
+  function printSheet() {
+    var sheet = $('dxs-sheet'), it = deck.items[deck.index];
+    if (!sheet || !it) return false;
+    var html = slipHtml(it, deck.index, deck.items.length);
+    var style = it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep : '';
+    if (html + style === deck.html) return false;
+    deck.html = html + style;
+    sheet.className = 'dxs-sheet is-' + it.kind;
+    sheet.setAttribute('style', style + (sheet.style.transform ? ';transform:' + sheet.style.transform : ''));
+    sheet.innerHTML = html;
+    return true;
+  }
+
+  /* take the sheet off and hang the next one */
+  function showClass(i, dir) {
+    var total = deck.items.length; if (!total) return;
+    var to = ((i % total) + total) % total;
+    deck.elapsed = 0;
+    if (to === deck.index) return;
+    var p = deck.paper, old = p && !reduced() ? p.snapshot() : null;
+    deck.index = to;
+    printSheet();
+    if (!p) return;
+    p.fresh(dir < 0 ? -3.5 : 3.5);
+    p.repaint();
+    if (old) {
+      var desk = document.querySelector('.dxs-stage');
+      desk.querySelectorAll('.dxs-leaving').forEach(function (x) { x.remove(); });
+      old.className = 'dxs-leaving' + (dir < 0 ? ' is-back' : '');
+      desk.appendChild(old);
+      old.addEventListener('animationend', function () { old.remove(); });
+    }
+  }
+
+  function runSlip(on) {
+    clearInterval(deck.timer);
+    if (deck.paper) {
+      deck.paper.sleep(!on);
+      if (on) deck.paper.repaint();   /* also builds the paper if it was hidden until now */
+    }
+    if (!on) return;
+    deck.timer = setInterval(function () {
+      var p = deck.paper, picker = $('dxs-picker');
+      if (!deck.auto || deck.over || document.hidden || openModal || (picker && !picker.hidden) || (p && p.held()) || document.querySelector('dialog[open]')) return;
+      deck.elapsed += 500;
+      if (deck.elapsed >= DWELL_MS) showClass(deck.index + 1, 1);
+    }, 500);
+  }
+
+  function dropSlip() {
+    if (deck.paper) deck.paper.sleep(true);
+    deck.paper = null; deck.items = []; deck.html = '';
+  }
 
   function paintDeck(body, items) {
+    if (!body) return;
+    var keepId = deck.items[deck.index] && deck.items[deck.index].id;
     deck.items = items;
-    if (!body || !window.FahmidFlipbook) return;
-    var sig = items.map(function (x) { return x.name; }).join('|');
-    if (sig !== deck.sig || !deck.book || !body.querySelector('.dxd')) {
-      var keep = deck.book ? deck.book.index : 0;
-      dropBook();
-      deck.sig = sig;
-      var rings = new Array(12).join('<i></i>');
-      body.innerHTML =
-        '<div class="dxd" aria-roledescription="carousel">' +
-          '<div class="dxd-book"><div class="dxd-rings" aria-hidden="true">' + rings + '</div>' +
-          '<div class="dxd-stage" tabindex="0" aria-label="Classes. Pull a page up or left for the next class, down or right for the one before"></div></div>' +
-          '<div class="dxd-controls">' +
-            '<button type="button" class="dxd-btn" data-deck="-1" aria-label="Previous class">' + ICON_PREV + '</button>' +
-            '<button type="button" class="dxd-play" data-deck="play"></button>' +
-            '<button type="button" class="dxd-btn" data-deck="1" aria-label="Next class">' + ICON_NEXT + '</button>' +
-          '</div>' +
-          '<div class="dxd-rail">' + items.map(function (it, i) { return '<button type="button" data-go="' + i + '"><i></i>' + esc(it.name) + '</button>'; }).join('') + '</div>' +
-          '<p class="dxc-note"><button type="button" class="dx-link" data-dx-go="timetable">Manage timetable</button></p>' +
-        '</div>';
-      deck.book = window.FahmidFlipbook.create({
-        stage: body.querySelector('.dxd-stage'),
-        total: function () { return deck.items.length; },
-        page: page,
-        onShow: paintPosition,
-        busy: function () { return document.hidden || !!openModal || !!document.querySelector('dialog[open]'); }
-      });
-      deck.book.setPaused(deck.paused);
-      var at = keep < items.length ? keep : 0;
-      if (!deck.placed) {   /* open on the first class that has something running */
-        deck.placed = true;
-        at = Math.max(0, items.findIndex(function (x) { return x.kind === 'live'; }));
-      }
-      deck.book.set(at);
-      if (live) deck.book.start();
-    } else deck.book.refresh();
-    body.querySelectorAll('[data-go]').forEach(function (b, i) { b.className = 'is-' + items[i].kind; b.style.cssText = tone(items[i]); });
-    paintPlay();
-  }
-  function paintPosition(at) {
-    var body = $('dxc-body'); if (!body) return;
-    body.querySelectorAll('[data-go]').forEach(function (b, i) {
-      var on = i === at, was = b.getAttribute('aria-current') === 'true';
-      b.setAttribute('aria-current', String(on));
-      if (on && !was) { var rail = b.parentNode; rail.scrollTo({ left: b.offsetLeft - rail.offsetLeft - (rail.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' }); }
-    });
-  }
-  function paintPlay() {
-    var b = document.querySelector('.dxd-play'); if (!b) return;
-    b.textContent = deck.paused ? 'Play' : 'Pause';
-    b.setAttribute('aria-label', deck.paused ? 'Start moving through classes' : 'Stop moving through classes');
-  }
-
-  function wireDeck(body) {
-    body.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-deck],[data-go]'); if (!b || !deck.book) return;
-      if (b.getAttribute('data-deck') === 'play') { deck.paused = !deck.paused; deck.book.setPaused(deck.paused); paintPlay(); return; }
-      if (b.hasAttribute('data-go')) { var to = +b.getAttribute('data-go'); deck.book.go(to, to > deck.book.index ? 1 : -1); }
-      else deck.book.step(+b.getAttribute('data-deck'));
-    });
-    var width = window.innerWidth;
-    window.addEventListener('resize', function () {
-      if (window.innerWidth === width) return;   /* phone toolbars change only the height */
-      width = window.innerWidth; if (deck.book) deck.book.resize();
-    });
+    var fresh = !body.querySelector('.dxs');
+    if (fresh) { buildSlip(body); deck.html = ''; deck.paper = null; }
+    var at = items.findIndex(function (x) { return x.id === keepId; });
+    if (!deck.placed) {   /* open on the first class that has something running */
+      deck.placed = true;
+      at = items.findIndex(function (x) { return x.kind === 'live'; });
+    }
+    deck.index = Math.max(0, at);
+    var changed = printSheet();
+    if (!deck.paper && window.FahmidPaper) {
+      var sheet = $('dxs-sheet');
+      deck.paper = window.FahmidPaper(sheet.parentNode, sheet, { tear: false, fit: false, shadow: false, fills: true, underlay: ruled, bounds: body.closest('.dxc-session') });
+      runSlip(live);
+    } else if (changed && deck.paper && live) deck.paper.repaint();
+    paintOptions();
   }
 
   /* Close the modal and jump when a link inside it asks to */

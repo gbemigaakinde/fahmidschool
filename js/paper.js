@@ -2,8 +2,17 @@
    The HTML receipt stays in the page for screen readers and printing. On screen it is
    painted once onto a texture and stretched over a mesh that is simulated as paper:
    it follows each finger, folds, swings, and reacts to the phone tilting or shaking. */
-window.FahmidPaper = function (stage, sheet) {
+window.FahmidPaper = function (stage, sheet, opts) {
   'use strict';
+  /* Optional settings, used by the admin dashboard. The receipt passes none.
+     tear: false     straight bottom edge
+     fit: false      never shrink the sheet to fit the screen
+     bounds          element the drawing area must stay inside (default: the whole window)
+     fills: true     also paint the background colour of elements on the sheet
+     underlay(g,w,h) draws on the blank paper before the print (ruled lines)
+     shadow: false   leave the shadow to CSS */
+  opts = opts || {};
+  let asleep = false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const canvas = document.createElement('canvas');
   canvas.className = 'paper3d'; canvas.setAttribute('aria-hidden', 'true');
@@ -26,6 +35,7 @@ window.FahmidPaper = function (stage, sheet) {
     const g = c.getContext('2d');
     g.scale(k, k);
     g.fillStyle = getComputedStyle(sheet).backgroundColor; g.fillRect(0, 0, W, H);
+    if (opts.underlay) opts.underlay(g, W, H);
     const origin = sheet.getBoundingClientRect();
     const box = r => ({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height });
 
@@ -95,6 +105,9 @@ window.FahmidPaper = function (stage, sheet) {
         g.fillStyle = cs.color;
         el.querySelectorAll('rect').forEach(r => g.fillRect(b.x + r.x.baseVal.value / vbw * b.w, b.y, r.width.baseVal.value / vbw * b.w, b.h));
       } else {
+        if (opts.fills && el !== sheet && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') {
+          g.fillStyle = cs.backgroundColor; g.fillRect(b.x, b.y, b.w, b.h);
+        }
         if (el !== sheet) borders(cs, b);
         el.childNodes.forEach(node => {
           if (node.nodeType === 1) walk(node);
@@ -108,6 +121,7 @@ window.FahmidPaper = function (stage, sheet) {
     const o = sheet.getBoundingClientRect(); origin.x = o.x; origin.y = o.y;
     walk(sheet);
     sheet.style.transform = scaled;
+    if (opts.tear === false) return c;
     /* torn bottom edge */
     g.globalCompositeOperation = 'destination-out';
     const count = Math.round(W / 14), tw = W / count;
@@ -205,14 +219,15 @@ window.FahmidPaper = function (stage, sheet) {
     const root = document.documentElement;
     const top = stage.getBoundingClientRect().top + scrollY;
     /* Fit the whole sheet on screen when that stays readable; otherwise let the page scroll. */
-    S = Math.min(1, Math.max(.74, (innerHeight - top - 28) / H));
+    S = opts.fit === false ? 1 : Math.min(1, Math.max(.74, (innerHeight - top - 28) / H));
     stage.classList.add('is-live'); stage.style.height = H * S + 'px';
     sheet.style.transform = `scale(${S})`;
     stage.parentNode.style.setProperty('--slot', W * S + 'px');
     canvas.hidden = false;
     const sr = stage.getBoundingClientRect();
-    vw = root.clientWidth; ox = sr.left + (sr.width - W * S) / 2; oy = 0; vh = Math.ceil(H * S + 36);
-    canvas.style.left = -sr.left + 'px'; canvas.style.top = '0px';
+    const br = opts.bounds ? opts.bounds.getBoundingClientRect() : { left: 0, width: root.clientWidth };
+    vw = br.width; ox = sr.left - br.left + (sr.width - W * S) / 2; oy = 0; vh = Math.ceil(H * S + 36);
+    canvas.style.left = br.left - sr.left + 'px'; canvas.style.top = '0px';
     canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
     const dpr = Math.min(devicePixelRatio || 1, 2.5);
     canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
@@ -221,12 +236,41 @@ window.FahmidPaper = function (stage, sheet) {
     /* paint while the sheet is at its natural size */
     const max = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
     const art = paintTexture(Math.min(max / Math.max(W, H), Math.max(1.5, dpr * S)));
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);
+    upload(art);
     [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]
       .forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
     draw(); wake();
+  }
+
+  function upload(art) {
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, art);
+  }
+  /* New words on the same sheet: print again without disturbing how it hangs. */
+  function repaint() {
+    if (!live) return;
+    if (canvas.hidden || !pos || sheet.offsetWidth !== W || sheet.offsetHeight !== H) return build();
+    const max = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    upload(paintTexture(Math.min(max / Math.max(W, H), Math.max(1.5, canvas.width / vw * S))));
+    draw(); wake();
+  }
+  /* A picture of the sheet as it hangs right now, for showing it leave. */
+  function snapshot() {
+    if (!live || canvas.hidden || !pos) return null;
+    draw();
+    const c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    c.getContext('2d').drawImage(canvas, 0, 0);
+    ['left', 'top', 'width', 'height'].forEach(k => { c.style[k] = canvas.style[k]; });
+    return c;
+  }
+  /* A fresh sheet: flat again, with a small push so that it settles like paper. */
+  function fresh(push) {
+    if (!live || !pos) return;
+    grabs.clear(); hover = null; recover = 0;
+    pos.set(rest); prev.set(rest);
+    for (let i = cols; i < n; i++) prev[i * 3 + 2] -= push * rest[i * 3 + 1] / (H * S);
   }
 
   /* ── touch and cursor ── */
@@ -419,7 +463,7 @@ window.FahmidPaper = function (stage, sheet) {
     attr('p', buf.p, pos, 3); attr('q', buf.q, nor, 3); attr('uv', buf.uv, null, 2);
     gl.uniform2f(loc.view, vw, vh); gl.uniform2f(loc.origin, ox, oy); gl.uniform2f(loc.centre, W * S / 2, H * S * .35);
     gl.disable(gl.DEPTH_TEST); gl.uniform1f(loc.shadow, 1);
-    [[3, 7], [7, 11], [1, 13], [9, 16], [5, 20]].forEach(([x, y]) => {
+    if (opts.shadow !== false) [[3, 7], [7, 11], [1, 13], [9, 16], [5, 20]].forEach(([x, y]) => {
       gl.uniform2f(loc.offset, x, y); gl.drawElements(gl.TRIANGLES, index, gl.UNSIGNED_SHORT, 0);
     });
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.uniform1f(loc.shadow, 0);
@@ -435,7 +479,7 @@ window.FahmidPaper = function (stage, sheet) {
     calm = !wind && !grabs.size && !hover && speed < .04 ? calm + 1 : 0;
     raf = calm > 30 ? 0 : requestAnimationFrame(tick);
   }
-  function wake() { calm = 0; if (live && pos && !raf) { last = performance.now(); acc = 0; raf = requestAnimationFrame(tick); } }
+  function wake() { calm = 0; if (!asleep && live && pos && !raf) { last = performance.now(); acc = 0; raf = requestAnimationFrame(tick); } }
 
   /* ── the phone itself: tilting, turning and shaking ── */
   const turned = (x, y) => {          // device axes to screen axes, for landscape too
@@ -490,6 +534,9 @@ window.FahmidPaper = function (stage, sheet) {
     on: () => live,
     move(yes) { live = yes && !!prog; wind = live ? 1 : 0; if (live) build(); else showFlat(); },
     needsMotionPermission: () => canAsk && !sensing,
+    repaint, snapshot, fresh,
+    held: () => grabs.size > 0 || !!hover,
+    sleep(yes) { asleep = yes; if (yes) { cancelAnimationFrame(raf); raf = 0; grabs.clear(); hover = null; } else wake(); },
     askMotion() {
       return Promise.all([DeviceMotionEvent.requestPermission(),
         typeof DeviceOrientationEvent.requestPermission === 'function' ? DeviceOrientationEvent.requestPermission() : 'granted'])
