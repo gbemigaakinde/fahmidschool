@@ -5182,6 +5182,198 @@ async function loadPaymentHistory(pupilId, session, term) {
 // Make function globally available
 window.loadPaymentHistory = loadPaymentHistory;
 
+/* ── Record Payment: find one receipt by its number ───────────────────────── */
+// The receipt number is the document ID, so a search costs at most two reads:
+// the receipt itself, and the term record that notes whether it was cancelled.
+let receiptSearchRequest = 0;
+let receiptSearchShown = '';
+
+function readReceiptNumber(text) {
+  let value = String(text || '').toUpperCase()
+    .replace(/^\s*(RECEIPT\s*)?((NO|NUMBER)\b\.?|#)?\s*:?/, '')
+    .replace(/[\s#*]/g, '');                      // spaces from copying, * from some scanners
+  if (/^\d{8}/.test(value)) value = 'RCT' + value; // typed without the RCT at the front
+  return /^[A-Z0-9-]{8,60}$/.test(value) ? value : '';
+}
+
+const receiptEl = id => document.getElementById(id);
+const stillMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let receiptPress = null;                           // where the Find button was last pressed
+
+/* The result grows out of whatever asked for it, and folds back into it when dismissed. */
+function receiptMotion(card, from, leaving) {
+  if (!card?.animate || !from) return null;
+  const box = card.getBoundingClientRect();
+  const x = Math.round(Math.max(0, Math.min(box.width, from.x - box.left)));
+  const y = Math.round(from.y - box.top);
+  const reach = Math.ceil(Math.hypot(Math.max(x, box.width - x), Math.abs(y) + box.height));
+  const frames = stillMotion()
+    ? [{ opacity: 0 }, { opacity: 1 }]
+    : [{ opacity: 0, transformOrigin: `${x}px ${y}px`, transform: 'scale(.92)', clipPath: `circle(${Math.abs(y)}px at ${x}px ${y}px)` },
+       { opacity: 1, transformOrigin: `${x}px ${y}px`, transform: 'scale(1)', clipPath: `circle(${reach}px at ${x}px ${y}px)` }];
+  return card.animate(leaving ? frames.reverse() : frames, {
+    duration: stillMotion() ? 120 : leaving ? 220 : 380,
+    easing: 'cubic-bezier(.2,.8,.2,1)',
+    fill: leaving ? 'forwards' : 'none'
+  });
+}
+
+function centreOf(element) {
+  const r = element.getBoundingClientRect();
+  return { x: r.left + Math.min(r.width / 2, 90), y: r.top + r.height / 2 };
+}
+
+function setReceiptBusy(busy) {
+  const button = receiptEl('receipt-search-btn');
+  const box = receiptEl('receipt-search-result');
+  if (button) {
+    button.disabled = busy;
+    button.classList.toggle('is-busy', busy);
+    button.setAttribute('aria-busy', busy);
+  }
+  box?.classList.toggle('is-stale', busy);        // an older result is dimmed while the new one loads
+  if (box) box.inert = busy;
+}
+
+function showReceiptResult(html, from) {
+  const box = receiptEl('receipt-search-result');
+  box.innerHTML = html;
+  window.lucide?.createIcons();
+  const card = box.firstElementChild;
+  receiptMotion(card, from);
+  // On a phone the card can land below the fold, especially with the keyboard up.
+  if (from && window.matchMedia('(pointer: coarse)').matches) {
+    receiptEl('receipt-search-input').blur();
+    setTimeout(() => card.isConnected && card.scrollIntoView({ block: 'nearest', behavior: stillMotion() ? 'auto' : 'smooth' }), 400);
+  }
+}
+
+const receiptNote = (text, tone = '') =>
+  `<div class="rx-note ${tone}"><i data-lucide="${tone ? 'triangle-alert' : 'info'}" aria-hidden="true"></i><p>${text}</p></div>`;
+
+function receiptCardHTML(receiptNo, data, cancelled, unsure) {
+  const esc = AdminUI.esc;
+  const date = data.paymentDate
+    ? data.paymentDate.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
+    : 'Not recorded';
+  const methods = { cash: 'Cash', bank: 'Bank transfer', pos: 'POS / card', online: 'Online', cheque: 'Cheque' };
+  const context = [data.className, [data.term, data.session].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const fact = (label, value, cls = '') => `<div class="${cls}"><dt>${label}</dt><dd>${esc(value || 'Not recorded')}</dd></div>`;
+  return `
+    <article class="rx ${cancelled ? 'is-void' : ''}" aria-label="Receipt ${esc(receiptNo)}">
+      <header class="rx-head">
+        <div>
+          <h4>${esc(data.pupilName || 'Unknown pupil')}</h4>
+          <p>${esc(context)}</p>
+        </div>
+        <button type="button" class="rx-close" aria-label="Close this result"><i data-lucide="x" aria-hidden="true"></i></button>
+      </header>
+      <p class="rx-amount"><strong>${naira(data.amountPaid)}</strong>${cancelled ? '<span>Cancelled</span>' : ''}</p>
+      ${cancelled?.reason ? `<p class="rx-why">${esc(cancelled.reason)}</p>` : ''}
+      ${unsure ? '<p class="rx-why">Could not check whether this was cancelled. Open the receipt to confirm.</p>' : ''}
+      <dl class="rx-facts">
+        ${fact('Receipt number', receiptNo, 'rx-number')}
+        ${fact('Paid on', date)}
+        ${fact('Method', methods[data.paymentMethod] || data.paymentMethod)}
+      </dl>
+      <footer class="rx-foot">
+        <button type="button" class="rx-open">Open receipt<i data-lucide="arrow-up-right" aria-hidden="true"></i></button>
+      </footer>
+    </article>`;
+}
+
+/* Pass a number to refresh a result already on screen; leave it out to search what was typed. */
+async function searchReceipt(refresh, from) {
+  const input = receiptEl('receipt-search-input');
+  const box = receiptEl('receipt-search-result');
+  if (!input || !box) return;
+
+  const request = ++receiptSearchRequest;
+  const receiptNo = refresh || readReceiptNumber(input.value);
+  setReceiptBusy(false);
+  if (!receiptNo) {
+    receiptSearchShown = '';
+    showReceiptResult(receiptNote(input.value.trim()
+      ? 'That is not a full receipt number. It starts with RCT, followed by the date and more letters and digits.'
+      : 'Enter a receipt number first.'), from);
+    input.focus();
+    return;                                        // nothing is read for a number that cannot exist
+  }
+  if (!refresh) input.value = receiptNo;
+  setReceiptBusy(true);
+
+  try {
+    const doc = await db.collection('payment_transactions').doc(receiptNo).get();
+    if (request !== receiptSearchRequest) return;
+    if (!doc.exists) {
+      receiptSearchShown = '';
+      setReceiptBusy(false);
+      showReceiptResult(receiptNote(`No receipt has the number <strong>${AdminUI.esc(receiptNo)}</strong>. Check each character and try again.`), from);
+      return;
+    }
+    const data = doc.data();
+    let cancelled = data.reversed ? { reason: data.reversalReason } : null;
+    let unsure = false;
+    try {
+      const record = await window.finance._read('payments', window.finance.paymentDocId(data.pupilId, data.session, data.term));
+      cancelled = record?.cancelledReceipts?.[receiptNo] || cancelled;
+    } catch (error) {
+      console.warn('Could not check for cancellation:', error);
+      unsure = true;
+    }
+    if (request !== receiptSearchRequest) return;
+
+    receiptSearchShown = receiptNo;
+    setReceiptBusy(false);
+    showReceiptResult(receiptCardHTML(receiptNo, data, cancelled, unsure), from);
+    box.querySelector('.rx-open').addEventListener('click', () => printReceipt(receiptNo));
+    box.querySelector('.rx-close').addEventListener('click', () => {
+      input.value = '';
+      dismissReceiptResult();
+      input.focus({ preventScroll: true });
+    });
+  } catch (error) {
+    if (request !== receiptSearchRequest) return;
+    console.error('Receipt search failed:', error);
+    receiptSearchShown = '';
+    setReceiptBusy(false);
+    showReceiptResult(receiptNote(error.code === 'unavailable'
+      ? 'Could not search. Check your internet connection and try again.'
+      : 'Could not search for that receipt. Please try again.', 'is-bad'), from);
+  }
+}
+
+function dismissReceiptResult() {
+  const request = ++receiptSearchRequest;
+  receiptSearchShown = '';
+  setReceiptBusy(false);
+  const box = receiptEl('receipt-search-result');
+  const card = box?.firstElementChild;
+  if (!card) return;
+  const done = () => { if (request === receiptSearchRequest) box.innerHTML = ''; };
+  const motion = receiptMotion(card, centreOf(receiptEl('receipt-search-input')), true);
+  if (motion) motion.finished.then(done, done);
+  else done();
+}
+
+document.addEventListener('pointerdown', event => {
+  const button = event.target.closest?.('#receipt-search-btn');
+  receiptPress = button ? { x: event.clientX, y: event.clientY } : null;
+});
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'receipt-search-form') return;
+  event.preventDefault();
+  const input = receiptEl('receipt-search-input');
+  const typed = document.activeElement === input;   // Enter key or scanner
+  const from = !typed && receiptPress ? receiptPress : centreOf(typed ? input : receiptEl('receipt-search-btn'));
+  receiptPress = null;
+  searchReceipt(null, from);
+});
+// Clearing the box (the × on the field, or deleting the text) puts the result away too.
+document.addEventListener('input', event => {
+  if (event.target.id === 'receipt-search-input' && !event.target.value) dismissReceiptResult();
+});
+
 async function cancelPayment(receiptNo, button) {
   const reason = (prompt(`CANCEL RECEIPT ${receiptNo}\n\nThe amount will be added back to what the pupil owes. The receipt is kept and marked CANCELLED. This cannot be undone.\n\nWhy are you cancelling it?`) || '').trim();
   if (!reason) return;
@@ -5189,6 +5381,7 @@ async function cancelPayment(receiptNo, button) {
   try {
     const r = await window.finance.reversePayment(receiptNo, reason);
     window.showToast?.(r.warning || `Receipt ${receiptNo} cancelled. ₦${r.amount.toLocaleString()} added back to the balance.`, r.warning ? 'warning' : 'success', 9000);
+    if (receiptSearchShown === receiptNo) searchReceipt(receiptNo); // do not leave a stale "good" result on screen
     await loadPupilPaymentStatus();
   } catch (error) {
     window.showToast?.(`Could not cancel: ${error.message}`, 'danger', 8000);
