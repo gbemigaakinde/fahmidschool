@@ -97,6 +97,18 @@ const rejects = async (p, re) => { try { await p; } catch (e) { assert.match(e.m
 const rollTo = async (s, t, ids) => { setTerm(s, t); finance.clearFeeCache(); return sync(ids, 'rollover'); };
 
 (async () => {
+  await test('no admission session and no records: never billed for years of past terms', async () => {
+    seedPupil('p1', { admissionSession: undefined, admissionTerm: undefined }); setTerm('2026/2027', 'First Term');
+    let v = await both('p1', '2026/2027', 'First Term'); assert.strictEqual(v.arrears, 30000); assert.strictEqual(v.balance, 60000);
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    v = await both('p1'); assert.strictEqual(v.balance, 60000);
+    assert.strictEqual([...store.keys()].filter(k => k.startsWith('payments/')).length, 2);
+  });
+  await test('no admission session but older debt on record: still carried', async () => {
+    seedPupil('p1', { admissionSession: undefined, admissionTerm: undefined }); await sync(['p1'], 'ensure');
+    await rollTo('2025/2026', 'Third Term', ['p1']);
+    assert.strictEqual((await both('p1')).balance, 120000);
+  });
   await test('basic fee, part payment, full payment', async () => {
     seedPupil('p1'); await sync(['p1'], 'ensure');
     assert.strictEqual((await both('p1')).balance, 30000);
