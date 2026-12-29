@@ -1082,18 +1082,35 @@ function isEnrolled(p, session, term) {
   return true;
 }
 
+// Same rules as finance.inForce and finance.adjustmentFor in js/finance.js: a change to a class fee or a
+// pupil's adjustment applies from the term it was made in, never to earlier terms.
+const fromIndex = e => sessionStartYear(e.session) ? periodIndex(e.session, e.term) : 0;
+function inForce(history, session, term) {
+  if (!Array.isArray(history) || !history.length || !sessionStartYear(session)) return null;
+  const at = periodIndex(session, term);
+  return history.filter(e => fromIndex(e) <= at).sort((a, b) => fromIndex(a) - fromIndex(b)).pop() || null;
+}
+function adjustmentFor(p, session, term) {
+  const e = inForce(p.feeAdjustmentHistory, session, term);
+  return {
+    percent: Number(e ? e.percent : p.feeAdjustmentPercent) || 0,
+    amount: Number(e ? e.amount : p.feeAdjustmentAmount) || 0
+  };
+}
+
 function adjustedFee(p, baseFee, term, session) {
   const base = Math.max(0, Math.round(Number(baseFee) || 0));
   if (!isEnrolled(p, session, term)) return 0;
-  const percent = Number(p.feeAdjustmentPercent) || 0;
-  const fixed = Number(p.feeAdjustmentAmount) || 0;
+  const { percent, amount: fixed } = adjustmentFor(p, session, term);
   const afterPercent = Math.round(base + base * (percent / 100));
   return Math.max(0, Math.round(afterPercent + fixed));
 }
 
 // Same rule as finance.feeForTerm in js/finance.js: per-term fees, or one old flat total.
-function feeForTerm(feeData, term) {
+function feeForTerm(feeData, term, session) {
   if (!feeData) return null;
+  const version = inForce(feeData.feeHistory, session, term);
+  if (version) feeData = { terms: version.terms };
   const source = feeData.terms ? feeData.terms[term] : feeData;
   const total = Math.round(Number(source && source.total) || 0);
   return total > 0 ? total : null;
@@ -1218,6 +1235,19 @@ async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   return r.balance > 0 ? r.balance : 0 - naira(r.credit);
 }
 
+// Same rule as finance._beforeRecords in js/finance.js: with no admission session on file, a term older
+// than the last closed one is never billed unless something was recorded for the pupil that far back.
+async function beforeRecords(env, pupilId, session, term) {
+  const now = await cachedGet(env, 'settings/current');
+  if (!now || !sessionStartYear(now.data.session) || !TERM_NAMES.includes(now.data.term)) return false;
+  const at = periodIndex(session, term);
+  if (at >= periodIndex(now.data.session, now.data.term) - 1) return false;
+  if (await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term))) return false;
+  const rows = env.pays ? [...env.pays.values()] : await fsQuery(env, 'payments', [['pupilId', pupilId]]);
+  return !rows.some(r => r && r.data.pupilId === pupilId && sessionStartYear(r.data.session) &&
+    TERM_NAMES.includes(r.data.term) && periodIndex(r.data.session, r.data.term) <= at);
+}
+
 async function arrearsFor(env, pupilId, pupil, session, term, depth) {
   if (depth > MAX_CHAIN) return 0;
   const num = termNumber(term);
@@ -1226,6 +1256,7 @@ async function arrearsFor(env, pupilId, pupil, session, term, depth) {
   else { prevSession = session; prevTerm = TERM_NAMES[num - 2]; }
   if (pupil.admissionSession && sessionStartYear(pupil.admissionSession) &&
       periodIndex(prevSession, prevTerm) < periodIndex(pupil.admissionSession, pupil.admissionTerm || 'First Term')) return 0;
+  if (!sessionStartYear(pupil.admissionSession) && await beforeRecords(env, pupilId, prevSession, prevTerm)) return 0;
   return balanceAtEndOfTerm(env, pupilId, pupil, prevSession, prevTerm, depth + 1);
 }
 
@@ -1257,7 +1288,7 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
   const classId = (pay && pay.data.heldClassId) || (pupil.class && pupil.class.id);
   if (!classId) return none;
   const fee = await cachedGet(env, 'fee_structures/fee_' + classId);
-  const termFee = feeForTerm(fee && fee.data, term);
+  const termFee = feeForTerm(fee && fee.data, term, session);
   const enrolled = isEnrolled(pupil, session, term);
   const amountDue = enrolled && termFee !== null ? adjustedFee(pupil, termFee, term, session) : 0;
   // Arrears and credit carry on even when this term has no fee yet (same rule as js/finance.js).
@@ -1363,7 +1394,7 @@ async function financePayment(env, request, body) {
       creditIn = Math.max(0, -carry);
 
       const fee = await fsGet(env, 'fee_structures/fee_' + classId, txn);
-      const termFee = feeForTerm(fee && fee.data, term);
+      const termFee = feeForTerm(fee && fee.data, term, session);
       // With no fee set for this term, only money owed from earlier terms can be paid.
       if (termFee === null && isEnrolled(p, session, term) && arrears <= 0) {
         throw new HttpError(400, `No ${term} fee has been set for ${className || 'this class'}. Set it in Fee Management first.`);
@@ -1442,7 +1473,8 @@ async function financePayment(env, request, body) {
   return result;
 }
 
-// Cancels a wrongly entered payment. The receipt is kept and marked, never deleted.
+// Cancels a wrongly entered payment. The issued receipt is NEVER changed or deleted: the cancellation
+// is noted on the pupil's term record (cancelledReceipts).
 async function financeReverse(env, request, body) {
   env = withReadCache(env);
   const user = await requireUser(env, request, ['admin']);
@@ -1464,8 +1496,10 @@ async function financeReverse(env, request, body) {
   const payId = paymentDocId(pupilId, session, term);
   const done = await runTransaction(env, async (txn) => {
     const tx = await fsGet(env, 'payment_transactions/' + receiptNo, txn);
-    if (tx.data.reversed) throw new HttpError(409, 'This receipt has already been cancelled.');
     const rec = await fsGet(env, 'payments/' + payId, txn);
+    if (tx.data.reversed || (rec && rec.data.cancelledReceipts && rec.data.cancelledReceipts[receiptNo])) {
+      throw new HttpError(409, 'This receipt has already been cancelled.');
+    }
     if (!rec) throw new HttpError(409, 'The term record for this receipt is missing, so it cannot be cancelled here.');
     const x = rec.data;
     const amount = naira(tx.data.amountPaid);
@@ -1480,11 +1514,12 @@ async function financeReverse(env, request, body) {
     return {
       writes: [
         ...later,
-        wUpdate(env, 'payment_transactions/' + receiptNo, {
-          reversed: true, reversedAt: now, reversedBy: user.uid, reversedByEmail: user.email, reversalReason: reason
-        }),
         wUpdate(env, 'payments/' + payId, {
           totalPaid, balance: pos.balance, credit: pos.credit,
+          cancelledReceipts: {
+            ...(x.cancelledReceipts || {}),
+            [receiptNo]: { amount, reason, at: now, by: user.uid, byEmail: user.email }
+          },
           status: computeStatus(pos.totalDue, totalPaid, pos.arrears), updatedAt: now
         })
       ],
@@ -1542,12 +1577,12 @@ function randomId(len) {
   return Array.from(crypto.getRandomValues(new Uint8Array(len))).map(b => chars[b % chars.length]).join('');
 }
 
-async function feeFor(env, cache, classId, term) {
+async function feeFor(env, cache, classId, term, session) {
   if (!(classId in cache)) {
     const fee = await cachedGet(env, 'fee_structures/fee_' + classId);
     cache[classId] = fee ? fee.data : null;
   }
-  return feeForTerm(cache[classId], term);
+  return feeForTerm(cache[classId], term, session);
 }
 
 // All of a pupil's receipts in one query, however many terms need rebuilding.
@@ -1583,7 +1618,7 @@ async function closeTerm(env, pupilId, p, ps, pt, current, feeCache) {
   // using that class's fee for THIS term. Fee edits made while the term was running therefore count.
   const classId = p.class && p.class.id;
   const termClassId = (old && (old.data.heldClassId || old.data.classId)) || classId;
-  let baseFee = await feeFor(env, feeCache, termClassId, pt);
+  let baseFee = await feeFor(env, feeCache, termClassId, pt, ps);
   if (baseFee === null && old && usableNumber(old.data.baseFee)) baseFee = Math.max(0, Math.round(Number(old.data.baseFee)));
   if (baseFee === null) return 0;          // never priced and no fee set: nothing to record
 
@@ -1723,7 +1758,7 @@ async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user
   // Graduating after the new session began: close what they owe, but do not bill them for it.
   if (leaving) return { pupilId, outcome: 'skipped', reason: 'leaving the school', repaired };
 
-  const baseFee = await feeFor(env, feeCache, classId, term);
+  const baseFee = await feeFor(env, feeCache, classId, term, session);
   const enrolled = isEnrolled(p, session, term);
   if (!enrolled || baseFee === null) {
     // A term that is running again (the school term was set back) is no longer history.
