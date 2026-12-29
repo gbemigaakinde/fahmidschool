@@ -373,6 +373,7 @@ async function gatherFinancialData() {
     const cancelled = await window.finance.cancelledReceipts({ session, term });
     const transactions = [];
     const paymentMethods = {};
+    const methodNames = { cash: 'Cash', bank: 'Bank Transfer', pos: 'POS / Card', online: 'Online Payment', cheque: 'Cheque' };
     
     transactionsSnap.forEach(doc => {
       const tx = doc.data();
@@ -383,11 +384,11 @@ async function gatherFinancialData() {
         pupilId: tx.pupilId,
         pupilName: tx.pupilName,
         amount: tx.amountPaid || 0,
-        method: tx.paymentMethod || 'Cash',
+        method: methodNames[tx.paymentMethod] || tx.paymentMethod || 'Cash',
         date: tx.paymentDate ? tx.paymentDate.toDate() : null
       });
       
-      const method = tx.paymentMethod || 'Cash';
+      const method = methodNames[tx.paymentMethod] || tx.paymentMethod || 'Cash';
       paymentMethods[method] = (paymentMethods[method] || 0) + 1;
     });
     

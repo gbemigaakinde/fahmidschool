@@ -1000,6 +1000,7 @@ async function loadAllPaymentHistory(pupilId) {
         const current = data.status !== 'alumni' && data.isActive !== false;
         if (current) group(settings.session, settings.term);   // shown even before its first payment
 
+        const methods = { cash: 'Cash', bank: 'Bank Transfer', pos: 'POS / Card', online: 'Online Payment', cheque: 'Cheque' };
         const row = txn => {
             const date = txn.paymentDate
                 ? txn.paymentDate.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -1014,7 +1015,7 @@ async function loadAllPaymentHistory(pupilId) {
                     <span class="pf-tile" aria-hidden="true"><i data-lucide="${txn.reversed ? 'x' : 'receipt-text'}"></i></span>
                     <div class="pf-what">
                         <span class="pf-amt">${pfMoney(txn.amountPaid)}</span>
-                        <span>${pfEsc(txn.term || 'Term not recorded')}, ${date}, ${pfEsc(txn.paymentMethod || 'Cash')}</span>
+                        <span>${pfEsc(txn.term || 'Term not recorded')}, ${date}, ${pfEsc(methods[txn.paymentMethod] || txn.paymentMethod || 'Cash')}</span>
                         ${no ? `<span class="pf-no">Receipt ${no}</span>` : ''}
                         ${after}
                     </div>
