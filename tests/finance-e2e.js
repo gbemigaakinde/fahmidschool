@@ -109,6 +109,34 @@ const rollTo = async (s, t, ids) => { setTerm(s, t); finance.clearFeeCache(); re
     await rollTo('2025/2026', 'Third Term', ['p1']);
     assert.strictEqual((await both('p1')).balance, 120000);
   });
+  await test('left, came back years later: the missed terms are never billed, the old debt is', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 10000);              // owes 20000
+    put('pupils/p1', { ...getDoc('pupils/p1').data, exitSession: '2025/2026', exitTerm: 'First Term' });
+    await rollTo('2025/2026', 'Second Term', ['p1']); await pay('p1', 5000);            // owes 15000
+    setTerm('2029/2030', 'Second Term'); finance.clearFeeCache();
+    const away = finance.awayPeriod('2025/2026', 'First Term', SETTINGS);
+    assert.deepStrictEqual(away, { fromSession: '2025/2026', fromTerm: 'Second Term', toSession: '2029/2030', toTerm: 'First Term' });
+    put('pupils/p1', { ...getDoc('pupils/p1').data, exitSession: null, exitTerm: 'Third Term', awayPeriods: [away] });
+    await sync(['p1']);
+    let v = await both('p1'); assert.strictEqual(v.arrears, 15000); assert.strictEqual(v.balance, 45000);
+    await pay('p1', 45000); assert.strictEqual((await both('p1')).balance, 0);
+    await rollTo('2029/2030', 'Third Term', ['p1']); assert.strictEqual((await both('p1')).balance, 30000);
+  });
+  await test('came back the next term: nothing was missed, so no break is saved', async () => {
+    assert.strictEqual(finance.awayPeriod('2025/2026', 'First Term', { session: '2025/2026', term: 'Second Term' }), null);
+    assert.strictEqual(finance.awayPeriod('2025/2026', 'Third Term', { session: '2026/2027', term: 'First Term' }), null);
+  });
+  await test('paid, then marked as left before that term: the money stays as a credit', async () => {
+    seedPupil('p1'); await sync(['p1'], 'ensure'); await pay('p1', 30000);
+    await rollTo('2025/2026', 'Second Term', ['p1']); await pay('p1', 30000);
+    put('pupils/p1', { ...getDoc('pupils/p1').data, exitSession: '2025/2026', exitTerm: 'First Term' });
+    await sync(['p1']);
+    let v = await both('p1'); assert.strictEqual(v.balance, 0); assert.strictEqual(v.credit, 30000);
+    const d = getDoc('payments/p1_2025-2026_Second Term').data;
+    assert.strictEqual(d.amountDue, 0, 'the bill must be withdrawn'); assert.strictEqual(d.credit, 30000);
+    await rollTo('2026/2027', 'First Term', ['p1']);
+    v = await both('p1'); assert.strictEqual(v.credit, 30000); assert.strictEqual(v.balance, 0);
+  });
   await test('basic fee, part payment, full payment', async () => {
     seedPupil('p1'); await sync(['p1'], 'ensure');
     assert.strictEqual((await both('p1')).balance, 30000);
