@@ -164,6 +164,7 @@ export default {
         case '/results/class-stats': return reply(200, await resultsClassStats(env, request, body));
         case '/finance/payment':    return reply(200, await financePayment(env, request, body));
         case '/finance/reverse':    return reply(200, await financeReverse(env, request, body));
+        case '/finance/verify':     return reply(200, await financeVerify(env, request, body));
         case '/finance/sync':       return reply(200, await financeSync(env, request, body));
         case '/admin/create-user':  return reply(200, await adminCreateUser(env, request, body));
         case '/admin/delete-user':  return reply(200, await adminDeleteUser(env, request, body));
@@ -1499,6 +1500,39 @@ async function financePayment(env, request, body) {
     console.error('could not refresh later terms', pupilId, e && e.message);
   }
   return result;
+}
+
+// Looks one receipt up for an admin. The number may come from a camera or a keyboard, so it is
+// treated as untrusted text. Read only: the server alone decides whether the receipt stands.
+async function financeVerify(env, request, body) {
+  rateLimit(request, 'receipt-verify', 60, 60 * 1000);
+  const user = await requireUser(env, request, ['admin']);
+  const receiptNo = typeof body.receiptNo === 'string' ? body.receiptNo : '';
+  // No slashes or dots, so the text can never point at another record.
+  if (!/^[A-Z0-9-]{8,60}$/.test(receiptNo)) throw new HttpError(400, 'That is not a receipt number.');
+
+  const found = await fsGet(env, 'payment_transactions/' + receiptNo);
+  console.log('receipt check', user.uid, receiptNo, found ? 'found' : 'not found');
+  if (!found) return { ok: true, found: false, receiptNo };
+
+  const t = found.data;
+  const record = await fsGet(env, 'payments/' + paymentDocId(t.pupilId, t.session, t.term));
+  const noted = record && record.data.cancelledReceipts && record.data.cancelledReceipts[receiptNo];
+  const cancelled = noted || (t.reversed ? { reason: t.reversalReason, at: t.reversedAt } : null);
+  const iso = v => (v instanceof Date ? v.toISOString() : typeof v === 'string' ? v : null);
+  // "Valid" needs the receipt to agree with its own number and to have its term record.
+  const status = cancelled ? 'cancelled' : record && t.receiptNo === receiptNo ? 'valid' : 'unconfirmed';
+
+  return {
+    ok: true, found: true, receiptNo, status,
+    cancelReason: (cancelled && cancelled.reason) || '',
+    cancelledAt: cancelled ? iso(cancelled.at) : null,
+    // Only what the screen shows. Notes, balances and staff details stay on the server.
+    receipt: {
+      pupilName: t.pupilName || '', className: t.className || '', term: t.term || '', session: t.session || '',
+      amountPaid: Number(t.amountPaid) || 0, paymentMethod: t.paymentMethod || '', paymentDate: iso(t.paymentDate)
+    }
+  };
 }
 
 // Cancels a wrongly entered payment. The issued receipt is NEVER changed or deleted: the cancellation
