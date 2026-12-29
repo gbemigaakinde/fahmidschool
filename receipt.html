@@ -65,6 +65,8 @@
     .stamp strong{display:block;font-size:17px;letter-spacing:.12em;text-transform:uppercase}
     .stamp span{font-size:10.5px}
     .stamp--part{color:#b3262e}
+    .stamp--void{color:#b3262e;border-width:5px}
+    .stamp--void strong{font-size:24px}
     .sign{margin-top:30px;border-top:1px solid #23221f;padding-top:4px;text-align:center;font-size:10.5px}
     .barcode{display:block;width:100%;height:46px;margin:18px 0 4px}
     .foot{text-align:center}
@@ -250,7 +252,10 @@
 
     function has(v) { return v !== undefined && v !== null; }
 
-    function renderReceipt(data) {
+    var METHODS = { cash: 'Cash', bank: 'Bank Transfer', pos: 'POS / Card', online: 'Online Payment', cheque: 'Cheque' };
+
+    /* cancelled = null for a good receipt, or { at } when the school has cancelled it. */
+    function renderReceipt(data, cancelled) {
       var paidOn = data.paymentDate ? data.paymentDate.toDate() : null;
       // Everything printed comes from the receipt as issued, never from today's date or today's records.
       var day = paidOn ? paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lagos' }) : '-';
@@ -270,7 +275,7 @@
       setText('amount-words', amountInWords(amount));
       setText('receipt-term', data.term || '-');
       setText('receipt-session', data.session || '-');
-      setText('payment-method', data.paymentMethod || 'Cash');
+      setText('payment-method', METHODS[data.paymentMethod] || data.paymentMethod || 'Cash');
       setText('amount-paid-display', money(amount));
       setText('this-payment', money(amount));
       setText('balance-remaining', money(balance));
@@ -289,9 +294,15 @@
         byId('notes-row').hidden = false;
       }
 
-      byId('stamp').classList.toggle('stamp--part', balance > 0);
-      setText('stamp-title', balance > 0 ? 'Part payment' : 'Paid in full');
-      setText('stamp-date', paidOn ? paidOn.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }) : '');
+      // A cancelled receipt must never carry a "paid" stamp, even in a screenshot of this part alone.
+      var shortDay = function (when) {
+        return when && when.toDate ? when.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }) : '';
+      };
+      byId('stamp').classList.toggle('stamp--part', !cancelled && balance > 0);
+      byId('stamp').classList.toggle('stamp--void', !!cancelled);
+      setText('stamp-title', cancelled ? 'Cancelled' : balance > 0 ? 'Part payment' : 'Paid in full');
+      setText('stamp-date', cancelled ? (cancelled.at ? 'on ' + shortDay(cancelled.at) : 'Not valid') : shortDay(data.paymentDate));
+      byId('void-notice').hidden = !cancelled;
       setText('generated-date', day);
 
       document.title = 'Receipt ' + (data.receiptNo || receiptNo);
@@ -334,8 +345,9 @@
         var data = doc.data();
         // A cancellation is noted on the term record. The receipt itself is shown exactly as issued.
         return finance._read('payments', finance.paymentDocId(data.pupilId, data.session, data.term)).then(function(record) {
-          renderReceipt(data);
-          byId('void-notice').hidden = !(data.reversed || (record && record.cancelledReceipts && record.cancelledReceipts[data.receiptNo || receiptNo]));
+          var noted = record && record.cancelledReceipts && record.cancelledReceipts[data.receiptNo || receiptNo];
+          // Receipts cancelled long ago carry the mark on the receipt itself.
+          renderReceipt(data, noted || (data.reversed ? { at: data.reversedAt } : null));
           document.fonts.ready.then(preparePage);
         });
       }).catch(function(error) {
