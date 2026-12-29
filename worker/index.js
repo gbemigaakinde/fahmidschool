@@ -1068,8 +1068,15 @@ function position(amountDue, carry, totalPaid) {
   };
 }
 
+// Same rule as finance.awayAt in js/finance.js: the terms between leaving and coming back are never billed.
+function awayAt(p, session, term) {
+  const at = periodIndex(session, term);
+  return ((p && p.awayPeriods) || []).find(a => a &&
+    at >= periodIndex(a.fromSession, a.fromTerm) && at <= periodIndex(a.toSession, a.toTerm)) || null;
+}
+
 function isEnrolled(p, session, term) {
-  if (!p) return false;
+  if (!p || awayAt(p, session, term)) return false;
   const n = termNumber(term), idx = periodIndex(session, term);
   const admTerm = p.admissionTerm || 'First Term';
   if (p.admissionSession && sessionStartYear(p.admissionSession)) {
@@ -1142,7 +1149,7 @@ function departedPosition(records, pupil, session, term, current) {
     .filter(r => sessionStartYear(r.session) && TERM_NAMES.includes(r.term))
     .map(r => ({ r, i: at(r.session, r.term) }))
     .filter(x => x.i <= limit);
-  const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx).sort((a, b) => b.i - a.i)[0];
+  const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx && !awayAt(pupil, x.r.session, x.r.term)).sort((a, b) => b.i - a.i)[0];
   if (!last) return null;          // nothing was ever billed, so nothing can be shown as owed
 
   const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
@@ -1203,24 +1210,32 @@ function afterExit(p, session, term) {
   return periodIndex(session, term) > exit && exit >= joined;
 }
 
-// After they left nothing more is billed, so what is carried is the exit term's figure less whatever
-// was paid since. Stored balances of later records are not trusted: the exit term can still be
-// corrected (term set back, fee repaired) after those records were written.
-async function carryAfterExit(env, pupilId, p, session, term, depth) {
-  const atExit = await balanceAtEndOfTerm(env, pupilId, p, p.exitSession, p.exitTerm || 'Third Term', depth + 1);
-  const from = periodIndex(p.exitSession, p.exitTerm || 'Third Term'), to = periodIndex(session, term);
+// Same rule as finance._carryUnbilled: after they left (or while away) nothing is billed, so what is
+// carried is the figure of the last term attended less whatever was paid since. Stored balances of the
+// unbilled terms are not trusted: the last attended term can still be corrected after they were written.
+async function carryUnbilled(env, pupilId, p, session, term, lastSession, lastTerm, depth) {
+  const from = periodIndex(lastSession, lastTerm), to = periodIndex(session, term);
+  const joined = sessionStartYear(p.admissionSession) ? periodIndex(p.admissionSession, p.admissionTerm || 'First Term') : -Infinity;
+  const atLast = from < joined ? 0 : await balanceAtEndOfTerm(env, pupilId, p, lastSession, lastTerm, depth + 1);
   let paid = 0;
   for (let q = { session, term }; q && periodIndex(q.session, q.term) > from && periodIndex(q.session, q.term) <= to;
        q = previousPeriod(q.session, q.term)) {
     const r = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, q.session, q.term));
     if (r) paid += naira(r.data.totalPaid);
   }
-  return atExit - paid;
+  return atLast - paid;
 }
 
 async function balanceAtEndOfTerm(env, pupilId, pupil, session, term, depth) {
   if (depth > MAX_CHAIN) return 0;
-  if (afterExit(pupil, session, term)) return carryAfterExit(env, pupilId, pupil, session, term, depth);
+  const away = awayAt(pupil, session, term);
+  if (away) {
+    const before = previousPeriod(away.fromSession, away.fromTerm);
+    return carryUnbilled(env, pupilId, pupil, session, term, before.session, before.term, depth);
+  }
+  if (afterExit(pupil, session, term)) {
+    return carryUnbilled(env, pupilId, pupil, session, term, pupil.exitSession, pupil.exitTerm || 'Third Term', depth);
+  }
   const pay = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
   const stored = pay ? pay.data.balance : undefined;
   const n = Number(stored);
@@ -1280,7 +1295,7 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
   // A CLOSED term is frozen at what was recorded for it (same rule as js/finance.js).
   const cur = await cachedGet(env, 'settings/current');
   if (cur && sessionStartYear(cur.data.session) && TERM_NAMES.includes(cur.data.term) &&
-      periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term) && !afterExit(pupil, session, term)) {
+      periodIndex(session, term) < periodIndex(cur.data.session, cur.data.term) && !afterExit(pupil, session, term) && !awayAt(pupil, session, term)) {
     const d = await payGet(env, pupilId, 'payments/' + paymentDocId(pupilId, session, term));
     const ok = v => v !== undefined && v !== null && v !== '' && !isNaN(Number(v));
     if (d && ok(d.data.balance) && ok(d.data.totalDue) && ok(d.data.totalPaid)) {
@@ -1308,8 +1323,8 @@ async function outstanding(env, pupilId, pupil, session, term, depth) {
   const amountDue = enrolled && termFee !== null ? adjustedFee(pupil, termFee, term, session) : 0;
   // Arrears and credit carry on even when this term has no fee yet (same rule as js/finance.js).
   const carry = await arrearsFor(env, pupilId, pupil, session, term, depth);
-  if (!enrolled && carry === 0) return none;
   const totalPaid = pay ? naira(pay.data.totalPaid) : 0;
+  if (!enrolled && carry === 0 && totalPaid === 0) return none;
   return position(amountDue, carry, totalPaid);
 }
 
@@ -1682,8 +1697,8 @@ async function openTerms(env, pupilId, p, session, term, current) {
     if (!isEnrolled(p, prev.session, prev.term)) {
       // Terms after a pupil left are passed over, so the term they left in still gets closed.
       // Terms before they joined end the search.
-      const left = sessionStartYear(p.exitSession) &&
-        periodIndex(prev.session, prev.term) > periodIndex(p.exitSession, p.exitTerm || 'Third Term');
+      const left = awayAt(p, prev.session, prev.term) || (sessionStartYear(p.exitSession) &&
+        periodIndex(prev.session, prev.term) > periodIndex(p.exitSession, p.exitTerm || 'Third Term'));
       if (!left) break;
       leftGap = true;
       continue;
@@ -1738,7 +1753,7 @@ async function refreshLaterTerms(env, pupilId, p, session, term) {
   for (const rec of later) {
     const x = rec.data, path = 'payments/' + paymentDocId(pupilId, x.session, x.term);
     const carry = await arrearsFor(env, pupilId, p, x.session, x.term, 0);
-    const amountDue = afterExit(p, x.session, x.term) ? 0
+    const amountDue = afterExit(p, x.session, x.term) || awayAt(p, x.session, x.term) ? 0
       : usableNumber(x.amountDue) ? naira(x.amountDue) : naira(x.totalDue - x.arrears);
     const { totalPaid, ...pos } = position(amountDue, carry, naira(x.totalPaid));
     if (naira(x.arrears) === pos.arrears && naira(x.creditIn) === pos.creditIn &&
@@ -1774,8 +1789,18 @@ async function syncCurrentTerm(env, pupilId, session, term, mode, feeCache, user
   const baseFee = await feeFor(env, feeCache, classId, term, session);
   const enrolled = isEnrolled(p, session, term);
   if (!enrolled || baseFee === null) {
-    // A term that is running again (the school term was set back) is no longer history.
-    if (existing && existing.data.sealedAt) {
+    if (existing && !enrolled) {
+      // Billed, then marked as not attending this term: withdraw the bill. Anything already paid
+      // becomes a credit, and an older debt stays.
+      const { totalPaid, ...pos } = position(0, await arrearsFor(env, pupilId, p, session, term, 0), naira(existing.data.totalPaid));
+      const data = {
+        adjustedFee: 0, ...pos, status: computeStatus(pos.totalDue, totalPaid, pos.arrears),
+        updatedAt: new Date(), sealedAt: null
+      };
+      await fsCommit(env, [wUpdate(env, id, data, existing.updateTime)]);
+      paySaved(env, id, data);
+    } else if (existing && existing.data.sealedAt) {
+      // A term that is running again (the school term was set back) is no longer history.
       await fsCommit(env, [wUpdate(env, id, { sealedAt: null }, existing.updateTime)]);
       paySaved(env, id, { sealedAt: null });
     }
