@@ -668,8 +668,9 @@
     picker.addEventListener('click', function (e) {
       var b = e.target.closest('[data-go]'); if (!b) return;
       var to = +b.getAttribute('data-go');
+      var dir = to > deck.index ? 1 : -1;
+      showClass(to, dir);   /* first, so the highlight glides across as the list folds away */
       closePicker(true);
-      showClass(to, to > deck.index ? 1 : -1);
     });
     root.querySelector('.dxs-nav').addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && pickerOpen()) { e.stopPropagation(); closePicker(true); }
@@ -698,47 +699,88 @@
   var pickerAnim = null;
   function pickerOpen() { var j = document.querySelector('.dxs-jump'); return !!j && j.getAttribute('aria-expanded') === 'true'; }
 
-  /* The list grows out of the Jump to class button and folds back into it: it starts with the
-     button's exact outline, in the button's place, then glides up while it widens to full size. */
+  /* The list starts as a patch exactly the size of the words "Jump to class", lying on them,
+     then lifts and opens out to full size. Closing is the same journey backwards. */
   function glide(picker, jump, opening) {
-    var from = null;
+    var from = null, inside = Array.prototype.slice.call(picker.children), seen = null;
     if (pickerAnim) {   /* turned round half-way: carry on from what is on screen */
       var cs = getComputedStyle(picker);
-      from = { transform: cs.transform, clipPath: cs.clipPath, opacity: cs.opacity };
+      from = { transform: cs.transform, opacity: cs.opacity };
+      if (inside[0]) seen = getComputedStyle(inside[0]).opacity;
       pickerAnim.cancel(); pickerAnim = null;
     }
+    inside.forEach(function (el) { el.getAnimations && el.getAnimations().forEach(function (x) { if (x.id === 'dxs-ink') x.cancel(); }); });
     if (reduced() || !picker.animate) return null;
-    var p = picker.getBoundingClientRect(), j = jump.getBoundingClientRect();
-    var shut = {
-      transform: 'translateY(' + (j.bottom - p.bottom) + 'px)',
-      clipPath: 'inset(' + Math.max(0, p.height - j.height) + 'px ' + Math.max(0, p.right - j.right) + 'px 0px ' + Math.max(0, j.left - p.left) + 'px round 0px)',
-      opacity: 0
-    };
-    var open = { transform: 'translateY(0px)', clipPath: 'inset(0px 0px 0px 0px round 14px)', opacity: 1 };
-    var frames = opening
-      ? [from || shut, { opacity: 1, offset: .3 }, open]
-      : [from || open, { opacity: 1, offset: .7 }, shut];
-    pickerAnim = picker.animate(frames, { duration: opening ? 340 : 240, easing: 'cubic-bezier(.22,.9,.28,1)', fill: opening ? 'none' : 'forwards' });
+
+    var words = document.createRange(); words.selectNodeContents(jump);
+    var w = words.getBoundingClientRect(), box = jump.getBoundingClientRect();
+    /* offset* ignores transforms, so these are right even in the middle of a move */
+    var dx = jump.offsetLeft + (w.left - box.left) + w.width / 2 - (picker.offsetLeft + picker.offsetWidth / 2);
+    var dy = jump.offsetTop + (w.top - box.top) + w.height / 2 - (picker.offsetTop + picker.offsetHeight / 2);
+    var shut = { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + (w.width / picker.offsetWidth) + ', ' + (w.height / picker.offsetHeight) + ')', opacity: 0 };
+    var open = { transform: 'translate(0px, 0px) scale(1, 1)', opacity: 1 };
+    var time = { duration: opening ? 400 : 300, easing: opening ? 'cubic-bezier(.3,.7,.2,1)' : 'cubic-bezier(.45,0,.25,1)', fill: 'both' };
+
+    /* the names stay out of sight while the patch is still small, so they are never seen squashed */
+    inside.forEach(function (el) {
+      var ink = el.animate(opening
+        ? [{ opacity: seen === null ? 0 : seen }, { opacity: seen === null ? 0 : seen, offset: .2 }, { opacity: 1, offset: .75 }, { opacity: 1 }]
+        : [{ opacity: seen === null ? 1 : seen }, { opacity: 0, offset: .6 }, { opacity: 0 }], time);
+      ink.id = 'dxs-ink';
+      if (opening) ink.onfinish = function () { ink.cancel(); };
+    });
+    pickerAnim = picker.animate(opening
+      ? [from || shut, { opacity: 1, offset: .12 }, open]
+      : [from || open, { opacity: 1, offset: .8 }, shut], time);
     return pickerAnim;
   }
 
+  /* The dark highlight is a second copy of the list, in white writing, cut down to one cell.
+     Moving the cut glides the highlight, and the names stay readable all the way across. */
+  function markCurrent(instant) {
+    var picker = $('dxs-picker'); if (!picker || picker.hidden) return;
+    var lit = picker.querySelector('.dxs-lit'), buttons = picker.querySelectorAll('[data-go]');
+    var cur = buttons[deck.index]; if (!lit || !cur) return;
+    buttons.forEach(function (b, i) {
+      if (i === deck.index) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      var s = lit.children[i];
+      s.style.left = b.offsetLeft + 'px'; s.style.top = b.offsetTop + 'px';
+      s.style.width = b.offsetWidth + 'px'; s.style.height = b.offsetHeight + 'px';
+    });
+    var last = buttons[buttons.length - 1];
+    var w = picker.clientWidth, h = last.offsetTop + last.offsetHeight + 6;
+    lit.style.width = w + 'px'; lit.style.height = h + 'px';
+    if (instant) lit.style.transition = 'none';
+    lit.style.clipPath = 'inset(' + cur.offsetTop + 'px ' + (w - cur.offsetLeft - cur.offsetWidth) + 'px ' +
+      (h - cur.offsetTop - cur.offsetHeight) + 'px ' + cur.offsetLeft + 'px round 8px)';
+    if (instant) { void lit.offsetWidth; lit.style.transition = ''; }
+    /* bring the class into view by scrolling the list only, so the page stays put */
+    var top = cur.offsetTop, bottom = top + cur.offsetHeight;
+    if (instant) picker.scrollTop = Math.max(0, top - (picker.clientHeight - cur.offsetHeight) / 2);
+    else if (top < picker.scrollTop + 6 || bottom > picker.scrollTop + picker.clientHeight - 6) {
+      picker.scrollTo({ top: Math.max(0, top - (picker.clientHeight - cur.offsetHeight) / 2), behavior: reduced() ? 'auto' : 'smooth' });
+    }
+  }
+  window.addEventListener('resize', function () { if (pickerOpen()) markCurrent(true); });
+
   function openPicker() {
     var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
+    var tone = function (it) { return it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep : ''; };
     picker.innerHTML = deck.items.map(function (it, i) {
-      return '<button type="button" data-go="' + i + '" class="is-' + it.kind + '"' + (i === deck.index ? ' aria-current="true"' : '') +
-        ' style="' + (it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep : '') + '">' + esc(it.name) + '</button>';
-    }).join('');
+      return '<button type="button" data-go="' + i + '" class="is-' + it.kind + '" style="' + tone(it) + '">' + esc(it.name) + '</button>';
+    }).join('') + '<div class="dxs-lit" aria-hidden="true">' + deck.items.map(function (it) {
+      return '<span class="is-' + it.kind + '">' + esc(it.name) + '</span>';
+    }).join('') + '</div>';
     picker.hidden = false;
     picker.inert = false;
     jump.setAttribute('aria-expanded', 'true');
+    markCurrent(true);
     var cur = picker.querySelector('[aria-current]');
-    if (cur) {   /* scroll the list only, so the page stays put */
-      picker.scrollTop = Math.max(0, cur.offsetTop - (picker.clientHeight - cur.offsetHeight) / 2);
-      cur.focus({ preventScroll: true });
-    }
-    if (picker.getBoundingClientRect().top < 72) picker.scrollIntoView({ block: 'nearest' });
+    if (cur) cur.focus({ preventScroll: true });
+    /* offsetTop, not the on-screen box, which may still be shrunk by a closing move */
+    if (picker.offsetParent.getBoundingClientRect().top + picker.offsetTop < 72) picker.scrollIntoView({ block: 'nearest' });
     var a = glide(picker, jump, true);
-    if (a) a.onfinish = function () { pickerAnim = null; };
+    if (a) a.onfinish = function () { a.cancel(); pickerAnim = null; };
   }
   function closePicker(refocus) {
     var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
@@ -778,6 +820,7 @@
     if (to === deck.index) return;
     var p = deck.paper, old = p && !reduced() ? p.snapshot() : null;
     deck.index = to;
+    markCurrent();
     printSheet();
     if (!p) return;
     p.fresh(dir < 0 ? -3.5 : 3.5);
