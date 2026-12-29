@@ -1325,11 +1325,11 @@
     </div>
 
     <div class="subsection">
-      <h3>Generating missing payment records</h3>
-      <p>The <strong>Generate All Missing Payment Records</strong> button (at the bottom of the page) is a maintenance tool. It scans all pupils and creates payment records for any pupil who does not yet have one for the current term. It also calculates and adds any arrears they owe from previous terms.</p>
+      <h3>Migrate Arrears</h3>
+      <p>Changing the term or session carries balances and credits forward on its own. The <strong>Migrate Arrears</strong> button (at the bottom of the page) is only needed if you were told some pupils could not be updated. It creates any missing record for the current term and carries unpaid balances and credits into it.</p>
       <div class="callout callout-success">
         <span class="callout-icon">✅</span>
-        <div class="callout-text">This is completely safe to run at any time. It will never overwrite or delete existing payment data — it only fills in gaps.</div>
+        <div class="callout-text">Safe to run again. Payments already recorded are kept, and closed terms are not re-priced.</div>
       </div>
     </div>
 
@@ -1677,7 +1677,7 @@
 
     <div class="subsection">
       <h3>Arrears Management</h3>
-      <p>The <strong>Migrate Arrears from Previous Session</strong> button recalculates unpaid balances from the previous session and applies them as arrears in the new session. Run this once after starting a new session if arrears were not automatically carried forward.</p>
+      <p>Balances and credits are carried forward automatically when the term or session changes. If you are told some pupils could not be updated, use <strong>Migrate Arrears</strong> at the bottom of <strong>Fee Management</strong>.</p>
     </div>
 
     <div class="subsection">
@@ -1841,9 +1841,9 @@
             </tr>
             <tr>
               <td style="font-weight:700; color:#0f172a; white-space:nowrap;">11</td>
-              <td><strong>Generate missing payment records</strong></td>
+              <td><strong>Check the arrears carried forward</strong></td>
               <td style="white-space:nowrap;">Fee Management</td>
-              <td>Click "Generate All Missing Payment Records" to ensure every pupil has a First Term payment record in the new session.</td>
+              <td>Open Outstanding Fees and confirm the balances. If you were told some pupils could not be updated, click "Migrate Arrears".</td>
             </tr>
             <tr>
               <td style="font-weight:700; color:#0f172a; white-space:nowrap;">12</td>

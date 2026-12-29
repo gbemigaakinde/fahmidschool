@@ -54,14 +54,14 @@
     <script src="js/api.js?v=20261205"></script>
     <script src="js/archive-client.js?v=20261221"></script>
     <script src="js/report-freeze.js?v=20270107"></script>
-    <script src="js/finance.js?v=20270506"></script>
+    <script src="js/finance.js?v=20270508"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/pupils-export.js?v=20270122"></script>
     <script src="js/result-locking.js?v=20261129"></script>
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270506"></script>
+    <script src="js/admin.js?v=20270508"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20270502"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
@@ -1325,17 +1325,17 @@
 
             <!-- Bulk Operations -->
             <div class="form-section">
-                <h3><i data-lucide="layers"></i> Bulk Operations</h3>
+                <h3><i data-lucide="arrow-right-left"></i> Carry over arrears</h3>
                 <p class="form-note">
-                    Generate payment records for all pupils who don't have them yet. Preserves all existing payment data.
+                    Changing the term or session does this automatically. Run it only if you were told some pupils could not be updated.
                 </p>
-                <button id="bulk-generate-btn" class="btn btn-block" onclick="ensureAllPupilsHavePaymentRecords()">
-                    <i data-lucide="database"></i>
-                    Generate All Missing Payment Records
+                <button id="migrate-arrears-btn" class="btn btn-block" onclick="migrateArrearsToNewSession()">
+                    <i data-lucide="arrow-right-left"></i>
+                    Migrate Arrears
                 </button>
                 <div class="form-callout">
-                    <strong>What this does:</strong> Creates payment records for pupils who don't have them ·
-                    Calculates and applies arrears · Preserves existing data · 100% safe to run
+                    <strong>What this does:</strong> Creates any missing record for this term ·
+                    Carries unpaid balances and credits forward · Keeps every payment · Safe to run again
                 </div>
             </div>
         </section>
@@ -1908,26 +1908,6 @@
                             </button>
                         </div>
                     </section>
-
-                    <!-- Arrears -->
-                    <section class="sx-panel" aria-labelledby="sx-h-arrears">
-                        <div class="sx-panel-head">
-                            <div>
-                                <h3 id="sx-h-arrears">Carry over arrears</h3>
-                                <p>Run this once after starting a new session.</p>
-                            </div>
-                        </div>
-                        <div class="sx-panel-body">
-                            <p class="form-note" style="margin-bottom:1.25rem;">
-                                Finds every unpaid balance from the previous session and adds it to the current payment records.
-                            </p>
-                            <button id="migrate-arrears-btn" class="btn btn-warning btn-block" onclick="migrateArrearsToNewSession()">
-                                <i data-lucide="arrow-right-left"></i>
-                                Migrate arrears
-                            </button>
-                            <p class="sx-note">Safe to run again. If arrears already show &#8358;0, nothing changes.</p>
-                        </div>
-                    </section>
                 </div>
             </div>
 
@@ -2001,9 +1981,9 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
     <script src="session-cache.js?v=20261129"></script>
-    <script src="js/button-loader.js?v=20261129"></script>
+    <script src="js/button-loader.js?v=20270508"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <script src="js/financial-report-generator.js?v=20270506"></script>
+    <script src="js/financial-report-generator.js?v=20270508"></script>
 
     <!-- Design-only behaviour: navigation chrome, topbar, dashboard header. No business logic here. -->
 <script>
@@ -2424,7 +2404,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
-<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270503">
+<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270508">
 <script src="js/admin-date-placeholders.js?v=20270430"></script>
 <script src="js/glide-tabs.js?v=20270502"></script>
 </body>
