@@ -5183,8 +5183,8 @@ async function loadPaymentHistory(pupilId, session, term) {
 window.loadPaymentHistory = loadPaymentHistory;
 
 /* ── Record Payment: find one receipt by its number ───────────────────────── */
-// The receipt number is the document ID, so a search costs at most two reads:
-// the receipt itself, and the term record that notes whether it was cancelled.
+// Typed and scanned numbers take the same path: the school server looks the receipt up and
+// decides its status. The browser only displays the answer.
 let receiptSearchRequest = 0;
 let receiptSearchShown = '';
 
@@ -5251,45 +5251,52 @@ function showReceiptResult(html, from) {
 const receiptNote = (text, tone = '') =>
   `<div class="rx-note ${tone}"><i data-lucide="${tone ? 'triangle-alert' : 'info'}" aria-hidden="true"></i><p>${text}</p></div>`;
 
-function receiptCardHTML(receiptNo, data, cancelled, unsure) {
+function receiptCardHTML(receiptNo, check, scanned) {
   const esc = AdminUI.esc;
-  const date = data.paymentDate
-    ? data.paymentDate.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
+  const data = check.receipt;
+  const day = value => value && !isNaN(new Date(value))
+    ? new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' })
     : 'Not recorded';
   const methods = { cash: 'Cash', bank: 'Bank transfer', pos: 'POS / card', online: 'Online', cheque: 'Cheque' };
   const context = [data.className, [data.term, data.session].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const fact = (label, value, cls = '') => `<div class="${cls}"><dt>${label}</dt><dd>${esc(value || 'Not recorded')}</dd></div>`;
+  const cancelled = check.status === 'cancelled';
+  const [tone, icon, title, detail] = {
+    valid: ['ok', 'circle-check', 'Valid payment', 'This receipt is on the school’s records.'],
+    cancelled: ['bad', 'circle-x', 'Cancelled', [check.cancelledAt ? `Cancelled on ${day(check.cancelledAt)}.` : 'This payment no longer counts.', check.cancelReason].filter(Boolean).join(' ')]
+  }[check.status] || ['warn', 'triangle-alert', 'Needs checking', 'The record is incomplete. Do not accept this receipt until you have checked it.'];
   return `
     <article class="rx ${cancelled ? 'is-void' : ''}" aria-label="Receipt ${esc(receiptNo)}">
-      <header class="rx-head">
-        <div>
-          <h4>${esc(data.pupilName || 'Unknown pupil')}</h4>
-          <p>${esc(context)}</p>
-        </div>
+      <div class="rx-status is-${tone}">
+        <i data-lucide="${icon}" aria-hidden="true"></i>
+        <p><strong>${title}</strong><span>${esc(detail)}</span></p>
         <button type="button" class="rx-close" aria-label="Close this result"><i data-lucide="x" aria-hidden="true"></i></button>
+      </div>
+      <header class="rx-head">
+        <h4>${esc(data.pupilName || 'Unknown pupil')}</h4>
+        <p>${esc(context)}</p>
       </header>
-      <p class="rx-amount"><strong>${naira(data.amountPaid)}</strong>${cancelled ? '<span>Cancelled</span>' : ''}</p>
-      ${cancelled?.reason ? `<p class="rx-why">${esc(cancelled.reason)}</p>` : ''}
-      ${unsure ? '<p class="rx-why">Could not check whether this was cancelled. Open the receipt to confirm.</p>' : ''}
+      <p class="rx-amount"><strong>${naira(data.amountPaid)}</strong></p>
       <dl class="rx-facts">
         ${fact('Receipt number', receiptNo, 'rx-number')}
-        ${fact('Paid on', date)}
+        ${fact('Paid on', day(data.paymentDate))}
         ${fact('Method', methods[data.paymentMethod] || data.paymentMethod)}
       </dl>
       <footer class="rx-foot">
+        ${scanned ? '<p>Check that the name and amount match the paper.</p>' : ''}
         <button type="button" class="rx-open">Open receipt<i data-lucide="arrow-up-right" aria-hidden="true"></i></button>
       </footer>
     </article>`;
 }
 
-/* Pass a number to refresh a result already on screen; leave it out to search what was typed. */
-async function searchReceipt(refresh, from) {
+/* Pass a number to look up a scan or refresh a result; leave it out to search what was typed. */
+async function searchReceipt(number, from, scanned = false) {
   const input = receiptEl('receipt-search-input');
   const box = receiptEl('receipt-search-result');
   if (!input || !box) return;
 
   const request = ++receiptSearchRequest;
-  const receiptNo = refresh || readReceiptNumber(input.value);
+  const receiptNo = number || readReceiptNumber(input.value);
   setReceiptBusy(false);
   if (!receiptNo) {
     receiptSearchShown = '';
@@ -5297,35 +5304,22 @@ async function searchReceipt(refresh, from) {
       ? 'That is not a full receipt number. It starts with RCT, followed by the date and more letters and digits.'
       : 'Enter a receipt number first.'), from);
     input.focus();
-    return;                                        // nothing is read for a number that cannot exist
+    return;                                        // nothing is asked for a number that cannot exist
   }
-  if (!refresh) input.value = receiptNo;
+  input.value = receiptNo;
   setReceiptBusy(true);
 
   try {
-    const doc = await db.collection('payment_transactions').doc(receiptNo).get();
+    const check = await window.FahmidAPI.post('/finance/verify', { receiptNo });
     if (request !== receiptSearchRequest) return;
-    if (!doc.exists) {
+    setReceiptBusy(false);
+    if (!check.found) {
       receiptSearchShown = '';
-      setReceiptBusy(false);
-      showReceiptResult(receiptNote(`No receipt has the number <strong>${AdminUI.esc(receiptNo)}</strong>. Check each character and try again.`), from);
+      showReceiptResult(receiptNote(`<strong>Not on the school’s records.</strong> No receipt has the number ${AdminUI.esc(receiptNo)}. ${scanned ? 'Do not accept it without checking.' : 'Check each character and try again.'}`, 'is-bad'), from);
       return;
     }
-    const data = doc.data();
-    let cancelled = data.reversed ? { reason: data.reversalReason } : null;
-    let unsure = false;
-    try {
-      const record = await window.finance._read('payments', window.finance.paymentDocId(data.pupilId, data.session, data.term));
-      cancelled = record?.cancelledReceipts?.[receiptNo] || cancelled;
-    } catch (error) {
-      console.warn('Could not check for cancellation:', error);
-      unsure = true;
-    }
-    if (request !== receiptSearchRequest) return;
-
     receiptSearchShown = receiptNo;
-    setReceiptBusy(false);
-    showReceiptResult(receiptCardHTML(receiptNo, data, cancelled, unsure), from);
+    showReceiptResult(receiptCardHTML(receiptNo, check, scanned), from);
     box.querySelector('.rx-open').addEventListener('click', () => printReceipt(receiptNo));
     box.querySelector('.rx-close').addEventListener('click', () => {
       input.value = '';
@@ -5334,12 +5328,13 @@ async function searchReceipt(refresh, from) {
     });
   } catch (error) {
     if (request !== receiptSearchRequest) return;
-    console.error('Receipt search failed:', error);
+    console.error('Receipt check failed:', error);
     receiptSearchShown = '';
     setReceiptBusy(false);
-    showReceiptResult(receiptNote(error.code === 'unavailable'
-      ? 'Could not search. Check your internet connection and try again.'
-      : 'Could not search for that receipt. Please try again.', 'is-bad'), from);
+    // No fallback to reading the database here: without the server there is no verdict.
+    showReceiptResult(receiptNote(AdminUI.esc(error.status && error.status !== 404
+      ? error.message
+      : 'Could not check the receipt. Check your internet connection and try again.'), 'is-bad'), from);
   }
 }
 
@@ -5368,6 +5363,11 @@ document.addEventListener('submit', event => {
   const from = !typed && receiptPress ? receiptPress : centreOf(typed ? input : receiptEl('receipt-search-btn'));
   receiptPress = null;
   searchReceipt(null, from);
+});
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('#receipt-scan-btn');
+  if (!button) return;
+  window.ReceiptScanner.open(code => searchReceipt(code, centreOf(button), true));
 });
 // Clearing the box (the × on the field, or deleting the text) puts the result away too.
 document.addEventListener('input', event => {
