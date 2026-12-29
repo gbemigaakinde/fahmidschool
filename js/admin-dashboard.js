@@ -440,14 +440,14 @@
     var live = 0, anySet = 0, weekendNoLessons = true;
 
     var items = clk.classes.map(function (c) {
-      var it = { id: c.id, name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', left: '', pct: null };
+      var it = { id: c.id, name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', nextAt: '', left: '', pct: null };
       var r = TT.resolveFromAll(clk.all, c.id);
       if (!r) return it;
       anySet++;
       if (todayIdx >= 5 && TT.hasWeekendLessons(r.periods)) weekendNoLessons = false;
       var examDay = !!en && en.type === 'exam_period' && !r.exam;
       var st = closedToday || examDay ? { cur: null, next: null } : TT.computeNowNext(r.periods, todayIdx, nowMin);
-      if (st.next) it.next = TT.prettyLabel(st.next.label) + ' at ' + hhmm(st.next.start);
+      if (st.next) { it.next = TT.prettyLabel(st.next.label); it.nextAt = hhmm(st.next.start); }
       if (st.cur) {
         var special = !!TT.breakKind(st.cur.label);
         if (!special) live++;
@@ -479,22 +479,152 @@
   function reduced() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); }
 
   function slipHtml(it, i, total) {
-    var stamp = it.kind === 'live' ? ['In lesson', it.left] : it.kind === 'break' ? ['On break', it.left] : null;
-    return '<div class="dxs-head"><h3>' + esc(it.name) + '</h3><span>' + (i + 1) + ' of ' + total + '</span></div>' +
-      '<p class="dxs-label">' + esc(it.label) + '</p>' +
-      '<p class="dxs-meta">' + esc(it.meta) + '</p>' +
-      '<div class="dxs-progress">' + (it.pct != null ? '<div class="dxs-track"><div class="dxs-fill" style="width:' + it.pct + '%"></div></div>' : '') + '</div>' +
-      '<div class="dxs-foot">' +
-        '<p class="dxs-next">' + (it.next ? 'Next<br><b>' + esc(it.next) + '</b>' : '') + '</p>' +
-        (stamp ? '<div class="dxs-stamp"><strong>' + stamp[0] + '</strong><span>' + stamp[1] + '</span></div>' : '') +
-      '</div>';
+    var running = it.kind === 'live' || it.kind === 'break';
+    var stamp = running ? [it.kind === 'live' ? 'In lesson' : 'On break', it.left] : null;
+    /* .dxs-t text is set on the ruled lines by typeset(); a state message is centred and ignores them */
+    return '<h3 class="dxs-t dxs-name" data-text="' + esc(it.name) + '"></h3>' +
+      '<p class="dxs-t dxs-count">' + (i + 1) + ' of ' + total + '</p>' +
+      (running
+        ? '<p class="dxs-t dxs-label" data-text="' + esc(it.label) + '"></p>' +
+          '<p class="dxs-t dxs-meta" data-text="' + esc(it.meta) + '"></p>' +
+          '<div class="dxs-track"><div class="dxs-fill" style="width:' + it.pct + '%"></div></div>'
+        : '<div class="dxs-state' + (it.next ? ' has-next' : '') + '">' +
+            '<p class="dxs-state-title" data-text="' + esc(it.label) + '"></p>' +
+            '<p class="dxs-state-note" data-text="' + esc(it.meta) + '"></p></div>') +
+      (it.next
+        ? '<p class="dxs-t dxs-when" data-text="' + esc('Next at ' + it.nextAt) + '"></p>' +
+          '<p class="dxs-t dxs-next" data-text="' + esc(it.next) + '"></p>'
+        : '') +
+      (stamp ? '<div class="dxs-stamp"><strong>' + stamp[0] + '</strong><span>' + stamp[1] + '</span></div>' : '');
   }
+
+  /* ───── typesetting ─────
+     The paper is drawn from the positions of real characters, so CSS "…" and line clamps do
+     not reach it. Lines are therefore measured, broken and shortened here. */
+
+  /* Breaks text into at most maxLines lines no wider than width. cut = something did not fit. */
+  function breakLines(el, text, width, maxLines) {
+    var probe = document.createElement('span');
+    probe.className = 'dxs-probe';
+    el.appendChild(probe);
+    var fits = function (t) { probe.textContent = t; return probe.offsetWidth <= width; };
+    /* a line may end at a space, or just after "/" or "-" */
+    var parts = String(text).trim().match(/[^\s\/-]*[\/-]+|[^\s\/-]+|\s+/g) || [];
+    var lines = [], line = '', cut = false, split = false;
+    parts.forEach(function (part) {
+      if (/^\s+$/.test(part)) { if (line) line += ' '; return; }
+      if (fits(line + part)) { line += part; return; }
+      if (line) { lines.push(line.trim()); line = ''; }
+      /* one word wider than the line: hyphenate it */
+      var chars = Array.from(part);
+      while (chars.length > 1 && !fits(chars.join(''))) {
+        var n = chars.length - 1;
+        while (n > 1 && !fits(chars.slice(0, n).join('') + '-')) n--;
+        lines.push(chars.slice(0, n).join('') + '-');
+        chars = chars.slice(n); split = true;
+      }
+      line = chars.join('');
+    });
+    if (line) lines.push(line.trim());
+    if (lines.length > maxLines) {
+      cut = true;
+      lines.length = maxLines;
+      var last = Array.from(lines[maxLines - 1].replace(/-$/, ''));
+      while (last.length && !fits(last.join('').trim() + '…')) last.pop();
+      lines[maxLines - 1] = last.join('').trim() + '…';
+    }
+    probe.remove();
+    return { lines: lines, cut: cut, split: split };
+  }
+
+  /* Uses the first (largest) style in which the whole text fits without splitting a word */
+  function fitText(el, text, width, styles) {
+    var out, style;
+    for (var i = 0; i < styles.length; i++) {
+      style = styles[i];
+      el.style.fontSize = style.size + 'px';
+      out = breakLines(el, text, width, style.max);
+      if (!out.cut && !out.split) break;
+    }
+    if (out.cut) el.title = text; else el.removeAttribute('title');
+    return { lines: out.lines, style: style };
+  }
+
+  /* Puts each line's baseline on the ruled line at the matching y */
+  function setLines(el, lines, ys) {
+    el.textContent = '';
+    lines.forEach(function (words, i) {
+      var row = document.createElement('span'), mark = document.createElement('i');
+      row.className = 'dxs-row';
+      row.textContent = words;
+      mark.className = 'dxs-mark';
+      row.appendChild(mark);
+      el.appendChild(row);
+      var baseline = mark.offsetTop;
+      mark.remove();
+      row.style.top = (ys[i] - 1 - baseline) + 'px';   /* the rule covers y-1 to y */
+    });
+  }
+
+  function typeset() {
+    var sheet = $('dxs-sheet');
+    if (!sheet || !sheet.offsetWidth) return false;     /* hidden: the resize observer calls again */
+    var q = function (s) { return sheet.querySelector(s); };
+    var text = function (el) { return el.getAttribute('data-text'); };
+    var pad = getComputedStyle(sheet), left = parseFloat(pad.paddingLeft), right = parseFloat(pad.paddingRight);
+    var width = sheet.offsetWidth - left - right - 2;
+    var rule = function (n) { return n * RULE; };
+
+    var count = q('.dxs-count'), name = q('.dxs-name');
+    setLines(count, [count.textContent], [rule(2)]);
+    var fit = fitText(name, text(name), width - count.firstChild.offsetWidth - 12,
+      [{ size: 20, max: 1 }, { size: 17, max: 1 }, { size: 17, max: 2 }]);
+    setLines(name, fit.lines, fit.lines.length > 1 ? [rule(1), rule(2)] : [rule(2)]);
+
+    var label = q('.dxs-label');
+    if (label) {
+      /* rules 3 to 6 belong to the subject; after a two-line class name rule 3 stays blank.
+         Big writing takes two rules a line. */
+      var tall = name.childNodes.length > 1, most = tall ? 3 : 4;
+      fit = fitText(label, text(label), width,
+        [{ size: 34, max: 2, big: true }, { size: 26, max: most }, { size: 22, max: most }, { size: 19, max: most }]);
+      if (tall && fit.style.big && fit.lines.length > 1) fit = fitText(label, text(label), width, [{ size: 26, max: 3 }, { size: 22, max: 3 }, { size: 19, max: 3 }]);
+      var n = fit.lines.length, first = [0, 5, 4, 4, 3][n];
+      setLines(label, fit.lines, fit.lines.map(function (_, i) {
+        return rule(fit.style.big ? (n === 1 ? 5 : 4 + i * 2) : first + i);
+      }));
+      var meta = q('.dxs-meta');
+      setLines(meta, fitText(meta, text(meta), width, [{ size: 16, max: 1 }, { size: 14, max: 1 }]).lines, [rule(7)]);
+    } else {
+      var title = q('.dxs-state-title'), note = q('.dxs-state-note');
+      [[title, [{ size: 34, max: 1 }, { size: 28, max: 1 }, { size: 24, max: 2 }]],
+       [note, [{ size: 16, max: 3 }, { size: 14, max: 3 }]]].forEach(function (pair) {
+        var el = pair[0], out = fitText(el, text(el), width, pair[1]);
+        el.textContent = '';
+        out.lines.forEach(function (words) {
+          var row = document.createElement('span'); row.textContent = words; el.appendChild(row);
+        });
+      });
+    }
+
+    var next = q('.dxs-next'), stamp = q('.dxs-stamp');
+    if (next) {
+      var room = width - (stamp ? stamp.offsetWidth + 14 : 0);
+      var when = q('.dxs-when');
+      setLines(when, fitText(when, text(when), room, [{ size: 13, max: 1 }, { size: 12, max: 1 }]).lines, [rule(9)]);
+      setLines(next, fitText(next, text(next), room, [{ size: 15, max: 2 }, { size: 13, max: 2 }]).lines, [rule(10), rule(11)]);
+    }
+    return true;
+  }
+
+  /* after a change of width or font */
+  function retype() { if (typeset() && deck.paper && live) deck.paper.repaint(); }
 
   /* the blue feint lines and red margin of a school exercise book, printed on the paper itself */
   function ruled(g, w, h) {
     g.lineWidth = 1;
     g.strokeStyle = '#cfdbea';
-    for (var y = RULE * 2; y < h; y += RULE) { g.beginPath(); g.moveTo(0, y - .5); g.lineTo(w, y - .5); g.stroke(); }
+    for (var y = RULE; y < h; y += RULE) { g.beginPath(); g.moveTo(0, y - .5); g.lineTo(w, y - .5); g.stroke(); }
     g.strokeStyle = '#e2a3a3';
     g.beginPath(); g.moveTo(38.5, 0); g.lineTo(38.5, h); g.stroke();
   }
@@ -524,10 +654,17 @@
     var root = body.querySelector('.dxs'), stage = root.querySelector('.dxs-stage');
     var picker = root.querySelector('.dxs-picker'), jump = root.querySelector('.dxs-jump');
 
+    if (window.ResizeObserver) {
+      var wide = 0;
+      new ResizeObserver(function (es) {
+        var w = Math.round(es[0].contentRect.width);
+        if (w && w !== wide) { wide = w; retype(); }
+      }).observe(root.querySelector('.dxs-sheet'));
+    }
     root.querySelectorAll('[data-slip]').forEach(function (b) {
       b.addEventListener('click', function () { var d = +b.getAttribute('data-slip'); showClass(deck.index + d, d); });
     });
-    jump.addEventListener('click', function () { picker.hidden ? openPicker() : closePicker(); });
+    jump.addEventListener('click', function () { pickerOpen() ? closePicker() : openPicker(); });
     picker.addEventListener('click', function (e) {
       var b = e.target.closest('[data-go]'); if (!b) return;
       var to = +b.getAttribute('data-go');
@@ -535,7 +672,7 @@
       showClass(to, to > deck.index ? 1 : -1);
     });
     root.querySelector('.dxs-nav').addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !picker.hidden) { e.stopPropagation(); closePicker(true); }
+      if (e.key === 'Escape' && pickerOpen()) { e.stopPropagation(); closePicker(true); }
     });
     root.querySelector('[data-opt="auto"]').addEventListener('click', function () { deck.auto = !deck.auto; deck.elapsed = 0; paintOptions(); });
     root.querySelector('[data-opt="move"]').addEventListener('click', function () { if (deck.paper) deck.paper.move(!deck.paper.on()); paintOptions(); });
@@ -558,6 +695,33 @@
   }
   window.addEventListener('paper-motion', paintOptions);
 
+  var pickerAnim = null;
+  function pickerOpen() { var j = document.querySelector('.dxs-jump'); return !!j && j.getAttribute('aria-expanded') === 'true'; }
+
+  /* The list grows out of the Jump to class button and folds back into it: it starts with the
+     button's exact outline, in the button's place, then glides up while it widens to full size. */
+  function glide(picker, jump, opening) {
+    var from = null;
+    if (pickerAnim) {   /* turned round half-way: carry on from what is on screen */
+      var cs = getComputedStyle(picker);
+      from = { transform: cs.transform, clipPath: cs.clipPath, opacity: cs.opacity };
+      pickerAnim.cancel(); pickerAnim = null;
+    }
+    if (reduced() || !picker.animate) return null;
+    var p = picker.getBoundingClientRect(), j = jump.getBoundingClientRect();
+    var shut = {
+      transform: 'translateY(' + (j.bottom - p.bottom) + 'px)',
+      clipPath: 'inset(' + Math.max(0, p.height - j.height) + 'px ' + Math.max(0, p.right - j.right) + 'px 0px ' + Math.max(0, j.left - p.left) + 'px round 0px)',
+      opacity: 0
+    };
+    var open = { transform: 'translateY(0px)', clipPath: 'inset(0px 0px 0px 0px round 14px)', opacity: 1 };
+    var frames = opening
+      ? [from || shut, { opacity: 1, offset: .3 }, open]
+      : [from || open, { opacity: 1, offset: .7 }, shut];
+    pickerAnim = picker.animate(frames, { duration: opening ? 340 : 240, easing: 'cubic-bezier(.22,.9,.28,1)', fill: opening ? 'none' : 'forwards' });
+    return pickerAnim;
+  }
+
   function openPicker() {
     var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
     picker.innerHTML = deck.items.map(function (it, i) {
@@ -565,16 +729,30 @@
         ' style="' + (it.kind === 'live' ? '--s-deep:' + TT.subjectTone(it.label).deep : '') + '">' + esc(it.name) + '</button>';
     }).join('');
     picker.hidden = false;
+    picker.inert = false;
     jump.setAttribute('aria-expanded', 'true');
-    var cur = picker.querySelector('[aria-current]'); if (cur) cur.focus({ preventScroll: true });
+    var cur = picker.querySelector('[aria-current]');
+    if (cur) {   /* scroll the list only, so the page stays put */
+      picker.scrollTop = Math.max(0, cur.offsetTop - (picker.clientHeight - cur.offsetHeight) / 2);
+      cur.focus({ preventScroll: true });
+    }
     if (picker.getBoundingClientRect().top < 72) picker.scrollIntoView({ block: 'nearest' });
+    var a = glide(picker, jump, true);
+    if (a) a.onfinish = function () { pickerAnim = null; };
   }
   function closePicker(refocus) {
     var picker = $('dxs-picker'), jump = document.querySelector('.dxs-jump');
-    if (!picker || picker.hidden) return;
-    picker.hidden = true; deck.elapsed = 0;
+    if (!picker || !pickerOpen()) return;
+    deck.elapsed = 0;
     jump.setAttribute('aria-expanded', 'false');
     if (refocus) jump.focus({ preventScroll: true });
+    picker.inert = true;   /* nothing in it can be pressed while it folds away */
+    var done = function () {
+      picker.hidden = true;
+      if (pickerAnim) { pickerAnim.cancel(); pickerAnim = null; }
+    };
+    var a = glide(picker, jump, false);
+    if (a) a.onfinish = done; else done();
   }
   document.addEventListener('pointerdown', function (e) { if (!e.target.closest || !e.target.closest('.dxs-nav')) closePicker(); });
 
@@ -588,6 +766,7 @@
     sheet.className = 'dxs-sheet is-' + it.kind;
     sheet.setAttribute('style', style + (sheet.style.transform ? ';transform:' + sheet.style.transform : ''));
     sheet.innerHTML = html;
+    typeset();
     return true;
   }
 
@@ -620,8 +799,8 @@
     }
     if (!on) return;
     deck.timer = setInterval(function () {
-      var p = deck.paper, picker = $('dxs-picker');
-      if (!deck.auto || deck.over || document.hidden || openModal || (picker && !picker.hidden) || (p && p.held()) || document.querySelector('dialog[open]')) return;
+      var p = deck.paper;
+      if (!deck.auto || deck.over || document.hidden || openModal || pickerOpen() || (p && p.held()) || document.querySelector('dialog[open]')) return;
       deck.elapsed += 500;
       if (deck.elapsed >= DWELL_MS) showClass(deck.index + 1, 1);
     }, 500);
@@ -669,6 +848,7 @@
     paintHero();
     mountClock();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitDigits);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', retype);
     setInterval(function () { if (!document.hidden) paintHero(); }, 5000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) paintHero(); });
     whenReady(function () {
