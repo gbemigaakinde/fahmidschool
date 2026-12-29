@@ -61,7 +61,7 @@
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270509"></script>
+    <script src="js/admin.js?v=20270511"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20270502"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
@@ -1363,6 +1363,20 @@
   </span>
 </div>
 
+            <div class="form-section receipt-find">
+                <h3><i data-lucide="receipt-text"></i> Find a Receipt</h3>
+                <form id="receipt-search-form" role="search" autocomplete="off" novalidate>
+                    <label for="receipt-search-input">Receipt number</label>
+                    <div class="rx-field">
+                        <i data-lucide="search" aria-hidden="true"></i>
+                        <input type="search" id="receipt-search-input" maxlength="80" placeholder="RCT followed by the numbers"
+                               autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="search">
+                        <button type="submit" id="receipt-search-btn">Find</button>
+                    </div>
+                </form>
+                <div id="receipt-search-result" aria-live="polite"></div>
+            </div>
+
             <div class="form-section">
     <h3><i data-lucide="search"></i> Select Pupil</h3>
     <div class="form-row form-row-2">
@@ -2404,7 +2418,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
-<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270508">
+<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270511">
 <script src="js/admin-date-placeholders.js?v=20270430"></script>
 <script src="js/glide-tabs.js?v=20270502"></script>
 </body>

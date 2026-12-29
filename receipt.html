@@ -6,7 +6,7 @@
   <title>Payment Receipt — Fahmid School</title>
   <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
   <link rel="manifest" href="/manifest.json">
-  <meta name="theme-color" content="#1f2467">
+  <meta name="theme-color" content="#d9d9d6">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="application-name" content="Fahmid School">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,32 +23,47 @@
   <style>
     *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
     [hidden]{display:none!important}
-    body{min-height:100vh;background:radial-gradient(120% 80% at 50% 0,#33406f,#171c38 70%) #171c38;color:#23221f;font:400 13px/1.45 'IBM Plex Mono',ui-monospace,'Courier New',monospace;padding:14px 12px 56px;overflow-x:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .toolbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:460px;margin:0 auto 18px}
-    .btn,.toolbar select{min-height:42px;padding:0 13px;border-radius:10px;border:1px solid #ffffff3d;background:#ffffff12;color:#fff;font:600 13px 'DM Sans',system-ui,sans-serif;cursor:pointer}
-    .toolbar select option{color:#000}
-    html{overflow-x:clip}
-    .btn{display:inline-flex;align-items:center;gap:7px}
-    .btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8}
-    .btn--main{background:#fff;color:#171c38;border-color:#fff}
-    .btn:disabled{opacity:.45}
-    .btn:focus-visible,select:focus-visible{outline:3px solid #9fb0ff;outline-offset:2px}
+    html{overflow-x:clip;background:#d9d9d6}
+    body{min-height:100vh;background:#d9d9d6;color:#23221f;font:400 13px/1.45 'IBM Plex Mono',ui-monospace,'Courier New',monospace;padding:14px 12px 40px;overflow-x:clip;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    /* Three levels: Print is the action, paper size belongs to it, everything else stays quiet. */
+    .toolbar{position:relative;z-index:5;max-width:440px;margin:0 auto 14px;font-family:'DM Sans',system-ui,sans-serif}
+    .toolbar button,.toolbar select{font:inherit;font-size:13px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    .toolbar svg{flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .bar,.printing,.view,.close,.print,.toggle{display:flex;align-items:center}
+    .bar{justify-content:space-between;gap:8px}
+    .close{gap:6px;min-height:44px;padding:0 10px 0 4px;border:0;border-radius:8px;background:none;color:#3d3d39;font-weight:600}
+    .printing{height:44px;border-radius:10px;background:#fff;box-shadow:0 1px 2px #0000001f,0 0 0 1px #0000001a}
+    .paper{position:relative;display:flex;align-items:center;height:100%}
+    .paper select{-webkit-appearance:none;appearance:none;height:100%;padding:0 28px 0 14px;border:0;border-radius:10px 0 0 10px;background:none;color:#1c1c1a}
+    .paper svg{position:absolute;right:9px;pointer-events:none;color:#6a6a64}
+    .print{gap:7px;align-self:stretch;margin:3px;padding:0 16px;border:0;border-radius:8px;background:#1c1c1a;color:#fff;font-weight:700}
+    .view{justify-content:center;gap:4px;margin-top:6px}
+    .toggle{position:relative;gap:5px;min-height:28px;padding:0 10px;border:0;border-radius:14px;background:none;color:#4c4c47;font-weight:500}
+    .toolbar .toggle{font-size:12px}
+    .toolbar .toggle svg{width:13px;height:13px}
+    .toggle::after{content:'';position:absolute;inset:-8px 0}   /* small to look at, still easy to tap */
+    .toggle .i-move,.toggle.is-still .i-still{display:none}
+    .toggle.is-still .i-move{display:inline}
+    @media (hover:hover){
+      .close:hover,.toggle:hover{background:#0000000d}
+      .paper select:hover{background:#0000000a}
+      .print:hover:not(:disabled){background:#000}
+    }
+    .toolbar button:active:not(:disabled){transform:translateY(1px)}
+    .toolbar button:disabled{opacity:.4;cursor:default}
+    .toolbar :focus-visible{outline:3px solid #1f2467;outline-offset:2px}
     .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
     main{width:min(100% - 36px,360px);margin:0 auto}
     .notice{padding:32px 20px;background:#fbfaf5;border-radius:4px;text-align:center}
-    .slot{position:relative;z-index:3;height:18px;margin:0 -8px -7px;border-radius:9px;background:linear-gradient(#6b7499,#2a3052 45%,#0b0e1f 55%,#3b4268);box-shadow:0 6px 10px -4px #0009}
-    .stage{position:relative;perspective:1100px;perspective-origin:50% 30%}
-    .stage::before{content:'';position:absolute;inset:40px 24px 0;background:#000;opacity:.4;filter:blur(24px);transform:translate(calc(var(--sway,0px)*.6),18px)}
-    .stage:not(.is-ready)::before{display:none}
-    .receipt{position:relative;background:#fbfaf5;padding:28px 22px 34px;--teeth:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%;-webkit-mask:var(--teeth);mask:var(--teeth)}
-    .stage.is-live>.receipt{position:absolute;inset:0 0 auto;opacity:0;pointer-events:none}
-    .rig{position:relative;transform-style:preserve-3d;cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none}
-    .rig:active{cursor:grabbing}
-    .strip{position:absolute;left:0;width:100%;overflow:hidden;transform-origin:0 0;backface-visibility:hidden}
-    .strip>.receipt{position:absolute;left:0;width:100%}
-    .strip>i{position:absolute;inset:0;pointer-events:none;-webkit-mask:none}
+    .slot{position:relative;z-index:3;height:14px;width:calc(var(--slot,100%) + 16px);margin:0 0 -7px 50%;transform:translateX(-50%);border-radius:7px;background:#2a2a28;box-shadow:0 2px 3px #0003}
+    .slot::after{content:'';position:absolute;left:8px;right:8px;top:6px;height:2px;background:#000}
+    .stage{position:relative}
+    .receipt{position:relative;background:#fbfaf5;padding:28px 22px 34px;--teeth:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50%/14px 100%;-webkit-mask:var(--teeth);mask:var(--teeth);box-shadow:none}
+    .stage:not(.is-live){filter:drop-shadow(0 8px 12px #0000002e)}
+    .stage.is-live>.receipt{position:absolute;top:0;left:0;right:0;opacity:0;pointer-events:none;transform-origin:50% 0}
+    .paper3d{position:absolute;display:block;z-index:2;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
     .head{text-align:center}
-    .head img{width:54px;height:54px;filter:grayscale(1) contrast(1.3)}
+    .head img{display:block;margin:0 auto;width:auto;height:68px}
     .school{font-size:17px;line-height:1.25;text-transform:uppercase;margin:6px 0 4px}
     .small{font-size:11px;color:#57544c}
     .rule{border-top:1.5px dashed #8c887c;margin:14px 0}
@@ -71,43 +86,62 @@
     .barcode{display:block;width:100%;height:46px;margin:18px 0 4px}
     .foot{text-align:center}
     @media print{
-      body{background:#fff;padding:0;min-height:0;overflow:visible}
-      .toolbar,.slot,.rig,.stage::before{display:none!important}
+      html,body{background:#fff!important}
+      body{padding:0;min-height:0;overflow:visible}
+      .toolbar,.slot,.paper3d{display:none!important}
       main{width:340px;zoom:var(--fit,1)}
-      .stage.is-live>.receipt{position:relative;opacity:1}
-      .receipt{-webkit-mask:none;mask:none;padding-bottom:10px}
+      .stage{height:auto!important;filter:none!important}
+      .stage.is-live>.receipt{position:relative;opacity:1;transform:none!important}
+      .receipt{background:#fff;-webkit-mask:none;mask:none;padding-bottom:10px}
     }
   </style>
 </head>
 <body data-paper="a5">
 
   <nav class="toolbar" aria-label="Receipt actions">
-    <button type="button" class="btn" id="close-btn">Close</button>
-    <label class="paper">
-      <span class="visually-hidden">Paper size</span>
-      <select id="paper-size">
-        <option value="a5">A5 paper</option>
-        <option value="a6">A6 paper</option>
-        <option value="roll">80mm roll</option>
-        <option value="a4">A4 paper</option>
-      </select>
-    </label>
-    <button type="button" class="btn" id="breeze-btn" aria-pressed="true" disabled>Hold still</button>
-    <button type="button" class="btn btn--main" id="print-btn" disabled>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-      Print
-    </button>
+    <div class="bar">
+      <button type="button" class="close" id="close-btn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        Close
+      </button>
+      <div class="printing">
+        <label class="paper">
+          <span class="visually-hidden">Paper size</span>
+          <select id="paper-size">
+            <option value="a5">A5 paper</option>
+            <option value="a6">A6 paper</option>
+            <option value="roll">80mm roll</option>
+            <option value="a4">A4 paper</option>
+          </select>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>
+        </label>
+        <button type="button" class="print" id="print-btn" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 18H4v-8h16v8h-3M7 14h10v7H7z"/></svg>
+          Print
+        </button>
+      </div>
+    </div>
+    <div class="view">
+      <button type="button" class="toggle" id="breeze-btn" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-still" d="M9 6v12M15 6v12"/><path class="i-move" d="M8 5l11 7-11 7z"/></svg>
+        <span>Hold still</span>
+      </button>
+      <button type="button" class="toggle" id="tilt-btn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 9v6M20 9v6"/></svg>
+        <span>Turn on tilt</span>
+      </button>
+    </div>
   </nav>
 
   <main>
     <p class="notice" id="notice" role="status">Printing your receipt…</p>
-    <p class="notice" id="void-notice" role="alert" style="color:#b3262e;font-weight:700" hidden>This receipt was cancelled by the school. It is not valid as proof of payment.</p>
+    <p class="notice" id="void-notice" role="alert" style="color:#b3262e;font-weight:700;margin-bottom:14px" hidden>This receipt was cancelled by the school. It is not valid as proof of payment.</p>
     <div id="holder" hidden>
       <div class="slot" aria-hidden="true"></div>
       <div class="stage" id="stage">
         <article class="receipt" id="receipt" aria-label="Payment receipt">
           <header class="head">
-            <img src="icons/crest-144.png" alt="Fahmid School crest" width="54" height="54">
+            <img src="icons/crest-receipt.png" alt="Fahmid School crest" width="49" height="68">
             <h1 class="school">Fahmid Nursery &amp; Primary School</h1>
             <p class="small">18 Shittu Street, Adura Bus Stop,<br>Alagbado, Lagos State<br>+234 806 142 7297<br>info@fahmidschool.com.ng</p>
           </header>
@@ -147,7 +181,7 @@
   <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
   <script src="firebase-init.js?v=20261129"></script>
   <script src="js/finance.js?v=20270509"></script>
-  <script src="js/paper.js?v=20270405"></script>
+  <script src="js/paper.js?v=20270510"></script>
 
   <script>
     var receiptNo = new URLSearchParams(window.location.search).get('receipt');
@@ -161,6 +195,7 @@
 
     function preparePage() {
       var paper = PAPERS[document.body.dataset.paper], height = byId('receipt').offsetHeight || 700;
+      height += byId('void-notice').offsetHeight;   // a cancelled receipt prints its warning on the same page
       var wide = (paper.width - 2 * paper.margin) * PX_PER_MM, size = paper.width + 'mm ' + paper.height + 'mm';
       var fit = Math.min(wide / 340, paper.height ? (paper.height - 2 * paper.margin - 2) * PX_PER_MM / height : 9);
       if (!paper.height) size = '80mm ' + Math.ceil(height * fit / PX_PER_MM + 2 * paper.margin + 3) + 'mm';
@@ -189,10 +224,26 @@
     }
 
     var paperFx;
+    /* "Hold still" lays the receipt flat at full size; "Let it move" brings the paper back to life. */
+    function labelMotion() {
+      byId('breeze-btn').querySelector('span').textContent = paperFx.on() ? 'Hold still' : 'Let it move';
+      byId('breeze-btn').classList.toggle('is-still', !paperFx.on());
+      byId('tilt-btn').hidden = !(paperFx.on() && paperFx.needsMotionPermission() && !tiltAllowed);
+    }
+    var tiltAllowed = false;
+    window.addEventListener('paper-motion', function () { if (paperFx) labelMotion(); });
     byId('breeze-btn').addEventListener('click', function () {
-      paperFx.breeze(!paperFx.on());
-      this.textContent = paperFx.on() ? 'Hold still' : 'Let it blow';
-      this.setAttribute('aria-pressed', paperFx.on());
+      paperFx.move(!paperFx.on());
+      labelMotion();
+    });
+    /* iPhones only share motion readings after the person asks for it. */
+    byId('tilt-btn').addEventListener('click', function () {
+      var button = this;
+      paperFx.askMotion().then(function (ok) {
+        tiltAllowed = ok;
+        if (ok) labelMotion();
+        else button.querySelector('span').textContent = 'Tilt is blocked';
+      });
     });
 
     function choosePaper(key) {
@@ -311,8 +362,9 @@
       drawBarcode(data.receiptNo || receiptNo);
       byId('stage').classList.add('is-ready');
       if (!paperFx) paperFx = FahmidPaper(byId('stage'), byId('receipt'));
-      if (!paperFx.on()) byId('breeze-btn').textContent = 'Let it blow';
+      labelMotion();
       byId('breeze-btn').disabled = false;
+      byId('breeze-btn').hidden = !paperFx.available();
       byId('print-btn').disabled = false;
     }
 
