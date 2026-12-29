@@ -1,7 +1,7 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Finance Management Module
- * @version 6.3.0
+ * @version 6.4.0
  * @date 2026-12-29
  *
  * This file is the ONE place where fees, arrears, balances and payments are
@@ -104,11 +104,35 @@ const finance = {
   },
 
   /**
+   * The break a term falls in, or null. A pupil who left (or graduated) and later came back was not
+   * a pupil in between, so those terms are never billed. Same rule as awayAt() in worker/index.js.
+   */
+  awayAt(pupilData, session, term) {
+    const at = this.periodIndex(session, term);
+    return ((pupilData && pupilData.awayPeriods) || []).find(a => a &&
+      at >= this.periodIndex(a.fromSession, a.fromTerm) && at <= this.periodIndex(a.toSession, a.toTerm)) || null;
+  },
+
+  /** The break to save when someone comes back during `now`, or null if no whole term was missed. */
+  awayPeriod(lastSession, lastTerm, now) {
+    if (!this.sessionStartYear(lastSession) || !FINANCE_TERMS[lastTerm]) return null;
+    const first = this.periodIndex(lastSession, lastTerm) + 1, last = this.periodIndex(now.session, now.term) - 1;
+    if (first > last) return null;
+    const name = i => {
+      const n = ((i - 1) % 3) + 1, year = (i - n) / 3;
+      return { session: `${year}/${year + 1}`, term: FINANCE_TERM_NAMES[n - 1] };
+    };
+    const from = name(first), to = name(last);
+    return { fromSession: from.session, fromTerm: from.term, toSession: to.session, toTerm: to.term };
+  },
+
+  /**
    * Was this pupil a pupil of the school in the given session and term?
    * Looks at admission session + term and at exit term (and exit session when stored).
    */
   isEnrolled(pupilData, session, term) {
     if (!pupilData) return false;
+    if (this.awayAt(pupilData, session, term)) return false;
 
     const checkNum = this.termNumber(term);
     const checkIdx = this.periodIndex(session, term);
@@ -257,7 +281,7 @@ const finance = {
       .filter(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term])
       .map(r => ({ r, i: at(r.session, r.term) }))
       .filter(x => x.i <= limit);
-    const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx).sort((a, b) => b.i - a.i)[0];
+    const last = rows.filter(x => !x.r.debtOnly && x.i <= exitIdx && x.i <= reqIdx && !this.awayAt(pupil, x.r.session, x.r.term)).sort((a, b) => b.i - a.i)[0];
     if (!last) return null;          // nothing was ever billed, so nothing can be shown as owed
 
     const owed = usable(last.r.balance) ? num(last.r.balance) : num(num(last.r.totalDue) - num(last.r.totalPaid));
@@ -381,7 +405,7 @@ const finance = {
     // A CLOSED term is frozen: show what was recorded for it, not today's class, fee or discount.
     // This is the same number that was carried forward as arrears, so history can never disagree with it.
     if (cur && this.periodIndex(session, term) < this.periodIndex(cur.session, cur.term) &&
-        !this.isAfterExit(pupilData, session, term)) {
+        !this.isAfterExit(pupilData, session, term) && !this.awayAt(pupilData, session, term)) {
       {
         const x = await this._read('payments', this.paymentDocId(pupilId, session, term));
         if (x) {
@@ -438,8 +462,9 @@ const finance = {
 
     const totalPaid = record ? Math.max(0, Math.round(Number(record.totalPaid) || 0)) : 0;
 
-    // A pupil who is not enrolled and owes nothing from before has no position at all
-    if (!enrolled && carry === 0) {
+    // A pupil who is not enrolled, owes nothing from before and paid nothing has no position at all.
+    // Money already paid for the term must stay visible: it is theirs, as a credit.
+    if (!enrolled && carry === 0 && totalPaid === 0) {
       return empty('Not enrolled for this term', { classId, className });
     }
     if (feeMissing && carry === 0 && totalPaid === 0) {
@@ -467,19 +492,22 @@ const finance = {
   },
 
   /**
-   * After a pupil left nothing more is billed, so what is carried is the exit term's figure less
-   * whatever was paid since. Stored balances of later records are not trusted: the exit term can
-   * still be corrected after they were written. Same rule as carryAfterExit() in worker/index.js.
+   * After a pupil left (or while they were away) nothing is billed, so what is carried is the figure
+   * of the last term they attended less whatever was paid since. Stored balances of the unbilled
+   * terms are not trusted: the last attended term can still be corrected after they were written.
+   * Same rule as carryUnbilled() in worker/index.js.
    */
-  async _carryAfterExit(pupilId, session, term, pupilData, depth) {
-    const exitTerm = pupilData.exitTerm || 'Third Term';
-    const atExit = await this._balanceAtEndOfTerm(pupilId, pupilData.exitSession, exitTerm, pupilData, depth + 1);
-    const from = this.periodIndex(pupilData.exitSession, exitTerm), to = this.periodIndex(session, term);
+  async _carryUnbilled(pupilId, session, term, pupilData, lastSession, lastTerm, depth) {
+    const from = this.periodIndex(lastSession, lastTerm), to = this.periodIndex(session, term);
+    const joined = this.sessionStartYear(pupilData.admissionSession)
+      ? this.periodIndex(pupilData.admissionSession, pupilData.admissionTerm || 'First Term') : -Infinity;
+    const atLast = from < joined ? 0
+      : await this._balanceAtEndOfTerm(pupilId, lastSession, lastTerm, pupilData, depth + 1);
     const paid = (await this._paymentsOf(pupilId))
       .filter(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term])
       .filter(r => this.periodIndex(r.session, r.term) > from && this.periodIndex(r.session, r.term) <= to)
       .reduce((a, r) => a + Math.max(0, Math.round(Number(r.totalPaid) || 0)), 0);
-    return atExit - paid;
+    return atLast - paid;
   },
 
   /**
@@ -488,8 +516,16 @@ const finance = {
    */
   async _balanceAtEndOfTerm(pupilId, session, term, pupilData, depth) {
     if (depth > FINANCE_MAX_CHAIN) return 0;
+    const away = this.awayAt(pupilData, session, term);
+    if (away) {
+      const first = this.termNumber(away.fromTerm);
+      return await this._carryUnbilled(pupilId, session, term, pupilData,
+        first === 1 ? this.getPreviousSessionName(away.fromSession) : away.fromSession,
+        first === 1 ? 'Third Term' : FINANCE_TERM_NAMES[first - 2], depth);
+    }
     if (this.isAfterExit(pupilData, session, term)) {
-      return await this._carryAfterExit(pupilId, session, term, pupilData, depth);
+      return await this._carryUnbilled(pupilId, session, term, pupilData,
+        pupilData.exitSession, pupilData.exitTerm || 'Third Term', depth);
     }
     if (pupilData && !this.isEnrolled(pupilData, session, term)) {
       // Not a pupil that term, but they may still be carrying older arrears.

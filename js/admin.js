@@ -7247,9 +7247,19 @@ async function deleteAlumni(alumniId) {
       return;
     }
 
+    // Graduated some terms ago: ask whether those terms should be left unbilled.
+    const was = pupilDoc.data();
+    const away = window.finance.awayPeriod(was.graduationSession, 'Third Term', await window.getCurrentSettings(true));
+    const skipMissed = away && confirm(
+      `This pupil graduated at the end of ${was.graduationSession}.\n\n` +
+      `Were they away from ${away.fromTerm} ${away.fromSession} to ${away.toTerm} ${away.toSession}?\n\n` +
+      'OK = Yes, they were away. Do not bill those terms.\n' +
+      'Cancel = No, they attended (graduation was a mistake). Bill those terms.');
+
     await db.collection('pupils').doc(alumniId).update({
       status: 'active',
       isActive: true,
+      ...(skipMissed ? { awayPeriods: (was.awayPeriods || []).concat(away) } : {}),
 
       'class.id': null,
       'class.name': 'UNASSIGNED — Please reassign',
@@ -7942,6 +7952,20 @@ document.addEventListener('DOMContentLoaded', () => {
         pupilData.exitSession = existingPupil.exitSession;
       } else {
         pupilData.exitSession = settings.session || null;
+      }
+
+      // Coming back after leaving: the terms in between must not suddenly be billed.
+      if (existingPupil && existingPupil.exitSession &&
+          (pupilData.exitSession !== existingPupil.exitSession || pupilData.exitTerm !== (existingPupil.exitTerm || 'Third Term'))) {
+        const away = window.finance.awayPeriod(existingPupil.exitSession, existingPupil.exitTerm || 'Third Term',
+          (await db.collection('settings').doc('current').get()).data() || {});
+        if (away && confirm(
+          `${name} was marked as having left after ${existingPupil.exitTerm}, ${existingPupil.exitSession}.\n\n` +
+          `Were they away from ${away.fromTerm} ${away.fromSession} to ${away.toTerm} ${away.toSession}?\n\n` +
+          'OK = Yes, they were away. Do not bill those terms.\n' +
+          'Cancel = No, they attended (the exit was a mistake). Bill those terms.')) {
+          pupilData.awayPeriods = (existingPupil.awayPeriods || []).concat(away);
+        }
       }
 
       // A changed adjustment starts from the term running now. Earlier terms keep what they had.
