@@ -302,19 +302,22 @@ body.dxm-lock { overflow: hidden; }
 .dxs-bar { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; height: 52px; overflow: hidden; border-radius: 14px; background: #15173a; box-shadow: 0 1px 2px rgba(15, 18, 40, .25), 0 12px 24px -14px rgba(15, 18, 40, .6); }
 .dxs-bar button { display: flex; align-items: center; justify-content: center; gap: .625rem; margin: 0; padding: 0; font: inherit; font-size: .9375rem; font-weight: 650; color: #fff; background: transparent; border: 0; border-radius: 0; cursor: pointer; }
 .dxs-bar button + button { border-left: 1px solid rgba(255, 255, 255, .14); }
-.dxs-bar button:hover { background: rgba(255, 255, 255, .09); }
-.dxs-bar button:active, .dxs-jump[aria-expanded="true"] { background: rgba(255, 255, 255, .16); }
+/* Jump to class takes no pale wash at all; only the arrows answer to a mouse or a press */
+.dxs-bar button { -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) { .dxs-bar .dxs-arrow:hover { background: rgba(255, 255, 255, .09); } }
+.dxs-bar .dxs-arrow:active { background: rgba(255, 255, 255, .16); }
 .dxs-bar button:focus-visible { outline: 2px solid #fff; outline-offset: -5px; }
 .dxs-bar svg { width: 19px; height: 19px; }
 .dxs-jump i { font-size: 1.125rem; }
-.dxs-picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; max-height: min(18rem, 55vh); overflow: auto; overscroll-behavior: contain; padding: 6px; background: #fff; border: 1px solid #d5d8e2; border-radius: 14px; box-shadow: 0 18px 40px -12px rgba(15, 18, 40, .35); scroll-margin-top: 80px; }
+.dxs-picker { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; max-height: min(18rem, 55vh); overflow: auto; overscroll-behavior: contain; padding: 6px; background: #fff; border: 1px solid #d5d8e2; border-radius: 14px; box-shadow: 0 18px 40px -12px rgba(15, 18, 40, .35); scroll-margin-top: 80px; will-change: transform, opacity; }
 .dxs-picker[hidden] { display: none; }
 .dxs-picker button { position: relative; min-width: 0; min-height: 42px; margin: 0; padding: .25rem .5rem .25rem 1.125rem; font: inherit; font-size: .8125rem; font-weight: 600; line-height: 1.25; text-align: left; color: #272a3d; background: transparent; border: 0; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
-.dxs-picker button:hover { background: #eef0f6; }
-.dxs-picker button[aria-current="true"] { color: #fff; background: #15173a; }
+@media (hover: hover) { .dxs-picker button:hover { background: #eef0f6; } }
+.dxs-lit { position: absolute; top: 0; left: 0; z-index: 1; pointer-events: none; background: #15173a; transition: clip-path .32s cubic-bezier(.3, .8, .25, 1); }
+.dxs-lit span { position: absolute; box-sizing: border-box; display: flex; align-items: center; padding: .25rem .5rem .25rem 1.125rem; font-size: .8125rem; font-weight: 600; line-height: 1.25; color: #fff; overflow-wrap: anywhere; }
 .dxs-picker button:focus-visible { outline: 2px solid #15173a; outline-offset: -2px; }
 .dxs-picker .is-live::before { content: ""; position: absolute; left: 7px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--s-deep); }
-.dxs-picker [aria-current="true"].is-live::before { background: #fff; }
+.dxs-picker .dxs-lit .is-live::before { background: #fff; }
 
 .dxs-options { position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .25rem 1.75rem; margin-top: .625rem; }
 .dxs-options [hidden] { display: none; }
@@ -339,7 +342,7 @@ body.dxm-lock { overflow: hidden; }
   .dxc-session-head h2 { font-size: 1.1875rem; }
   .dxc-session-head .dx-link { font-size: .75rem; padding-inline: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .dxs-skel span { animation: none; } .dxs-switch i, .dxs-switch i::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dxs-lit { transition: none; } .dxs-skel span { animation: none; } .dxs-switch i, .dxs-switch i::after { transition: none; } }
 
 /* Dashboard: heading, then the live panel */
 .dx-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
