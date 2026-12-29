@@ -191,7 +191,6 @@ const ACTION_REGISTRY = {
     'rejectAllPendingPromotions':           'rejectAllPendingPromotions',
     'togglePromotionPeriod':                'togglePromotionPeriod',
     // Admin — fee management (no internal loading state)
-    'fixDuplicateFees':                     'fixDuplicateFees',
     'editFeeStructure':                     'editFeeStructure',
     'deleteFeeStructure':                   'deleteFeeStructure',
     // Admin — payments (no internal loading state)

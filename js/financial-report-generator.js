@@ -13,7 +13,9 @@ const STATUS={ paid:['Paid in full',GREEN], part:['Part paid',AMBER], arrears:['
 
 const money = n => '₦' + Math.round(n).toLocaleString('en-NG');
 const pct = (a,b) => b>0 ? Math.min(100, a/b*100) : 0;
-const pctText = v => (v>0 && v<100 ? v.toFixed(1) : Math.round(v)) + '%';
+const paidOn = p => window.finance.paidOnBill(p);
+// rounded down, so 100% is only printed when nothing is owed
+const pctText = v => (v>0 && v<100 ? (Math.floor(v*10)/10).toFixed(1) : Math.round(v)) + '%';
 const statusOf = p => p.balance<=0 ? 'paid' : p.totalPaid>0 ? 'part' : p.arrears>0 ? 'arrears' : 'none';
 const plural = (n,w) => `${n.toLocaleString()} ${w}${n===1?'':'s'}`;
 const today = () => new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'});
@@ -157,7 +159,7 @@ function finish(d,title,data) {
 /* ── adding up ── */
 function totals(list) {
   const s={count:list.length,billed:0,paid:0,owed:0,owing:0,status:{paid:0,part:0,arrears:0,none:0}};
-  for (const p of list) { s.billed+=p.totalDue; s.paid+=p.totalPaid; s.owed+=p.balance; if (p.balance>0) s.owing++; s.status[statusOf(p)]++; }
+  for (const p of list) { s.billed+=p.totalDue; s.paid+=paidOn(p); s.owed+=p.balance; if (p.balance>0) s.owing++; s.status[statusOf(p)]++; }
   s.rate=pct(s.paid,s.billed);
   return s;
 }
@@ -174,10 +176,10 @@ function pupilLists(d,y,groups) {
     y=ensure(d,y,34);
     y=heading(d,y,g.name,g.owed ? `${g.owing} of ${g.count} owing  ·  ${money(g.owed)}` : `${plural(g.count,'pupil')}, nothing owed`)-3;
     const rows=[...g.list].sort((a,b)=>b.balance-a.balance||a.name.localeCompare(b.name))
-      .map(p=>[p.name, money(p.amountDue), money(p.arrears), money(p.totalPaid), money(p.balance), statusOf(p)]);
+      .map(p=>[p.creditIn ? `${p.name}\nless ${money(p.creditIn)} credit` : p.name, money(p.amountDue), money(p.arrears), money(p.totalPaid), money(p.balance), statusOf(p)]);
     const sum=k=>money(g.list.reduce((t,p)=>t+p[k],0));
     y=table(d,y,['Pupil','This term’s fee','Past fees owed','Paid','Balance','Status'],rows,
-      {widths:[50,25,25,23,25,30],right:[1,2,3,4],status:5,foot:['Class total',sum('amountDue'),sum('arrears'),money(g.paid),money(g.owed),'']})+12;
+      {widths:[50,25,25,23,25,30],right:[1,2,3,4],status:5,foot:['Class total',sum('amountDue'),sum('arrears'),sum('totalPaid'),money(g.owed),'']})+12;
   }
   return y;
 }
@@ -205,7 +207,7 @@ function buildFullReport(d,a,data) {
   y=heading(d,y,'The short version');
   const worst=[...groups].sort((x,z)=>z.owed-x.owed)[0];
   const notes=[
-    `For every ₦100 billed, about ₦${Math.round(s.rate)} has been paid.`,
+    `For every ₦100 billed, about ₦${Math.floor(s.rate)} has been paid.`,
     s.owed ? `${worst.name} has the largest amount still owed: ${money(worst.owed)}, which is ${pctText(pct(worst.owed,s.owed))} of the total.` : 'Every bill on this report has been settled.',
     s.status.none+s.status.arrears ? `${plural(s.status.none+s.status.arrears,'pupil')} with a balance ${s.status.none+s.status.arrears===1?'has':'have'} not made any payment on this term’s bill.` : 'Every pupil with a balance has started paying.'
   ];
@@ -316,6 +318,7 @@ async function gatherFinancialData() {
           className: result.departed ? 'Former pupils' : result.className,
           classId: result.departed ? 'former' : result.classId,
           amountDue: result.amountDue,
+          creditIn: result.creditIn || 0,
           arrears: result.arrears,
           totalDue: result.totalDue,
           totalPaid: result.totalPaid,

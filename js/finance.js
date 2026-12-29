@@ -1,8 +1,8 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Finance Management Module
- * @version 6.2.0
- * @date 2026-12-26
+ * @version 6.3.0
+ * @date 2026-12-29
  *
  * This file is the ONE place where fees, arrears, balances and payments are
  * calculated. The admin portal, the pupil portal and the receipt page all
@@ -75,6 +75,26 @@ const finance = {
     if (!pupilData || !pupilData.class) return null;
     if (typeof pupilData.class === 'object' && pupilData.class.id) return pupilData.class.id;
     return null;
+  },
+
+  /**
+   * The class a term is billed at. A record can be held to the class the pupil was in at the time:
+   * either promotion pinned it (heldClassId), or the pupil has since been promoted out of the class
+   * this session's record was billed in (the school term was set back after promotion).
+   * Same rule as billedClass() in worker/index.js.
+   */
+  billedClass(pupilData, record, session) {
+    const now = { id: this.getClassIdSafely(pupilData), name: pupilData.class?.name };
+    if (!record) return now;
+    if (record.heldClassId) return { id: record.heldClassId, name: record.className };
+    const movedOn = record.classId && record.classId !== now.id &&
+      (pupilData.promotionHistory || []).some(h => h && h.promoted && h.session === session && h.fromClass === record.className);
+    return movedOn ? { id: record.classId, name: record.className } : now;
+  },
+
+  /** Money counted against a bill. Anything paid over it is a credit, not payment of another bill. */
+  paidOnBill(r) {
+    return Math.min(r.totalPaid || 0, r.totalDue || 0);
   },
 
   getPreviousSessionName(currentSession) {
@@ -388,12 +408,23 @@ const finance = {
 
     const record = await this._read('payments', this.paymentDocId(pupilId, session, term));
 
-    // A pupil promoted before the year ended stays billed at the old class for that term (heldClassId).
-    const held = record && record.heldClassId;
-    const classId = held || this.getClassIdSafely(pupilData);
-    if (!classId) return empty('Invalid class data - contact admin');
+    const billed = this.billedClass(pupilData, record, session);
+    const classId = billed.id;
+    if (!classId) {
+      // No class (e.g. a restored graduate not yet placed): nothing new is billed, but an old
+      // debt or credit must stay visible.
+      const carry = await this.calculateCompleteArrears(pupilId, session, term, _depth);
+      const paid = record ? Math.max(0, Math.round(Number(record.totalPaid) || 0)) : 0;
+      if (carry === 0 && paid === 0) return empty('Invalid class data - contact admin');
+      const owing = this._position(0, carry, paid);
+      return {
+        pupilId, pupilName: pupilData.name, classId: null, className: 'No class assigned', session, term,
+        baseFee: 0, ...owing, noClass: true, enrolled: this.isEnrolled(pupilData, session, term),
+        status: this.computeStatus(owing.totalDue, paid, owing.arrears)
+      };
+    }
 
-    const className = (held ? record.className : pupilData.class?.name) || 'Unknown';
+    const className = billed.name || 'Unknown';
 
     const feeData   = await this._feeData(classId);
     const termFee   = this.feeForTerm(feeData, term, session);
@@ -537,28 +568,6 @@ const finance = {
     const rows = await this._paymentsOf(pupilId);
     return !rows.some(r => this.sessionStartYear(r.session) && FINANCE_TERMS[r.term] &&
       this.periodIndex(r.session, r.term) <= at);
-  },
-
-  /** What a pupil owed at the end of a whole session (the Third Term position). */
-  async calculateSessionBalanceSafe(pupilId, session) {
-    try {
-      const doc = await db.collection('pupils').doc(pupilId).get();
-      const pupilData = doc.exists ? doc.data() : null;
-      if (!pupilData) return 0;
-      return await this._balanceAtEndOfTerm(pupilId, session, 'Third Term', pupilData, 0);
-    } catch (error) {
-      return 0;
-    }
-  },
-
-  /** Works a term balance out from fee, payments and earlier arrears (ignores any stored balance). */
-  async _recalculateTermBalance(pupilId, session, term) {
-    try {
-      const r = await this.calculateCurrentOutstanding(pupilId, session, term, 1);
-      return Math.max(0, r.balance || 0);
-    } catch (error) {
-      return 0;
-    }
   },
 
   // ───────────────────────── recording a payment ─────────────────────────
@@ -939,7 +948,7 @@ const finance = {
         if (!result || result.reason) return;
         totalPupils++;
         totalExpected += result.totalDue;
-        totalCollected += result.totalPaid;
+        totalCollected += this.paidOnBill(result);
         totalOutstanding += result.balance;
 
         if (result.balance === 0 && (result.totalPaid > 0 || result.totalDue === 0)) {
@@ -968,8 +977,6 @@ window.finance = finance;
 window.calculateCurrentOutstanding = finance.calculateCurrentOutstanding.bind(finance);
 window.calculateAdjustedFee = finance.calculateAdjustedFee.bind(finance);
 window.calculateCompleteArrears = finance.calculateCompleteArrears.bind(finance);
-window.calculateSessionBalanceSafe = finance.calculateSessionBalanceSafe.bind(finance);
-window._recalculateTermBalance = finance._recalculateTermBalance.bind(finance);
 window.getClassIdSafely = finance.getClassIdSafely.bind(finance);
 window.getPreviousSessionName = finance.getPreviousSessionName.bind(finance);
 window.isPupilEnrolled = finance.isEnrolled.bind(finance);

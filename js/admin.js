@@ -19,18 +19,6 @@ function getPreviousSessionName(currentSession) {
   return window.finance.getPreviousSessionName(currentSession);
 }
 
-async function calculateSessionBalanceSafe(pupilId, session) {
-  return window.finance.calculateSessionBalanceSafe(pupilId, session);
-}
-
-async function _recalculateTermBalance(pupilId, session, term) {
-  return window.finance.calculateCurrentOutstanding(pupilId, session, term, 1)
-    .then(r => Math.max(0, r.balance || 0))
-    .catch(() => 0);
-}
-
-window._recalculateTermBalance = _recalculateTermBalance;
-
 /**
  * FIXED: Delete Item with Payment Protection
  * Prevents deletion of any financial records
@@ -573,10 +561,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const result = await migrateArrearsOnTermChange(oldTerm, newTerm, session);
 
-        if (result.success && result.count > 0) {
+        if (result.success && result.arrearsCount > 0) {
           window.showToast?.(
             `✓ Settings saved & arrears migrated!\n\n` +
-            `${result.count} pupil(s) with outstanding balances moved to ${newTerm}\n` +
+            `${result.arrearsCount} pupil(s) with outstanding balances moved to ${newTerm}\n` +
             `Total arrears: ₦${result.totalArrears.toLocaleString()}`,
             'success',
             10000
@@ -4613,35 +4601,32 @@ async function loadFeeStructures(preloaded = {}) {
       return;
     }
 
-    // Check for duplicates by classId
-    const feesByClass = new Map();
-    snapshot.forEach(doc => {
-      const data = doc.data();
-      if (!feesByClass.has(data.classId)) feesByClass.set(data.classId, []);
-      feesByClass.get(data.classId).push({ id: doc.id, ...data });
-    });
+    // Only fee_<classId> is used to work out money, so only those records are shown.
+    const inUse = snapshot.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter(fee => fee.id === `fee_${fee.classId}`);
+    if (!inUse.length) {
+      AdminUI.clearPagination(container);
+      AdminUI.showEmpty(container, {
+        art: 'coins',
+        title: 'No fee structures yet',
+        desc: 'Set the fees for each class using the form above. They will be listed here once saved.'
+      });
+      return;
+    }
 
     AdminUI.paginate({
       target: container,
-      items: Array.from(feesByClass.entries()),
+      items: inUse,
       pageSize: 6,
       label: 'classes',
       keepPage: refreshing,
-      render: ([classId, fees]) => {
-        // The record the money is calculated from is always fee_<classId>.
-        const data = fees.find(f => f.id === `fee_${classId}`) || fees[0];
+      render: (data) => {
         const terms = feeTermsOf(data);
 
         const card = document.createElement('div');
         card.className = 'fee-structure-card';
         card.innerHTML = `
-          ${fees.length > 1 ? `
-            <div class="alert alert-warning fee-dup-note">
-              <span><strong>Note:</strong> ${fees.length} duplicate fee records exist for this class. Showing the one in use.</span>
-              <button class="btn btn-small btn-secondary" onclick="fixDuplicateFees('${classId}')">Fix duplicates</button>
-            </div>
-          ` : ''}
-
           <div class="fee-card-head">
             <div>
               <h3>${AdminUI.esc(data.className)}</h3>
@@ -4673,85 +4658,6 @@ async function loadFeeStructures(preloaded = {}) {
 }
 
 window.loadFeeStructures = loadFeeStructures;
-
-async function fixDuplicateFees(classId) {
-  if (!confirm(
-    `Fix Duplicate Fee Structures?\n\n` +
-    `This will:\n` +
-    `• Keep the most recent fee structure\n` +
-    `• Archive all older duplicates\n` +
-    `• Clean up the database\n\n` +
-    `Continue?`
-  )) {
-    return;
-  }
-  
-  try {
-    // Get all fee structures for this class
-    const snapshot = await db.collection('fee_structures')
-      .where('classId', '==', classId)
-      .get();
-    
-    if (snapshot.size <= 1) {
-      window.showToast?.('No duplicates found', 'info');
-      return;
-    }
-    
-    const fees = [];
-    snapshot.forEach(doc => {
-      fees.push({ id: doc.id, ...doc.data() });
-    });
-    
-    // Keep the record the money is calculated from; otherwise the most recent one
-    const mostRecent = fees.find(f => f.id === `fee_${classId}`) || fees.reduce((latest, current) => {
-      const latestTime = latest.updatedAt?.toMillis() || latest.createdAt?.toMillis() || 0;
-      const currentTime = current.updatedAt?.toMillis() || current.createdAt?.toMillis() || 0;
-      return currentTime > latestTime ? current : latest;
-    });
-    
-    console.log(`Most recent fee structure: ${mostRecent.id}`);
-    
-    // Archive and delete duplicates
-    const batch = db.batch();
-    let deleted = 0;
-    
-    for (const fee of fees) {
-      if (fee.id !== mostRecent.id) {
-        // Archive
-        const archiveRef = db.collection('fee_structure_history').doc();
-        batch.set(archiveRef, {
-          ...fee,
-          archivedAt: firebase.firestore.FieldValue.serverTimestamp(),
-          archivedBy: auth.currentUser.uid,
-          reason: 'Duplicate cleanup - keeping most recent'
-        });
-        
-        // Delete
-        batch.delete(db.collection('fee_structures').doc(fee.id));
-        deleted++;
-      }
-    }
-    
-    await batch.commit();
-    
-    window.showToast?.(
-      `✓ Cleaned up ${deleted} duplicate(s)\n\nKept most recent fee structure.`,
-      'success',
-      5000
-    );
-    
-    await loadFeeStructures();
-    
-  } catch (error) {
-    console.error('Error fixing duplicates:', error);
-    window.handleError?.(error, 'Failed to fix duplicates');
-  }
-}
-
-// Make functions globally available
-window.fixDuplicateFees = fixDuplicateFees;
-
-console.log('✅ Fee structure duplicate prevention fix loaded');
 
 /**
  * Record Payment: while no pupil is open, show a prompt instead of blank space.
@@ -5103,11 +5009,13 @@ async function loadPupilPaymentStatus() {
     
     const feeMissing = result.feeMissing === true;
     const departed = result.departed === true;
-    const canPay = balance > 0;   // the server refuses a payment when nothing is owed
+    const canPay = balance > 0 && !result.noClass;   // the server refuses a payment when nothing is owed
     const creditHTML = [
       result.creditIn > 0 ? `₦${result.creditIn.toLocaleString()} paid earlier over the fee has been taken off this term.` : '',
       result.credit > 0 && departed ? `This former pupil has no next term, so refund the ₦${result.credit.toLocaleString()} paid over outside the portal.` : ''
     ].filter(Boolean).map(t => payNote('wallet', 'Credit', t)).join('');
+    const noClassHTML = result.noClass ? payNote('triangle-alert', 'No class assigned.',
+      'Assign this pupil to a class under Pupils before recording a payment.', 'is-warn') : '';
     const departedHTML = departed ? payNote('user-x', 'Former pupil',
       `Last billed: ${AdminUI.esc(result.lastBilled.term)}, ${AdminUI.esc(result.lastBilled.session)}. No new fees are added; only this debt can be paid.`) : '';
     const feeMissingHTML = feeMissing ? payNote('triangle-alert', `No ${term} fee is set for ${AdminUI.esc(className)}.`,
@@ -5131,7 +5039,7 @@ async function loadPupilPaymentStatus() {
     statusContainer.innerHTML = paymentStatementHTML({
       pupilName, className, session, term, statusBadge, result
     });
-    statusContainer.querySelector('.pay-notes').innerHTML = departedHTML + creditHTML + feeMissingHTML;
+    statusContainer.querySelector('.pay-notes').innerHTML = noClassHTML + departedHTML + creditHTML + feeMissingHTML;
 
     if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -5327,11 +5235,14 @@ function outstandingRow(pupil, currentTerm, former) {
     const arrearsNote = pupil.arrears > 0
       ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
       : '';
+    const creditNote = pupil.creditIn > 0
+      ? `<br><span style="color:#167a5a; font-size:0.85em; font-weight:600;">− ₦${pupil.creditIn.toLocaleString()} credit</span>`
+      : '';
 
     tr.innerHTML = `
       <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
       <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
-      <td data-label="Amount Due"><span>${feeDisplay}${arrearsNote}</span></td>
+      <td data-label="Amount Due"><span>${feeDisplay}${arrearsNote}${creditNote}</span></td>
       <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
       <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
       <td data-label="Status">
@@ -5520,66 +5431,6 @@ window.loadOutstandingFeesReport = loadOutstandingFeesReport;
 console.log('✅ loadOutstandingFeesReport() loaded');
 
 /**
- * Show detailed fee breakdown in modal
- */
-function showFeeBreakdown(pupilName, termBreakdown) {
-  const modal = document.createElement('div');
-  modal.style.cssText = 'position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); display:flex; align-items:center; justify-content:center; z-index:10000;';
-  
-  const breakdownRows = termBreakdown
-    .filter(t => t.due > 0)
-    .map(t => `
-      <tr>
-        <td><strong>${t.term}</strong></td>
-        <td style="text-align:right;">₦${t.due.toLocaleString()}</td>
-        <td style="text-align:right;">₦${t.paid.toLocaleString()}</td>
-        <td style="text-align:right; color:${t.balance > 0 ? '#f44336' : '#4CAF50'}; font-weight:700;">
-          ₦${t.balance.toLocaleString()}
-        </td>
-      </tr>
-    `).join('');
-  
-  const totalDue = termBreakdown.reduce((sum, t) => sum + t.due, 0);
-  const totalPaid = termBreakdown.reduce((sum, t) => sum + t.paid, 0);
-  const totalBalance = termBreakdown.reduce((sum, t) => sum + t.balance, 0);
-  
-  modal.innerHTML = `
-    <div style="background:white; padding:var(--space-2xl); border-radius:var(--radius-lg); max-width:600px; width:90%; max-height:80vh; overflow-y:auto;">
-      <h3 style="margin-top:0;">Fee Breakdown: ${pupilName}</h3>
-      
-      <table style="width:100%; border-collapse:collapse; margin-bottom:var(--space-lg);">
-        <thead>
-          <tr style="background:#f5f5f5;">
-            <th style="padding:var(--space-sm); text-align:left;">Term</th>
-            <th style="padding:var(--space-sm); text-align:right;">Due</th>
-            <th style="padding:var(--space-sm); text-align:right;">Paid</th>
-            <th style="padding:var(--space-sm); text-align:right;">Balance</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${breakdownRows}
-        </tbody>
-        <tfoot>
-          <tr style="background:#e3f2fd; font-weight:700;">
-            <td style="padding:var(--space-sm);"><strong>TOTAL</strong></td>
-            <td style="padding:var(--space-sm); text-align:right;">₦${totalDue.toLocaleString()}</td>
-            <td style="padding:var(--space-sm); text-align:right;">₦${totalPaid.toLocaleString()}</td>
-            <td style="padding:var(--space-sm); text-align:right; color:#f44336;">₦${totalBalance.toLocaleString()}</td>
-          </tr>
-        </tfoot>
-      </table>
-      
-      <button class="btn btn-primary" onclick="this.closest('[style*=position]').remove()">Close</button>
-    </div>
-  `;
-  
-  document.body.appendChild(modal);
-}
-
-// Make functions globally available
-window.showFeeBreakdown = showFeeBreakdown;
-
-/**
  * Financial Reports using canonical calculation
  */
 const REPORT_FIGURES = [
@@ -5651,7 +5502,7 @@ async function loadFinancialReports() {
       totalCurrentFees += result.amountDue;
       totalArrears     += result.arrears;
       totalBilled      += result.totalDue;       // arrears and fee, less any credit carried in
-      totalCollected   += result.totalPaid;
+      totalCollected   += window.finance.paidOnBill(result);
       totalCovered     += window.finance.currentFeeCovered(result);
       totalOutstanding += result.balance;
 
@@ -5679,11 +5530,12 @@ async function loadFinancialReports() {
 
     const currentTermCollected = totalCovered;
     const currentTermCollectionRate = totalCurrentFees > 0
-      ? ((currentTermCollected / totalCurrentFees) * 100).toFixed(1)
+      ? (Math.floor((currentTermCollected / totalCurrentFees) * 1000) / 10).toFixed(1)
       : 0;
 
+    // Rounded down, so 100% is only ever shown when nothing is owed.
     const overallCollectionRate = totalExpected > 0
-      ? ((totalCollected / totalExpected) * 100).toFixed(1)
+      ? (Math.floor((totalCollected / totalExpected) * 1000) / 10).toFixed(1)
       : 0;
 
     console.log(`   Current-term collection rate: ${currentTermCollectionRate}%`);
@@ -5789,7 +5641,6 @@ window.exportFinancialReport = exportFinancialReport;
 window.exportFinancialCSV = exportFinancialCSV;
 window.exportFinancialPDF = exportFinancialPDF;
 window.getPreviousSessionName = getPreviousSessionName;
-window.calculateSessionBalanceSafe = calculateSessionBalanceSafe;
 window.updateFinancialDisplays = updateFinancialDisplays;
 window.updateSummaryDisplay = updateSummaryDisplay;
 
@@ -5930,7 +5781,7 @@ async function saveFeeStructure() {
         if (res.errors > 0) throw new Error(`${res.errors} pupil(s) not updated`);
       } catch (e) {
         console.warn('Fee saved, but payment records could not be refreshed:', e.message);
-        window.showToast?.('Fee saved. Payment records could not be updated just now; use "Generate All Missing Payment Records".', 'warning', 8000);
+        window.showToast?.('Fee saved. Payment records could not be updated just now; use "Migrate Arrears" below.', 'warning', 8000);
       }
     }
 
@@ -6142,99 +5993,6 @@ async function syncPupils(ids, mode, extra, lanes = 1) {
 }
 
 /**
- * Generate Payment Records (Class-Based Fee Lookup)
- */
-async function generatePaymentRecordsForClass(classId, className, session, term, totalFee) {
-  const pupilsSnap = await db.collection('pupils').where('class.id', '==', classId).get();
-  const ids = pupilsSnap.docs
-    .filter(d => { const p = d.data(); return p.status !== 'alumni' && p.isActive !== false; })
-    .map(d => d.id);
-  let created = 0, skipped = 0;
-  for (let i = 0; i < ids.length; i += 4) {
-    const res = await window.FahmidAPI.post('/finance/sync', { pupilIds: ids.slice(i, i + 4), mode: 'ensure' });
-    created += res.created; skipped += res.skipped;
-  }
-  return { success: true, count: created, skipped, total: pupilsSnap.size };
-}
-
-window.generatePaymentRecordsForClass = generatePaymentRecordsForClass;
-
-/**
- * Ensure all pupils have payment records using permanent fee structures
- */
-async function ensureAllPupilsHavePaymentRecords() {
-  const btn = document.getElementById('bulk-generate-btn');
-
-  if (!confirm(
-    'Generate/verify payment records for all pupils?\n\n' +
-    'This will:\n' +
-    '• Create records for pupils who don\'t have them\n' +
-    '• Use current fee structures\n' +
-    '• Preserve all existing payment data\n' +
-    '• Calculate and apply arrears correctly\n\n' +
-    'Do not run this while payments are actively being recorded.\n\n' +
-    'Continue?'
-  )) {
-    return;
-  }
-
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = '<span class="btn-loading">Generating records...</span>';
-  }
-
-  try {
-    const feeCount = (await db.collection('fee_structures').get()).size;
-    if (feeCount === 0) {
-      window.showToast?.('No fee structures configured. Please set up fees first.', 'warning');
-      return;
-    }
-
-    const r = await runFinanceSync('ensure', (done, total) => {
-      if (btn) btn.innerHTML = `<span class="btn-loading">Generating records... ${done}/${total}</span>`;
-    });
-
-    if (r.pupils === 0) {
-      window.showToast?.('No pupils found', 'info');
-      return;
-    }
-
-    window.showToast?.(
-      `Payment records verified!\n\n` +
-      `Created: ${r.created} new records\n` +
-      `Skipped: ${r.skipped}\n` +
-      `Errors: ${r.errors}\n` +
-      `Total arrears captured: ₦${r.totalArrears.toLocaleString()}`,
-      r.errors > 0 ? 'warning' : 'success',
-      10000
-    );
-
-    await loadOutstandingFeesReport();
-    await loadFinancialReports();
-
-  } catch (error) {
-    console.error('Error generating payment records:', error);
-    window.handleError?.(error, 'Failed to generate payment records');
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = 'Generate All Missing Payment Records';
-    }
-  }
-}
-
-window.ensureAllPupilsHavePaymentRecords = ensureAllPupilsHavePaymentRecords;
-console.log('✅ ensureAllPupilsHavePaymentRecords() FIX 7 loaded');
-
-/**
- * Helper: Calculate total unpaid balance for entire session
- */
-async function calculateSessionBalance(pupilId, session) {
-  // Just delegate to the safe version
-  return await calculateSessionBalanceSafe(pupilId, session);
-}
-
-/**
  * Record payment with atomic transaction protection
  */
 async function recordPayment() {
@@ -6368,8 +6126,9 @@ async function migrateArrearsToNewSession() {
     'ARREARS MIGRATION\n\n' +
     'This will:\n' +
     '• Close the term before the current one\n' +
-    '• Carry unpaid balances into the current term\n' +
-    '• Update all affected pupil records\n\n' +
+    '• Carry unpaid balances and credits into the current term\n' +
+    '• Create or update this term\'s record for every pupil\n\n' +
+    'Money already paid and closed terms are not changed.\n' +
     'It is safe to run again if an earlier run did not finish.\n\n' +
     'Continue?'
   )) {
@@ -6402,13 +6161,13 @@ async function migrateArrearsToNewSession() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = 'Migrate Arrears from Previous Session';
+      btn.innerHTML = 'Migrate Arrears';
+      window.lucide?.createIcons();
     }
   }
 }
 
 // Make functions globally available
-window.generatePaymentRecordsForClass = generatePaymentRecordsForClass;
 window.migrateArrearsToNewSession = migrateArrearsToNewSession;
 
 console.log('✓ Cross-session debt tracking system loaded');
@@ -6479,6 +6238,8 @@ async function exportFinancialCSV(session, term) {
                     baseFee: result.baseFee,
                     adjustedFee: result.amountDue,
                     arrears: result.arrears,
+                    creditIn: result.creditIn || 0,
+                    paidOver: result.credit || 0,
                     totalDue: result.totalDue,
                     totalPaid: result.totalPaid,
                     balance: result.balance,
@@ -6507,9 +6268,11 @@ async function exportFinancialCSV(session, term) {
             'Base Fee', 
             'Adjusted Fee', 
             'Arrears', 
+            'Credit Brought Forward',
             'Total Due', 
             'Total Paid', 
             'Balance', 
+            'Paid Over (Credit)',
             'Status'
         ];
         const csvRows = [headers.join(',')];
@@ -6521,29 +6284,39 @@ async function exportFinancialCSV(session, term) {
                 p.baseFee,
                 p.adjustedFee,
                 p.arrears,
+                p.creditIn,
                 p.totalDue,
                 p.totalPaid,
                 p.balance,
+                p.paidOver,
                 `"${p.status}"`
             ].join(','));
         });
 
         // Add summary
         const totalExpected = reportData.reduce((sum, p) => sum + p.totalDue, 0);
-        const totalCollected = reportData.reduce((sum, p) => sum + p.totalPaid, 0);
+        const totalCollected = reportData.reduce((sum, p) => sum + window.finance.paidOnBill(p), 0);
+        const totalPaidOver = reportData.reduce((sum, p) => sum + p.paidOver, 0);
         const totalOutstanding = reportData.reduce((sum, p) => sum + p.balance, 0);
-        const collectionRate = totalExpected > 0 ? ((totalCollected / totalExpected) * 100).toFixed(1) : 0;
+        const collectionRate = totalExpected > 0 ? (Math.floor((totalCollected / totalExpected) * 1000) / 10).toFixed(1) : 0;
 
+        // Label in the first column, figure under "Total Due", whatever the number of columns.
+        const summary = (label, value) => {
+            const row = headers.map(() => '');
+            row[0] = label; row[headers.indexOf('Total Due')] = value;
+            return row;
+        };
         csvRows.push([]);
-        csvRows.push(['SUMMARY','','','','','','','','']);
-        csvRows.push(['Pupils Processed', processedCount, '', '', '', '', '', '', '']);
-        csvRows.push(['Pupils Skipped', skippedCount, '', '', '', '', '', '', '']);
-        csvRows.push(['Total Expected', '', '', '', '', totalExpected, '', '', '']);
-        csvRows.push(['Paid On This Term Bills', '', '', '', '', totalCollected, '', '', '']);
-        csvRows.push(['Cash Received This Term', '', '', '', '', await window.finance.getCashReceived(session, term), '', '', '']);
-        csvRows.push(['Cash Received This Session', '', '', '', '', await window.finance.getCashReceived(session), '', '', '']);
-        csvRows.push(['Total Outstanding', '', '', '', '', totalOutstanding, '', '', '']);
-        csvRows.push(['Collection Rate', '', '', '', '', collectionRate + '%', '', '', '']);
+        csvRows.push(summary('SUMMARY', ''));
+        csvRows.push(['Pupils Processed', processedCount]);
+        csvRows.push(['Pupils Skipped', skippedCount]);
+        csvRows.push(summary('Total Expected', totalExpected));
+        csvRows.push(summary('Paid On This Term Bills', totalCollected));
+        csvRows.push(summary('Total Outstanding', totalOutstanding));
+        csvRows.push(summary('Paid Over (Credit Held)', totalPaidOver));
+        csvRows.push(summary('Cash Received This Term', await window.finance.getCashReceived(session, term)));
+        csvRows.push(summary('Cash Received This Session', await window.finance.getCashReceived(session)));
+        csvRows.push(summary('Collection Rate', collectionRate + '%'));
 
         const csvContent = csvRows.join('\n');
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -8255,7 +8028,7 @@ document.addEventListener('DOMContentLoaded', () => {
           await window.FahmidAPI.post('/finance/sync', { pupilIds: [uid], mode: 'ensure' });
         } catch (paymentError) {
           console.error('⚠️ Failed to auto-create payment record:', paymentError);
-          // Do not throw: the pupil was created successfully. "Generate All Missing Payment Records" can fix it later.
+          // Do not throw: the pupil was created successfully. "Migrate Arrears" or the first payment will create it.
         }
 
         window.showToast?.(
@@ -9437,6 +9210,16 @@ async function bulkReassignClass(pupilIds) {
           'success',
           5000
         );
+
+        // This term's bill follows the new class, as it does when one pupil is edited.
+        try {
+          window.finance.clearFeeCache();
+          const res = await syncPupils(pupilIds, 'rollover');
+          if (res.errors > 0) throw new Error(`${res.errors} pupil(s) not updated`);
+        } catch (syncError) {
+          console.warn('Pupils moved, but fee records were not refreshed:', syncError.message);
+          window.showToast?.('Pupils moved. Their fee records could not be updated just now; use "Migrate Arrears" in Fee Management.', 'warning', 9000);
+        }
         
         cleanup();
         await loadPupils();
@@ -11288,7 +11071,7 @@ async function updateSessionSettings() {
           `Session: ${sessionName}\n` +
           `Term: ${currentTerm}\n\n` +
           `Arrears migration:\n` +
-          `• ${migrationResult.count} payment records created\n` +
+          `• ${migrationResult.count} payment records created or updated\n` +
           `• ${migrationResult.arrearsCount} pupils have arrears\n` +
           `• Total arrears: ₦${(migrationResult.totalArrears || 0).toLocaleString()}`,
           'success',
@@ -11970,7 +11753,6 @@ window.showSection = showSection;
 
 // Make functions globally available
 window.editFeeStructure = editFeeStructure;
-window.migrateArrearsOnTermChange = migrateArrearsOnTermChange;
 
 
 console.log('✅ Complete fee management fixes loaded');
