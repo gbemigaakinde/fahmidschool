@@ -70,7 +70,13 @@ window.deleteItem = async function(collection, docId) {
       loadPupils();
     } else if (collection === 'teachers') {
       await window.FahmidAPI.post('/admin/delete-user', { uid: docId, kind: 'teacher' });
-      window.showToast?.('Teacher deleted successfully', 'success');
+      try {
+        await syncTeacherCopies(docId);
+        window.showToast?.('Teacher deleted successfully', 'success');
+      } catch (syncError) {
+        console.warn('Teacher deleted, but classes were not updated:', syncError.message);
+        window.showToast?.('Teacher deleted. Please assign a new teacher to their class.', 'warning', 8000);
+      }
       loadTeachers();
       loadTeacherAssignments();
     } else {
@@ -1672,16 +1678,19 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
     });
 
     // Resolve the class teacher for a class so promoted pupils follow their new teacher.
-    const teacherNameCache = new Map();
+    // A class with no teacher clears the old one, so nobody keeps their previous teacher.
+    const teacherCache = new Map();
     async function teacherFieldsFor(classData) {
-      if (!classData || !classData.teacherId) return {};
-      let name = classData.teacherName || teacherNameCache.get(classData.teacherId) || '';
-      if (!name) {
-        const t = await db.collection('teachers').doc(classData.teacherId).get();
-        name = t.exists ? (t.data().name || '') : '';
-        teacherNameCache.set(classData.teacherId, name);
+      if (!classData) return {};
+      const key = classData.teacherId || '';
+      if (!teacherCache.has(key)) {
+        const t = key ? await db.collection('teachers').doc(key).get() : null;
+        teacherCache.set(key, t && t.exists
+          ? { id: key, name: t.data().name || '' }
+          : { id: '', name: '' });
       }
-      return { 'assignedTeacher.id': classData.teacherId, 'assignedTeacher.name': name };
+      const teacher = teacherCache.get(key);
+      return { 'assignedTeacher.id': teacher.id, 'assignedTeacher.name': teacher.name };
     }
     const toClassTeacherFields = await teacherFieldsFor(toClassDetails);
 
@@ -1793,8 +1802,7 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
 
     function toAlumni(pupilId, pupilRef, pupilData, extra) {
       const finalClassName = pupilData.class?.name || data.fromClass?.name || 'Unknown';
-      const finalTeacherName = finalTeachers.get(pupilData.class?.id || data.fromClass.id)
-        || teacherNameOnly(pupilData.assignedTeacher?.name) || 'Unknown';
+      const finalTeacherName = finalTeachers.get(pupilData.class?.id || data.fromClass.id) || 'Unknown';
       currentBatch.update(pupilRef, {
         status: 'alumni',
         isActive: false,
@@ -7715,6 +7723,81 @@ async function getOnRollPupils() {
 }
 window.getOnRollPupils = getOnRollPupils;
 
+/* ========================================
+   CLASS TEACHERS
+   The class decides who a pupil's teacher is. The teacher name saved on a
+   pupil is only a copy and can be out of date.
+======================================== */
+
+/** Today's teacher of one class. Returns { id, name }, both '' when there is none. */
+async function resolveClassTeacher(classData) {
+  const id = classData?.teacherId || '';
+  if (!id) return { id: '', name: '' };
+  const teacher = await db.collection('teachers').doc(id).get();
+  return teacher.exists ? { id, name: teacher.data().name || '' } : { id: '', name: '' };
+}
+
+/** Returns a function that gives any pupil record its current class teacher. */
+async function getTeacherResolver() {
+  const [classSnap, teacherSnap] = await Promise.all([
+    db.collection('classes').get(),
+    db.collection('teachers').get()
+  ]);
+  const names = new Map(teacherSnap.docs.map(d => [d.id, d.data().name || '']));
+  const byId = new Map(), byName = new Map();
+  classSnap.docs.forEach(d => {
+    const cls = d.data();
+    const teacher = names.has(cls.teacherId)
+      ? { id: cls.teacherId, name: names.get(cls.teacherId) }
+      : { id: '', name: '' };
+    byId.set(d.id, teacher);
+    byName.set(cls.name, teacher);
+  });
+  return pupil => {
+    const cls = pupil.class;
+    const teacher = (cls && typeof cls === 'object' ? byId.get(cls.id) : byName.get(cls)) || { id: '', name: '' };
+    return { ...pupil, assignedTeacher: { ...teacher } };
+  };
+}
+window.getTeacherResolver = getTeacherResolver;
+
+/**
+ * After a teacher is renamed or deleted, update the copies of their name
+ * on their classes and on the pupils in those classes.
+ */
+async function syncTeacherCopies(teacherId) {
+  const [teacher, classSnap] = await Promise.all([
+    db.collection('teachers').doc(teacherId).get(),
+    db.collection('classes').where('teacherId', '==', teacherId).get()
+  ]);
+  const name = teacher.exists ? (teacher.data().name || '') : '';
+  const remove = firebase.firestore.FieldValue.delete();
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  const writes = [];
+
+  for (const cls of classSnap.docs) {
+    const pupils = await db.collection('pupils').where('class.id', '==', cls.id).get();
+    pupils.docs.forEach(p => {
+      const saved = p.data().assignedTeacher || {};
+      const id = teacher.exists ? teacherId : '';
+      const shown = teacher.exists ? name : '-';
+      if (saved.id === id && saved.name === shown) return;
+      writes.push([p.ref, { 'assignedTeacher.id': id, 'assignedTeacher.name': shown, updatedAt: stamp }]);
+    });
+    if (!teacher.exists) {
+      writes.push([cls.ref, { teacherId: remove, teacherName: remove, updatedAt: stamp }]);
+    } else if (cls.data().teacherName !== name) {
+      writes.push([cls.ref, { teacherName: name, updatedAt: stamp }]);
+    }
+  }
+
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    writes.slice(i, i + 400).forEach(([ref, data]) => batch.update(ref, data));
+    await batch.commit();
+  }
+}
+
 /* ======================================== 
    DASHBOARD STATS 
 ======================================== */
@@ -7995,7 +8078,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
         await db.collection('teachers').doc(teacherId).update(teacherData);
 
-        window.showToast?.(`Teacher "${name}" updated successfully`, 'success');
+        try {
+          await syncTeacherCopies(teacherId);
+          window.showToast?.(`Teacher "${name}" updated successfully`, 'success');
+        } catch (syncError) {
+          console.warn('Teacher saved, but classes were not updated:', syncError.message);
+          window.showToast?.('Teacher saved, but their class records were not updated. Save the teacher again.', 'warning', 8000);
+        }
 
       } else {
         // ── CREATE NEW TEACHER ────────────────────────────────────
@@ -8191,15 +8280,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const classData = classDoc.data();
       
       // Get teacher info
-      let teacherId = classData.teacherId || '';
-      let teacherName = classData.teacherName || '';
-      
-      if (teacherId && !teacherName) {
-        const teacherDoc = await db.collection('teachers').doc(teacherId).get();
-        if (teacherDoc.exists) {
-          teacherName = teacherDoc.data().name || '';
-        }
-      }
+      const { id: teacherId, name: teacherName } = await resolveClassTeacher(classData);
 
       // Filter class subjects by this pupil's religion so they never get
       // assigned the Religious Studies subject that doesn't match their faith.
@@ -9481,15 +9562,7 @@ async function bulkReassignClass(pupilIds) {
         const classData = classDoc.data();
         
         // Get teacher info
-        let teacherId = classData.teacherId || '';
-        let teacherName = classData.teacherName || '';
-        
-        if (teacherId && !teacherName) {
-          const teacherDoc = await db.collection('teachers').doc(teacherId).get();
-          if (teacherDoc.exists) {
-            teacherName = teacherDoc.data().name || '';
-          }
-        }
+        const { id: teacherId, name: teacherName } = await resolveClassTeacher(classData);
         
         // Batch update pupils (with proper chunking)
         const BATCH_SIZE = 450;

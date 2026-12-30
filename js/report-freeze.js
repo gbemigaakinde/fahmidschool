@@ -174,9 +174,11 @@
       var d = await db().collection('classes').doc(id).get();
       if (!d.exists) return null;
       var c = d.data(), t = c.teacherName || '';
-      if (!t && c.teacherId) {
-        var td = await db().collection('teachers').doc(c.teacherId).get();
-        if (td.exists) t = td.data().name || '';
+      if (c.teacherId) {
+        try {
+          var td = await db().collection('teachers').doc(c.teacherId).get();
+          t = td.exists ? (td.data().name || '') : '';
+        } catch (e) { /* keep the name saved on the class */ }
       }
       return { name: c.name || '', teacher: t };
     } catch (e) { return null; }
@@ -188,10 +190,10 @@
        3. alumni: the class they graduated from (finalClass / finalTeacher)
      This is why promoted pupils and alumni no longer lose/alter their class. */
   async function resolveClass(p, resultClassId, resultClassName, session, cache) {
-    var classId = resultClassId || null, className = '', teacher = '';
+    var classId = resultClassId || null, className = '', teacher = '', classRead = false;
     if (classId) {
       var ci = await classInfo(classId, cache);
-      if (ci) { className = ci.name; teacher = ci.teacher; } else { classId = null; }
+      if (ci) { className = ci.name; teacher = ci.teacher; classRead = true; } else { classId = null; }
     }
     if (!className && resultClassName) className = resultClassName;
     if (!className && p.class) {
@@ -203,7 +205,7 @@
       }
       if (classId && !teacher) {
         var ci2 = await classInfo(classId, cache);
-        if (ci2) { className = className || ci2.name; teacher = ci2.teacher; }
+        if (ci2) { className = className || ci2.name; teacher = ci2.teacher; classRead = true; }
       }
     }
     if (!className && p.finalClass) className = p.finalClass;
@@ -215,7 +217,7 @@
     }
     if (!teacher) {
       if (p.finalClass && p.finalTeacher && className === p.finalClass) teacher = p.finalTeacher;
-      else if (p.assignedTeacher && p.assignedTeacher.name && p.class && p.class.id && p.class.id === classId) {
+      else if (!classRead && p.assignedTeacher && p.assignedTeacher.name && p.class && p.class.id && p.class.id === classId) {
         teacher = p.assignedTeacher.name;
       }
     }

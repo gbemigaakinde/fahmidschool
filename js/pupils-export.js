@@ -23,7 +23,14 @@ async function getActivePupilsSnapshot() {
     setTimeout(() => reject(new Error('The pupil list took too long to load. Please check your connection and try again.')), 30000)
   );
   const snap = await Promise.race([query, timeout]);
-  const docs = snap.docs.filter(d => d.data().isActive !== false);
+  // Always export the teacher of the pupil's class today, not the copy saved on the pupil.
+  const withTeacher = await window.getTeacherResolver();
+  const docs = snap.docs
+    .filter(d => d.data().isActive !== false)
+    .map(d => {
+      const pupil = withTeacher(d.data());
+      return { id: d.id, data: () => pupil };
+    });
   return {
     docs,
     size: docs.length,

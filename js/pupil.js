@@ -409,6 +409,17 @@ function getFirstNameOnly(fullName) {
 
 window.getFirstNameOnly = getFirstNameOnly;
 
+/** The class teacher's name, taken from the teacher's own record when it can be read. */
+async function teacherOfClass(classData) {
+    if (!classData.teacherId) return '-';
+    try {
+        const teacherDoc = await db.collection('teachers').doc(classData.teacherId).get();
+        return teacherDoc.exists ? (teacherDoc.data().name || '-') : '-';
+    } catch (error) {
+        return classData.teacherName || '-';
+    }
+}
+
 async function loadPupilProfile(user) {
     if (window.isLoadingProfile) {
         return;
@@ -502,18 +513,7 @@ async function loadPupilProfile(user) {
                         data.religion
                     );
 
-                    if (classData.teacherName) {
-                        currentClassInfo.teacher = classData.teacherName;
-                    } else if (classData.teacherId) {
-                        try {
-                            const teacherDoc = await db.collection('teachers').doc(classData.teacherId).get();
-                            currentClassInfo.teacher = teacherDoc.exists ? teacherDoc.data().name : '-';
-                        } catch (teacherError) {
-                            currentClassInfo.teacher = '-';
-                        }
-                    } else {
-                        currentClassInfo.teacher = '-';
-                    }
+                    currentClassInfo.teacher = await teacherOfClass(classData);
                 }
             } catch (error) {
             }
@@ -534,16 +534,7 @@ async function loadPupilProfile(user) {
                             data.religion
                         );
 
-                        if (matchedClassData.teacherName) {
-                            currentClassInfo.teacher = matchedClassData.teacherName;
-                        } else if (matchedClassData.teacherId) {
-                            try {
-                                const teacherDoc = await db.collection('teachers').doc(matchedClassData.teacherId).get();
-                                currentClassInfo.teacher = teacherDoc.exists ? teacherDoc.data().name : '-';
-                            } catch (teacherError) {
-                                currentClassInfo.teacher = '-';
-                            }
-                        }
+                        currentClassInfo.teacher = await teacherOfClass(matchedClassData);
                     }
                 } catch (error) {
                 }
@@ -620,13 +611,19 @@ async function loadPupilProfile(user) {
                     return;
                   }
 
+                  // Moved to another class: reload, so the teacher, subjects,
+                  // timetable and announcements all come from the new class.
+                  if (getClassIdFromPupilData(updatedData.class) !== classId) {
+                    window.location.reload();
+                    return;
+                  }
+
                   currentPupilData = updatedData;
 
                   const updatedClassId = getClassIdFromPupilData(updatedData.class);
                   const updatedClassName = getClassNameFromPupilData(updatedData.class);
 
                   currentClassInfo.name = updatedClassName;
-                  currentClassInfo.teacher = updatedData.assignedTeacher?.name || '-';
                   currentClassInfo.subjects = window.filterSubjectsByReligion(
                     Array.isArray(updatedData.subjects) ? updatedData.subjects : [],
                     updatedData.religion
@@ -681,7 +678,9 @@ async function loadPupilProfile(user) {
                       currentPupilData?.religion
                     );
 
+                    const newTeacher = await teacherOfClass(classData);
                     const hasChanges =
+                      currentClassInfo.teacher !== newTeacher ||
                       currentClassInfo.name !== classData.name ||
                       JSON.stringify(currentClassInfo.subjects) !== JSON.stringify(filteredIncoming);
 
@@ -692,15 +691,7 @@ async function loadPupilProfile(user) {
                     currentClassInfo.name = classData.name || currentClassInfo.name;
                     currentClassInfo.subjects = filteredIncoming;
 
-                    if (classData.teacherName) {
-                      currentClassInfo.teacher = classData.teacherName;
-                    } else if (classData.teacherId) {
-                      try {
-                        const teacherDoc = await db.collection('teachers').doc(classData.teacherId).get();
-                        currentClassInfo.teacher = teacherDoc.exists ? teacherDoc.data().name : '-';
-                      } catch (err) {
-                      }
-                    }
+                    currentClassInfo.teacher = newTeacher;
 
                     renderProfile({
                       name: currentPupilData.name || '-',
