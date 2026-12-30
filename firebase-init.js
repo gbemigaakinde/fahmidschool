@@ -84,7 +84,19 @@ window.recordLoginTimestamp = function() {
 
 window.clearLoginTimestamp = function() {
   localStorage.removeItem(SESSION_TIMESTAMP_KEY);
+  window.setPortalPass(null);
 };
+
+// The "pass" the server (middleware.ts) checks before it sends a private page.
+window.setPortalPass = function(token) {
+  document.cookie = '__Host-fm_session=' + (token || '') +
+    '; Path=/; Secure; SameSite=Lax; Max-Age=' + (token ? 3600 : 0);
+};
+
+window.auth.onIdTokenChanged(user => {
+  if (!user) { window.setPortalPass(null); return; }
+  user.getIdToken().then(window.setPortalPass).catch(() => {});
+});
 
 window.isSessionWithinTimeframe = function() {
   const stored = localStorage.getItem(SESSION_TIMESTAMP_KEY);
@@ -98,6 +110,9 @@ let sessionCheckIntervalId = null;
 function enforceSessionTimeframe() {
   const user = window.auth.currentUser;
   if (!user) return;
+
+  // Renews the hourly token when it is close to expiring, so open pages keep a valid pass.
+  user.getIdToken().catch(() => {});
 
   const stored = localStorage.getItem(SESSION_TIMESTAMP_KEY);
 

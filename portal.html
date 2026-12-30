@@ -838,6 +838,37 @@
       setTimeout(() => window.location.replace(url), 260);
     }
 
+    /* ── Where to send each role ── */
+    const HOME = { admin: 'admin.html', teacher: 'teacher.html', pupil: 'pupil.html' };
+    const ALLOWED = {
+      admin: ['admin', 'print-class', 'print-results', 'receipt'],
+      teacher: ['teacher', 'print-results'],
+      pupil: ['pupil', 'cbt', 'print-results', 'receipt']
+    };
+
+    // Returns to the page the person asked for, only if it is on this site and open to their role.
+    function destination(role) {
+      try {
+        const next = new URL(new URLSearchParams(location.search).get('next') || '', location.origin);
+        const name = next.pathname.slice(1).replace(/\.html$/, '');
+        if (next.origin === location.origin && ALLOWED[role].includes(name)) return name + '.html' + next.search;
+      } catch (e) {}
+      return HOME[role];
+    }
+
+    // Confirms the server lets this person in, then downloads the page's files
+    // while the book is still on screen.
+    async function preload(url) {
+      const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok || res.redirected) throw new Error('The server did not allow ' + url);
+      const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const files = [...page.querySelectorAll('script[src], link[rel="stylesheet"]')]
+        .map(el => new URL(el.getAttribute('src') || el.getAttribute('href'), location.origin))
+        .filter(u => u.origin === location.origin);
+      const all = Promise.allSettled(files.map(u => fetch(u).then(r => r.blob())));
+      await Promise.race([all, new Promise(done => setTimeout(done, 8000))]);
+    }
+
     /* ── MAIN PORTAL LOGIC ── */
     (async function initPortal() {
       setStatus('Verifying your session…');
@@ -868,6 +899,16 @@
       }
 
       try {
+        // The server only honours a sign-in that is less than 8 hours old.
+        const signIn = await user.getIdTokenResult();
+        if (Date.now() - Date.parse(signIn.authTime) >= window.SESSION_TIMEFRAME_MS) {
+          setStatus('Your session has expired. Please log in again.');
+          window.clearLoginTimestamp();
+          await window.auth.signOut().catch(() => {});
+          setTimeout(() => window.location.replace('login'), 1200);
+          return;
+        }
+
         markDone(stepAuth);
         markActive(stepRole);
         setProgress(0.55);
@@ -892,20 +933,28 @@
         if (userDoc && userDoc.exists) {
           const role = userDoc.data().role;
 
+          if (!HOME[role]) throw new Error('Unknown role: ' + role);
+
           markDone(stepRole);
           markActive(stepRedir);
-          setStatus(`Welcome! Opening your ${role} portal…`);
+          setProgress(0.75);
+          setStatus(`Getting your ${role} portal ready…`);
+
+          window.setPortalPass(await user.getIdToken());
+          const url = destination(role);
+          try {
+            await preload(url);
+          } catch (error) {
+            // Stay signed in and let the person retry. Never bounce in a loop.
+            console.error(error);
+            card.classList.add('error');
+            setStatus('Could not open your portal. Check your connection and refresh this page.');
+            return;
+          }
 
           setProgress(1);
-          // Let the book finish opening before moving on.
           await window.bookShown;
-
-          setTimeout(() => {
-            if (role === 'admin')        leave('admin.html');
-            else if (role === 'teacher') leave('teacher.html');
-            else if (role === 'pupil')   leave('pupil.html');
-            else throw new Error('Unknown role: ' + role);
-          }, 250);
+          leave(url);
 
         } else {
           throw new Error('User profile not found after 3 attempts');

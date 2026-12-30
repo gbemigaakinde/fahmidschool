@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.39.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.40.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -46,9 +46,6 @@ const PRECACHE_ASSETS = [
 // Runtime cache for portal pages
 const RUNTIME_CACHE_URLS = [
   '/portal.html',
-  '/admin.html',
-  '/teacher.html',
-  '/pupil.html',
   '/about.html',
   '/academics.html',
   '/admissions.html',
@@ -205,6 +202,12 @@ self.addEventListener('fetch', event => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.origin !== self.location.origin) return;
   if (EXTERNAL_DOMAINS.some(domain => url.hostname.includes(domain))) return;
+
+  // Private pages are never stored or served from the cache: the server must check every visit.
+  if (/^\/(admin|teacher|pupil|cbt|print-class|print-results|receipt)(\.html)?\/?$/i.test(url.pathname)) {
+    event.respondWith(fetch(request).catch(() => caches.match('/offline.html')));
+    return;
+  }
 
   // Page navigations: network-first, offline page as the last resort
   const isPage = request.mode === 'navigate' ||
