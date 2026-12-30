@@ -378,41 +378,85 @@
     /* Toast */
     #toast-container {
       position: fixed;
-      bottom: var(--s-6);
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 9999;
+      right: 24px;
+      bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+      z-index: 99999;
       display: flex;
       flex-direction: column;
-      gap: var(--s-2);
-      align-items: center;
+      align-items: flex-end;
+      gap: 10px;
+      width: min(400px, calc(100vw - 2 * 24px));
       pointer-events: none;
     }
 
     .toast {
-      display: flex;
-      align-items: center;
-      gap: var(--s-3);
-      padding: var(--s-3) var(--s-5);
-      border-radius: var(--radius-pill);
-      font-size: var(--text-sm);
-      font-weight: var(--w-medium);
-      color: white;
-      box-shadow: var(--shadow-md);
-      opacity: 0;
-      transform: translateY(12px);
-      transition: opacity 0.25s, transform 0.25s;
       pointer-events: auto;
-      max-width: 360px;
-      text-align: center;
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) 32px;
+      align-items: start;
+      column-gap: 12px;
+      width: 100%;
+      padding: 14px 10px 14px 16px;
+      background: #151a26;
+      color: #f4f5f8;
+      border: 1px solid #2b3244;
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgba(10, 14, 24, .24), 0 14px 34px -8px rgba(10, 14, 24, .34);
+      font-family: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      line-height: 20px;
+      transform: translateY(12px);
+      opacity: 0;
+      transition: transform .34s cubic-bezier(.2, .8, .2, 1), opacity .24s ease;
     }
 
-    .toast.show { opacity: 1; transform: translateY(0); }
-    .toast.hide { opacity: 0; transform: translateY(12px); }
-    .toast-success { background: #0E7A4F; }
-    .toast-danger  { background: #B91C1C; }
-    .toast-warning { background: #92400E; }
-    .toast-info    { background: var(--accent); }
+    .toast.show { transform: none; opacity: 1; }
+    .toast.hide { transform: translateY(8px); opacity: 0; pointer-events: none; }
+
+    .toast-icon { display: flex; height: 20px; }
+    .toast-icon svg { width: 20px; height: 20px; }
+    .toast-success .toast-icon { color: #5fd3a2; }
+    .toast-danger  .toast-icon { color: #ff8f8f; }
+    .toast-warning .toast-icon { color: #f2bd5c; }
+    .toast-info    .toast-icon { color: #9db8f5; }
+    .toast-body { overflow-wrap: anywhere; }
+
+    .toast-close {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      margin: -6px 0;
+      padding: 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: #9aa2b5;
+      cursor: pointer;
+      transition: background 150ms, color 150ms;
+    }
+    .toast-close:hover { background: #252c3d; color: #fff; }
+    .toast-close:focus-visible { outline: 2px solid #9db8f5; outline-offset: 0; }
+    .toast-close svg { width: 14px; height: 14px; }
+
+    /* Phones: top of the screen, clear of the keyboard and the thumb */
+    @media (max-width: 640px) {
+      #toast-container {
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        bottom: auto;
+        left: 12px;
+        right: 12px;
+        width: auto;
+      }
+      .toast { transform: translateY(-12px); }
+      .toast.hide { transform: translateY(-8px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .toast { transform: none !important; transition: opacity .2s ease; }
+    }
 
     /* Branding footer */
     .action-brand {
@@ -563,18 +607,40 @@
 
     // ── Toast ──
     function showToast(message, type = 'info', duration = 4000) {
-      let container = document.getElementById('toast-container');
+      const container = document.getElementById('toast-container');
+      const svg = d => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      const shapes = {
+        success: '<circle cx="10" cy="10" r="8.2"/><path d="M6.4 10.3l2.4 2.4 4.8-5"/>',
+        danger:  '<circle cx="10" cy="10" r="8.2"/><path d="M10 5.8v5M10 14v.1"/>',
+        warning: '<path d="M10 2.8l8 14H2z"/><path d="M10 8v3.8M10 14.3v.1"/>',
+        info:    '<circle cx="10" cy="10" r="8.2"/><path d="M10 9.2v5M10 6v.1"/>'
+      };
       const toast = document.createElement('div');
       toast.className = `toast toast-${type}`;
-      toast.setAttribute('role', 'alert');
-      toast.textContent = message;
+      toast.setAttribute('role', type === 'danger' ? 'alert' : 'status');
+      const icon = document.createElement('span');
+      icon.className = 'toast-icon';
+      icon.innerHTML = svg(shapes[type] || shapes.info);
+      const msg = document.createElement('span');
+      msg.className = 'toast-body';
+      msg.textContent = message;
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'toast-close';
+      close.setAttribute('aria-label', 'Dismiss notification');
+      close.innerHTML = svg('<path d="M4 4l12 12M16 4L4 16"/>');
+      toast.append(icon, msg, close);
       container.appendChild(toast);
       requestAnimationFrame(() => toast.classList.add('show'));
-      setTimeout(() => {
+      const dismiss = () => {
         toast.classList.remove('show');
         toast.classList.add('hide');
         setTimeout(() => toast.remove(), 350);
-      }, duration);
+      };
+      let timer = setTimeout(dismiss, duration);
+      close.addEventListener('click', () => { clearTimeout(timer); dismiss(); });
+      toast.addEventListener('mouseenter', () => clearTimeout(timer));
+      toast.addEventListener('mouseleave', () => { timer = setTimeout(dismiss, duration); });
     }
 
     // ── State switcher ──

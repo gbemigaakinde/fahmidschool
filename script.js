@@ -405,26 +405,50 @@ window.showToast = function (message, type = 'info', duration = 3000) {
   const toast = document.createElement('div');
   toast.dataset.key = key;
   toast.className = `toast toast-${type}`;
-  toast.setAttribute('role', 'alert');
+  toast.setAttribute('role', type === 'danger' ? 'alert' : 'status');
 
-  const icons = { success: '✓', danger: '✕', warning: '⚠', info: 'ℹ' };
-  const lucideIcons = { success: 'circle-check', danger: 'circle-x', warning: 'triangle-alert', info: 'info' };
-  if (window.lucide && lucideIcons[type]) {
-    // Pages that load the Lucide icon library get a drawn icon.
-    const holder = document.createElement('span');
-    holder.style.cssText = 'display:inline-flex;flex-shrink:0;align-items:center;align-self:flex-start;height:1.45em;';
-    holder.innerHTML = `<i data-lucide="${lucideIcons[type]}" aria-hidden="true" style="width:18px;height:18px;"></i>`;
-    toast.appendChild(holder);
-  } else if (icons[type]) {
-    const icon = document.createElement('span');
-    icon.textContent = icons[type];
-    icon.style.cssText = 'font-size:1.1em;flex-shrink:0;';
-    toast.appendChild(icon);
-  }
-
+  // Public pages (styles.css) get the drawn design with a close button.
+  // The signed-in portals keep their own toast layout and styles.
+  const isPublicPage = !!document.querySelector('link[href*="styles.css"]');
   const msg = document.createElement('span');
   msg.textContent = message;
-  toast.appendChild(msg);
+
+  if (isPublicPage) {
+    const svg = d => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const shapes = {
+      success: '<circle cx="10" cy="10" r="8.2"/><path d="M6.4 10.3l2.4 2.4 4.8-5"/>',
+      danger:  '<circle cx="10" cy="10" r="8.2"/><path d="M10 5.8v5M10 14v.1"/>',
+      warning: '<path d="M10 2.8l8 14H2z"/><path d="M10 8v3.8M10 14.3v.1"/>',
+      info:    '<circle cx="10" cy="10" r="8.2"/><path d="M10 9.2v5M10 6v.1"/>'
+    };
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.innerHTML = svg(shapes[type] || shapes.info);
+    msg.className = 'toast-body';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'toast-close';
+    close.setAttribute('aria-label', 'Dismiss notification');
+    close.innerHTML = svg('<path d="M4 4l12 12M16 4L4 16"/>');
+    close.addEventListener('click', () => toast.restartTimer(0));
+    toast.append(icon, msg, close);
+  } else {
+    const icons = { success: '✓', danger: '✕', warning: '⚠', info: 'ℹ' };
+    const lucideIcons = { success: 'circle-check', danger: 'circle-x', warning: 'triangle-alert', info: 'info' };
+    if (window.lucide && lucideIcons[type]) {
+      // Pages that load the Lucide icon library get a drawn icon.
+      const holder = document.createElement('span');
+      holder.style.cssText = 'display:inline-flex;flex-shrink:0;align-items:center;align-self:flex-start;height:1.45em;';
+      holder.innerHTML = `<i data-lucide="${lucideIcons[type]}" aria-hidden="true" style="width:18px;height:18px;"></i>`;
+      toast.appendChild(holder);
+    } else if (icons[type]) {
+      const icon = document.createElement('span');
+      icon.textContent = icons[type];
+      icon.style.cssText = 'font-size:1.1em;flex-shrink:0;';
+      toast.appendChild(icon);
+    }
+    toast.appendChild(msg);
+  }
 
   container.appendChild(toast);
   if (window.lucide) window.lucide.createIcons();
@@ -439,6 +463,11 @@ window.showToast = function (message, type = 'info', duration = 3000) {
       setTimeout(() => toast.parentNode && toast.remove(), 350);
     }, ms);
   };
+  if (isPublicPage) {
+    // Reading it should not make it disappear.
+    toast.addEventListener('mouseenter', () => clearTimeout(timer));
+    toast.addEventListener('mouseleave', () => toast.restartTimer(duration));
+  }
   toast.restartTimer(duration);
 };
 
