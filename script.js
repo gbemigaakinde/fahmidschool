@@ -397,7 +397,13 @@ window.showToast = function (message, type = 'info', duration = 3000) {
     document.body.appendChild(container);
   }
 
+  // The same message already on screen is not added again: its timer just starts over.
+  const key = `${type}|${message}`;
+  const same = Array.from(container.children).find(t => t.dataset.key === key && !t.classList.contains('hide'));
+  if (same) { same.restartTimer(duration); return; }
+
   const toast = document.createElement('div');
+  toast.dataset.key = key;
   toast.className = `toast toast-${type}`;
   toast.setAttribute('role', 'alert');
 
@@ -406,7 +412,7 @@ window.showToast = function (message, type = 'info', duration = 3000) {
   if (window.lucide && lucideIcons[type]) {
     // Pages that load the Lucide icon library get a drawn icon.
     const holder = document.createElement('span');
-    holder.style.cssText = 'display:inline-flex;flex-shrink:0;';
+    holder.style.cssText = 'display:inline-flex;flex-shrink:0;align-items:center;align-self:flex-start;height:1.45em;';
     holder.innerHTML = `<i data-lucide="${lucideIcons[type]}" aria-hidden="true" style="width:18px;height:18px;"></i>`;
     toast.appendChild(holder);
   } else if (icons[type]) {
@@ -424,11 +430,16 @@ window.showToast = function (message, type = 'info', duration = 3000) {
   if (window.lucide) window.lucide.createIcons();
   requestAnimationFrame(() => toast.classList.add('show'));
 
-  setTimeout(() => {
-    toast.classList.remove('show');
-    toast.classList.add('hide');
-    setTimeout(() => toast.parentNode && toast.remove(), 350);
-  }, duration);
+  let timer;
+  toast.restartTimer = (ms) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      toast.classList.remove('show');
+      toast.classList.add('hide');
+      setTimeout(() => toast.parentNode && toast.remove(), 350);
+    }, ms);
+  };
+  toast.restartTimer(duration);
 };
 
 /* LOADING INDICATOR */
