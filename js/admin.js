@@ -7759,13 +7759,7 @@ async function loadDashboardStats() {
     cachedStats = null;
   }
 
-  // Only show spinners if we had nothing cached to show in the meantime
-  if (!cachedStats) {
-    teacherCount.innerHTML = '<div class="spinner" style="width:20px; height:20px;"></div>';
-    pupilCount.innerHTML = '<div class="spinner" style="width:20px; height:20px;"></div>';
-    classCount.innerHTML = '<div class="spinner" style="width:20px; height:20px;"></div>';
-    announceCount.innerHTML = '<div class="spinner" style="width:20px; height:20px;"></div>';
-  }
+  // With nothing cached, the skeleton placeholders already in admin.html stay until the totals arrive.
 
   try {
     // Ask the database for the totals. Nothing is downloaded unless counting fails.

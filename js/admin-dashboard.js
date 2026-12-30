@@ -70,6 +70,8 @@
     document.querySelectorAll('[data-dx-event-name]').forEach(function (e) { e.textContent = name; });
     document.querySelectorAll('[data-dx-event-type]').forEach(function (e) { e.textContent = kind + ' today'; });
     document.querySelectorAll('.dx-datectl').forEach(function (b) {
+      /* is-flip turns the animation on only when the side really changes, never on a repaint */
+      if (b.classList.contains('is-event') !== show) b.classList.add('is-flip');
       b.classList.toggle('is-event', show);
       var d = new Date();
       b.setAttribute('aria-label', DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + (en ? ', ' + kind + ' today: ' + name : '') + '. Open the school calendar');
@@ -96,10 +98,39 @@
     return null;
   }
 
+  /* ───────────── loading skeletons ─────────────
+     Each one uses the same elements and classes as the finished page, with placeholder words
+     made invisible, so nothing moves or changes size when the data arrives. */
+  var NEXT_KEY = 'fahmid_dx_next_count';
+  function bone(words) { return '<span class="dx-bone" aria-hidden="true">' + words + '</span>'; }
+
+  function comingUpSkeleton() {
+    var n = 3;
+    try { var saved = localStorage.getItem(NEXT_KEY); if (saved !== null) n = Math.min(3, Math.max(0, +saved || 0)); } catch (e) {}
+    if (!n) return '<li class="dx-next-empty">' + bone('No holidays or breaks are marked ahead.') + '</li>';
+    var row = '<li aria-hidden="true"><span class="dx-next-date dx-bone"><b>00</b><small>Mon</small></span>' +
+      '<span class="dx-next-text"><strong>' + bone('Public holiday name') + '</strong><span>' + bone('Holiday, in 00 days') + '</span></span></li>';
+    return new Array(n + 1).join(row);
+  }
+
+  function deckSkeleton() {
+    var sw = function (words) { return '<span class="dxs-switch"><i></i>' + words + '</span>'; };
+    var line = function (cls) { return '<span class="dxk ' + cls + '"></span>'; };
+    return '<div class="dxs is-skel" role="status" aria-label="Loading timetables">' +
+      '<div class="dxs-desk" aria-hidden="true"><div class="dxs-slot"></div><div class="dxs-stage"><div class="dxs-sheet">' +
+        line('dxk-name') + line('dxk-count') + line('dxk-label') + line('dxk-meta') +
+        '<div class="dxs-track"></div>' + line('dxk-when') + line('dxk-next') + line('dxk-stamp') +
+      '</div></div></div>' +
+      '<div class="dxs-nav" aria-hidden="true"><div class="dxs-bar"></div></div>' +
+      '<div class="dxs-options" aria-hidden="true">' + sw('Auto-change') + sw('Paper movement') + '</div>' +
+    '</div>';
+  }
+
   function paintComingUp() {
     var ul = $('dx-next'); if (!ul) return;
     var today = iso(new Date());
     var upcoming = cal.entries.filter(function (e) { return e.date >= today && NON_SCHOOL[e.type]; }).slice(0, 3);
+    try { localStorage.setItem(NEXT_KEY, String(upcoming.length)); } catch (e) {}
     if (!upcoming.length) {
       ul.innerHTML = '<li class="dx-next-empty">No holidays or breaks are marked ahead this session.</li>';
       return;
@@ -108,8 +139,9 @@
       var d = new Date(e.date + 'T00:00:00');
       var diff = Math.round((d - new Date(today + 'T00:00:00')) / 86400000);
       var when = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : 'In ' + diff + ' days';
+      var kind = e.description && e.description !== TYPE_LABEL[e.type] ? TYPE_LABEL[e.type] || '' : '';
       return '<li data-type="' + esc(e.type) + '"><span class="dx-next-date"><b>' + d.getDate() + '</b><small>' + MONTHS[d.getMonth()].slice(0, 3) + '</small></span>' +
-        '<span class="dx-next-text"><strong>' + esc(e.description || TYPE_LABEL[e.type] || 'Non-school day') + '</strong><span>' + (e.description && e.description !== TYPE_LABEL[e.type] ? esc(TYPE_LABEL[e.type] || '') + ', ' + when.toLowerCase() : when) + '</span></span></li>';
+        '<span class="dx-next-text"><strong>' + esc(e.description || TYPE_LABEL[e.type] || 'Non-school day') + '</strong><span>' + (kind ? esc(kind) + ', ' + when.toLowerCase() : when) + '</span></span></li>';
     }).join('');
   }
 
@@ -333,8 +365,8 @@
           '<small id="dxc-sub"></small></div>' +
       '</section>' +
       '<section class="dxc-session" aria-labelledby="dxc-h">' +
-        '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><button type="button" class="dx-link" data-dx-go="timetable">Edit timetable</button><p id="dxc-count"></p></header>' +
-        '<div id="dxc-body"></div>' +
+        '<header class="dxc-session-head"><h2 id="dxc-h">In session now</h2><button type="button" class="dx-link" data-dx-go="timetable">Edit timetable</button><p id="dxc-count">' + bone('0 of 0 classes in lessons') + '</p></header>' +
+        '<div id="dxc-body">' + deckSkeleton() + '</div>' +
       '</section>';
     deck.auto = !reduced();
     paintEvent();
@@ -422,17 +454,17 @@
     var body = $('dxc-body'), count = $('dxc-count');
     n = n || new Date();
     if (clk.state === 'loading' || clk.state === 'idle') {
-      if (body && !deck.items.length) { body.innerHTML = '<div class="dxs-skel" role="status" aria-label="Loading timetables"><span></span><span></span></div>'; }
-      return;
+      return;   /* the skeleton put there by mountClock stays until the data arrives */
     }
     if (clk.state !== 'ready') {
       dropSlip();
+      if (count) count.textContent = '';
       if (body) body.innerHTML = deckMessage(clk.state === 'denied'
         ? 'Firestore has not been told about the timetable yet.<br><button type="button" class="dx-link" data-dx-go="timetable">Open Timetable for the two rules to add</button>'
         : 'Timetables could not be loaded. Check your connection and reload the page.');
       return;
     }
-    if (!clk.classes.length) { if (body) { dropSlip(); body.innerHTML = deckMessage('No classes yet.'); } return; }
+    if (!clk.classes.length) { if (body) { dropSlip(); body.innerHTML = deckMessage('No classes yet.'); } if (count) count.textContent = ''; return; }
 
     var todayIdx = (n.getDay() + 6) % 7, nowMin = n.getHours() * 60 + n.getMinutes();
     var en = entryFor(iso(n));
@@ -440,7 +472,7 @@
     var live = 0, anySet = 0, weekendNoLessons = true;
 
     var items = clk.classes.map(function (c) {
-      var it = { id: c.id, name: c.name, kind: 'none', label: 'No timetable', meta: 'Nothing is saved for this class yet', next: '', nextAt: '', left: '', pct: null };
+      var it = { id: c.id, name: c.name, kind: 'none', label: 'No timetable', meta: 'None saved for this class', next: '', nextAt: '', left: '', pct: null };
       var r = TT.resolveFromAll(clk.all, c.id);
       if (!r) return it;
       anySet++;
@@ -858,7 +890,7 @@
     if (!body) return;
     var keepId = deck.items[deck.index] && deck.items[deck.index].id;
     deck.items = items;
-    var fresh = !body.querySelector('.dxs');
+    var fresh = !body.querySelector('.dxs:not(.is-skel)');
     if (fresh) { buildSlip(body); deck.html = ''; deck.paper = null; }
     var at = items.findIndex(function (x) { return x.id === keepId; });
     if (!deck.placed) {   /* open on the first class that has something running */
@@ -889,13 +921,17 @@
 
   function init() {
     paintHero();
+    var next = $('dx-next'); if (next) next.innerHTML = comingUpSkeleton();
     mountClock();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitDigits);
     if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', retype);
     setInterval(function () { if (!document.hidden) paintHero(); }, 5000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) paintHero(); });
     whenReady(function () {
-      loadCalendar(false).then(paintComingUp).catch(function (err) { console.warn('[dashboard] calendar preview skipped', err && err.message); });
+      loadCalendar(false).then(paintComingUp).catch(function (err) {
+        console.warn('[dashboard] calendar preview skipped', err && err.message);
+        var ul = $('dx-next'); if (ul) ul.innerHTML = '<li class="dx-next-empty">Dates could not be loaded. Check your connection.</li>';
+      });
       loadTimetables(false).then(function () { renderLessons(new Date()); }).catch(function () {});
       /* keep the tile status fresh without opening the clock */
       setInterval(function () { if (!document.hidden && !openModal && clk.state === 'ready') renderLessons(new Date()); }, 60000);

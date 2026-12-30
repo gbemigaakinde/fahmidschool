@@ -43,7 +43,13 @@ if (typeof window.showToast !== 'function') {
       };
       const [bg, border, fg, iconName] = colors[type] || colors.info;
 
+      // The same message already on screen is not added again: its timer just starts over.
+      const key = `${type}|${message}`;
+      const same = Array.from(container.children).find(t => t.dataset.key === key);
+      if (same) { same.restartTimer(duration); return; }
+
       const toast = document.createElement('div');
+      toast.dataset.key = key;
       toast.className = `toast toast-${type} show`;
       toast.setAttribute('role', 'alert');
       toast.style.cssText = `display:flex;gap:10px;align-items:flex-start;background:${bg};color:${fg};` +
@@ -61,8 +67,15 @@ if (typeof window.showToast !== 'function') {
       container.appendChild(toast);
       try { if (window.lucide) window.lucide.createIcons({ nodes: Array.from(ic.querySelectorAll('[data-lucide]')) }); } catch (_) { /* icon is decoration only */ }
 
-      setTimeout(() => { toast.style.opacity = '0'; toast.style.transition = 'opacity .3s'; }, Math.max(500, duration - 300));
-      setTimeout(() => toast.remove(), duration);
+      let fadeTimer, removeTimer;
+      toast.restartTimer = (ms) => {
+        clearTimeout(fadeTimer);
+        clearTimeout(removeTimer);
+        toast.style.opacity = '1';
+        fadeTimer = setTimeout(() => { toast.style.transition = 'opacity .3s'; toast.style.opacity = '0'; }, Math.max(500, ms - 300));
+        removeTimer = setTimeout(() => toast.remove(), Math.max(800, ms));
+      };
+      toast.restartTimer(duration);
     };
     if (document.body) render();
     else document.addEventListener('DOMContentLoaded', render, { once: true });
