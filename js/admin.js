@@ -5441,62 +5441,37 @@ function groupOwingByClass(pupils, former, order) {
   return list;
 }
 
-function outstandingRow(pupil, currentTerm, former) {
-  if (!former) {
-    const tr = document.createElement('tr');
-
-    let feeDisplay = `₦${pupil.amountDue.toLocaleString()}`;
-    if (pupil.enrolled === false) {
-      feeDisplay = 'Not billed';
-    } else if (pupil.amountDue !== pupil.baseFee) {
-      feeDisplay = `
-        <span style="text-decoration:line-through; color:#999;">₦${pupil.baseFee.toLocaleString()}</span>
-        <br>
-        <strong style="color:${pupil.amountDue < pupil.baseFee ? '#2196F3' : '#ff9800'};">
-          ₦${pupil.amountDue.toLocaleString()}
-        </strong>`;
-    }
-
-    const arrearsNote = pupil.arrears > 0
-      ? `<br><span style="color:#dc3545; font-size:0.85em; font-weight:600;">+ ₦${pupil.arrears.toLocaleString()} arrears</span>`
-      : '';
-    const creditNote = pupil.creditIn > 0
-      ? `<br><span style="color:#167a5a; font-size:0.85em; font-weight:600;">− ₦${pupil.creditIn.toLocaleString()} credit</span>`
-      : '';
-
-    tr.innerHTML = `
-      <td data-label="Pupil Name">${AdminUI.esc(pupil.pupilName)}</td>
-      <td data-label="Class">${AdminUI.esc(pupil.className)}</td>
-      <td data-label="Amount Due"><span>${feeDisplay}${arrearsNote}${creditNote}</span></td>
-      <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-      <td data-label="Balance" class="text-bold text-danger">₦${pupil.balance.toLocaleString()}</td>
-      <td data-label="Status">
-        <span class="status-badge ${pupil.status === 'partial' ? 'fee-partial' : pupil.arrears > 0 ? 'fee-arrears' : 'fee-owing'}">
-          ${pupil.status === 'partial' ? 'Partial' : pupil.arrears > 0 ? 'With Arrears' : 'Owing'}
-        </span>
-      </td>
-      <td data-label="Term">${currentTerm}</td>
-    `;
-    return tr;
-  }
-
+function outstandingRow(pupil, former) {
   const tr = document.createElement('tr');
-  tr.style.background = '#fffdf0';
+  const money = n => `₦${Number(n || 0).toLocaleString()}`;
+  const notes = [];
+  if (former) {
+    notes.push(`Last billed ${pupil.lastBilled.term}, ${pupil.lastBilled.session}`);
+  } else {
+    if (pupil.enrolled === false) notes.push('Not billed this term');
+    else if (pupil.amountDue !== pupil.baseFee) notes.push(`Adjusted fee (standard ${money(pupil.baseFee)})`);
+    if (pupil.arrears > 0) notes.push(`Includes ${money(pupil.arrears)} arrears`);
+    if (pupil.creditIn > 0) notes.push(`${money(pupil.creditIn)} credit applied`);
+  }
+  const [tone, label] = pupil.totalPaid > 0 ? ['fee-partial', 'Part-paid']
+    : !former && pupil.arrears > 0 ? ['fee-arrears', 'In arrears']
+    : ['fee-owing', 'Unpaid'];
+
   tr.innerHTML = `
-    <td data-label="Pupil Name"><span>${AdminUI.esc(pupil.pupilName)} <em style="color:#856404;">(Former)</em></span></td>
-    <td data-label="Class">${AdminUI.esc(pupil.className || '—')}</td>
-    <td data-label="Amount Due"><span>₦${pupil.totalDue.toLocaleString()}<br><span style="font-size:0.85em; color:#856404;">last billed ${AdminUI.esc(pupil.lastBilled.term)}, ${AdminUI.esc(pupil.lastBilled.session)}</span></span></td>
-    <td data-label="Total Paid">₦${pupil.totalPaid.toLocaleString()}</td>
-    <td data-label="Balance" style="font-weight:700; color:#856404;">₦${pupil.balance.toLocaleString()}</td>
-    <td data-label="Status">
-      <span class="status-badge" style="background:#856404; color:#fff;">Former - Owing</span>
+    <td class="owe-pupil">
+      <span class="owe-name">${AdminUI.esc(pupil.pupilName)}</span>
+      ${former && pupil.className ? `<span class="owe-note">${AdminUI.esc(pupil.className)}</span>` : ''}
+      ${notes.map(n => `<span class="owe-note">${AdminUI.esc(n)}</span>`).join('')}
     </td>
-    <td data-label="Term">${currentTerm}</td>
+    <td class="num" data-label="Total bill">${money(pupil.totalDue)}</td>
+    <td class="num" data-label="Paid">${money(pupil.totalPaid)}</td>
+    <td class="num owe-balance" data-label="Balance">${money(pupil.balance)}</td>
+    <td class="owe-status"><span class="status-badge ${tone}">${label}</span></td>
   `;
   return tr;
 }
 
-function showOutstandingByClass(tbody, groups, currentTerm) {
+function showOutstandingByClass(tbody, groups) {
   const bar = document.getElementById('outstanding-filter');
   const select = document.getElementById('outstanding-class');
   const note = document.getElementById('outstanding-class-note');
@@ -5518,13 +5493,14 @@ function showOutstandingByClass(tbody, groups, currentTerm) {
       if (n === 0 || index === pageStart) {
         const head = document.createElement('tr');
         head.className = 'fee-group-row';
-        head.innerHTML = `<td colspan="7"><div class="fee-group">
-            <span class="fee-group-name">${AdminUI.esc(group.name)}${n ? ' <small>continued</small>' : ''}</span>
-            <span class="fee-group-sum">${group.rows.length} owing · <strong>₦${group.total.toLocaleString()}</strong></span>
-          </div>${group.former ? '<p>Record their payments under Record Payment, class “Former pupils who still owe”.</p>' : ''}</td>`;
+        head.innerHTML = `<td class="fee-group-title" colspan="3">
+            <span class="fee-group-name">${AdminUI.esc(group.name)}</span>
+            <span class="fee-group-meta">${group.rows.length} ${group.rows.length === 1 ? 'pupil' : 'pupils'}${n ? ', continued' : ''}</span>
+            ${group.former ? '<p>Record their payments under Record Payment, class “Former pupils who still owe”.</p>' : ''}
+          </td><td class="num fee-group-total">₦${group.total.toLocaleString()}</td><td class="fee-group-fill"></td>`;
         tb.appendChild(head);
       }
-      tb.appendChild(outstandingRow(pupil, currentTerm, group.former));
+      tb.appendChild(outstandingRow(pupil, group.former));
     }, { label: 'pupils' });
   };
 
@@ -5547,15 +5523,16 @@ async function loadOutstandingFeesReport() {
   AdminUI.clearPagination(tbody);
   const filterBar = document.getElementById('outstanding-filter');
   if (filterBar) filterBar.hidden = true;
-  tbody.innerHTML = '<tr><td colspan="7" class="table-loading">Loading outstanding fees...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="5" class="table-loading">Loading outstanding fees...</td></tr>';
 
   // Show "working", never a zero that could be mistaken for the real figure
-  setFigures(['outstanding-count', 'outstanding-total'], '…');
+  setFigures(['outstanding-count', 'outstanding-total', 'outstanding-arrears'], '…');
 
   try {
     const settings    = await window.getCurrentSettings();
     const session     = settings.session;
     const currentTerm = settings.term;
+    setFigures(['outstanding-period'], `${currentTerm}, ${session} session`);
 
     const missing = classesMissingFee(currentTerm);
     missing.catch(() => {});       // awaited below; this only stops an early "unhandled" warning
@@ -5627,11 +5604,19 @@ async function loadOutstandingFeesReport() {
       .then(d => (d.exists && d.data().orderedClassIds) || [])
       .catch(() => []);          // without it, classes are simply listed by name
 
-    showOutstandingByClass(tbody, groupOwingByClass(outstandingPupils, alumniWithBalance, order), currentTerm);
+    showOutstandingByClass(tbody, groupOwingByClass(outstandingPupils, alumniWithBalance, order));
+
+    // Payments clear the oldest debt first, so only the unpaid part of the arrears is "from earlier terms".
+    const unpaidArrears = p => Math.min(p.balance, Math.max(0, (p.arrears || 0) - (p.totalPaid || 0)));
+    const fromEarlierTerms =
+      outstandingPupils.reduce((sum, p) => sum + unpaidArrears(p), 0) +
+      alumniWithBalance.reduce((sum, p) => sum +
+        (p.lastBilled.term === currentTerm && p.lastBilled.session === session ? unpaidArrears(p) : p.balance), 0);
 
     updateSummaryDisplay(
       outstandingPupils.length + alumniWithBalance.length,
-      totalOutstanding
+      totalOutstanding,
+      fromEarlierTerms
     );
 
     if (errorCount > 0) {
@@ -5648,7 +5633,7 @@ async function loadOutstandingFeesReport() {
       desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
       action: { label: 'Try again', onclick: 'loadOutstandingFeesReport()', secondary: true }
     });
-    setFigures(['outstanding-count', 'outstanding-total'], '—');
+    setFigures(['outstanding-count', 'outstanding-total', 'outstanding-arrears'], '—');
   }
 }
 
@@ -5661,11 +5646,14 @@ console.log('✅ loadOutstandingFeesReport() loaded');
 const REPORT_FIGURES = [
   'report-total-expected', 'report-total-collected', 'report-total-outstanding',
   'report-collection-rate', 'report-current-term-collection-rate', 'report-cash-term',
-  'report-cash-session', 'report-paid-full', 'report-partial', 'report-owing'
+  'report-cash-session', 'report-paid-full', 'report-partial', 'report-owing',
+  'report-term-fees', 'report-arrears', 'report-credit', 'report-billed-total',
+  'report-paid-full-share', 'report-partial-share', 'report-owing-share', 'report-pupil-total'
 ];
 
 async function loadFinancialReports() {
   setFigures(REPORT_FIGURES, '…');
+  updateReportBreakdown();
   try {
     const settings    = await window.getCurrentSettings();
     const session     = settings.session;
@@ -5692,6 +5680,7 @@ async function loadFinancialReports() {
       updateFinancialDisplays(0, 0, 0, 0, 0, 0, 0, session, currentTerm);
       setFigures(['report-current-term-collection-rate'], '0%');
       setFigures(['report-cash-term', 'report-cash-session'], '₦0');
+      updateReportBreakdown();
       return;
     }
 
@@ -5793,6 +5782,15 @@ async function loadFinancialReports() {
       overallRateEl.textContent = `${overallCollectionRate}%`;
     }
 
+    updateReportBreakdown({
+      fees: totalCurrentFees,
+      arrears: totalArrears,
+      billed: totalBilled,
+      paidInFull, partialPayments, noPayment,
+      overallRate: overallCollectionRate,
+      termRate: currentTermCollectionRate
+    });
+
     console.log(`✅ Financial report generated successfully`);
 
   } catch (error) {
@@ -5807,6 +5805,36 @@ async function loadFinancialReports() {
 
 window.loadFinancialReports = loadFinancialReports;
 console.log('✅ loadFinancialReports() loaded');
+
+/** Billing breakdown, status shares and rate bars. Called with nothing, it clears them. */
+function updateReportBreakdown(totals) {
+    const t = totals || { fees: 0, arrears: 0, billed: 0, paidInFull: 0, partialPayments: 0, noPayment: 0, overallRate: 0, termRate: 0 };
+    const bar = (id, pct) => { const el = document.getElementById(id); if (el) el.style.width = `${pct}%`; };
+    bar('report-collection-bar', t.overallRate);
+    bar('report-current-term-bar', t.termRate);
+    // While loading, the figures keep the "…" that setFigures put there.
+    if (!totals && document.getElementById('report-billed-total')?.textContent === '…') return;
+
+    const money = n => `₦${n.toLocaleString()}`;
+    const credit = Math.max(0, t.fees + t.arrears - t.billed);
+    const pupils = t.paidInFull + t.partialPayments + t.noPayment;
+    // Largest remainders get the spare points, so the three shares always add up to 100%.
+    const exact = [t.paidInFull, t.partialPayments, t.noPayment].map(n => pupils ? n * 100 / pupils : 0);
+    const shares = exact.map(Math.floor);
+    exact.map((v, i) => [v - shares[i], i]).sort((a, b) => b[0] - a[0])
+      .slice(0, pupils ? 100 - shares.reduce((a, b) => a + b, 0) : 0)
+      .forEach(([, i]) => shares[i]++);
+    const set = (id, text) => setFigures([id], text);
+
+    set('report-term-fees', money(t.fees));
+    set('report-arrears', money(t.arrears));
+    set('report-credit', credit ? `−${money(credit)}` : money(0));
+    set('report-billed-total', money(t.billed));
+    set('report-paid-full-share', `${shares[0]}%`);
+    set('report-partial-share', `${shares[1]}%`);
+    set('report-owing-share', `${shares[2]}%`);
+    set('report-pupil-total', pupils);
+}
 
 // Helper function (keep existing one)
 function updateFinancialDisplays(
@@ -5853,12 +5881,13 @@ function setFigures(ids, text) {
     });
 }
 
-function updateSummaryDisplay(count, total) {
+function updateSummaryDisplay(count, total, arrears = 0) {
     const countEl = document.getElementById('outstanding-count');
     const totalEl = document.getElementById('outstanding-total');
     
     if (countEl) countEl.textContent = count;
     if (totalEl) totalEl.textContent = `₦${total.toLocaleString()}`;
+    setFigures(['outstanding-arrears'], `₦${arrears.toLocaleString()}`);
 }
 
 // Make all functions globally available
