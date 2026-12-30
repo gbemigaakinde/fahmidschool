@@ -646,7 +646,6 @@
         closing = { t: 0, done };
         setTimeout(done, 1600);                       // a hidden tab draws no frames
       });
-      window.snapBook = () => { draw(); return canvas.toDataURL(); };
 
       function step(dt, now) {
         if (closing) { shut(dt); lean.x *= .9; lean.y *= .9; frame(); return; }
@@ -836,22 +835,6 @@
     function markDone(el)   { el.classList.remove('active'); el.classList.add('done'); }
     function markActive(el) { el.classList.remove('done');   el.classList.add('active'); }
     function setProgress(part) { fill.style.transform = 'scaleX(' + part + ')'; }
-    // The dashboard repaints this exact picture until it is ready, so there is one loader.
-    function leave(url) {
-      try {
-        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-        const stage = document.getElementById('book-stage');
-        sessionStorage.setItem('fm_cover', JSON.stringify({
-          at: Date.now(), w: innerWidth, h: innerHeight,
-          bg: getComputedStyle(document.body).background,
-          img: window.snapBook ? window.snapBook() : '', book: box(stage),
-          text: statusEl.textContent, line: box(statusEl),
-          color: getComputedStyle(statusEl).color, font: getComputedStyle(statusEl).font
-        }));
-      } catch (e) {}
-      window.location.replace(url);
-    }
-
     /* ── Where to send each role ── */
     const HOME = { admin: 'admin.html', teacher: 'teacher.html', pupil: 'pupil.html' };
     const ALLOWED = {
@@ -975,7 +958,7 @@
           setProgress(1);
           await window.bookShown;
           if (window.closeBook) await window.closeBook();
-          leave(url);
+          window.location.replace(url);
 
         } else {
           throw new Error('User profile not found');
