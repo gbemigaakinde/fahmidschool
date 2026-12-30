@@ -43,14 +43,9 @@
       color: #121826;
       /* linen desk: fine paper grain over a flat stone colour */
       background: #e6e2d9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .22 0 0 0 0 .18 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+      transition: opacity .28s ease;
     }
-    .portal-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; transition: opacity .5s ease .12s; }
-    /* the shut book and its desk fade off the dashboard */
-    .portal-head, .portal-stage, .portal-foot { transition: opacity .42s ease, transform .55s cubic-bezier(.4, 0, .2, 1); }
-    .arrived { background: #e6e2d9; }
-    .arrived .portal-frame { opacity: 1; pointer-events: auto; z-index: 3; }
-    .arrived .portal-head, .arrived .portal-foot { opacity: 0; }
-    .arrived .portal-stage { opacity: 0; transform: scale(1.09); z-index: 4; pointer-events: none; }
+    body.leaving { opacity: 0; }
 
     .portal-head {
       position: relative;
@@ -95,7 +90,7 @@
       .portal-status { min-height: 1.5em; }
       .portal-foot { padding-bottom: 12px; }
     }
-    @media (prefers-reduced-motion: reduce) { .portal-frame, .portal-head, .portal-stage, .portal-foot, .portal-progress-fill, .portal-status { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { body, .portal-progress-fill, .portal-status { transition: none; } }
   </style>
 </head>
 <body>
@@ -651,7 +646,7 @@
         closing = { t: 0, done };
         setTimeout(done, 1600);                       // a hidden tab draws no frames
       });
-      window.stopBook = () => { lost = true; const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); };
+      window.snapBook = () => { draw(); return canvas.toDataURL(); };
 
       function step(dt, now) {
         if (closing) { shut(dt); lean.x *= .9; lean.y *= .9; frame(); return; }
@@ -794,7 +789,7 @@
         lean.ty = Math.max(-.08, Math.min(.08, (e.beta - 45) / 500));
       });
       let lost = false;
-      canvas.addEventListener('webglcontextlost', () => { if (lost) return; lost = true; held = null; document.body.classList.add('no-book'); });
+      canvas.addEventListener('webglcontextlost', () => { lost = true; held = null; document.body.classList.add('no-book'); });
 
       let last = 0;
       function tick(now) {
@@ -841,55 +836,20 @@
     function markDone(el)   { el.classList.remove('active'); el.classList.add('done'); }
     function markActive(el) { el.classList.remove('done');   el.classList.add('active'); }
     function setProgress(part) { fill.style.transform = 'scaleX(' + part + ')'; }
-    /* ── The handover ──
-       The dashboard loads in a frame underneath the book, which stays alive.
-       When it reports ready, the book shuts and lifts away. */
-    async function openPortal(url) {
-      const target = new URL(url, location.origin);
-      const clean = path => path.replace(/\.html$/, '');
-      const frame = document.createElement('iframe');
-      frame.className = 'portal-frame';
-      frame.title = 'School portal';
-      frame.setAttribute('aria-hidden', 'true');
-      frame.tabIndex = -1;
-
-      let shown = false;
-      const giveUp = () => window.location.replace(url);   // ordinary page load
-      const timer = setTimeout(giveUp, 15000);
-      const ready = new Promise(done => { window.fmPortal = { ready: done }; });
-
-      // Keeps the address bar and tab title matching the page inside the frame.
-      function mirror() {
-        const at = frame.contentWindow.location;
-        history.replaceState(null, '', at.pathname + at.search + at.hash);
-        document.title = frame.contentDocument.title || document.title;
-      }
-      frame.addEventListener('load', () => {
-        let at;
-        try { at = frame.contentWindow.location; at.pathname; } catch (e) { return giveUp(); }
-        // Sign-out, links to other pages: hand them to the whole window.
-        if (clean(at.pathname) !== clean(target.pathname)) return window.location.replace(at.href);
-        ['hashchange', 'popstate'].forEach(type => frame.contentWindow.addEventListener(type, () => { if (shown) mirror(); }));
-        if (shown) mirror();
-      });
-      frame.src = target.href;
-      document.body.appendChild(frame);
-
-      await Promise.all([ready, window.bookShown]);
-      clearTimeout(timer);
-      setProgress(1);
-      if (window.closeBook) await window.closeBook();
-
-      shown = true;
-      mirror();
-      frame.removeAttribute('aria-hidden');
-      frame.removeAttribute('tabindex');
-      document.body.classList.add('arrived');
-      setTimeout(() => {
-        if (window.stopBook) window.stopBook();
-        document.querySelectorAll('.portal-head, .portal-stage, .portal-foot').forEach(el => el.remove());
-        frame.focus();
-      }, 650);
+    // The dashboard repaints this exact picture until it is ready, so there is one loader.
+    function leave(url) {
+      try {
+        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+        const stage = document.getElementById('book-stage');
+        sessionStorage.setItem('fm_cover', JSON.stringify({
+          at: Date.now(), w: innerWidth, h: innerHeight,
+          bg: getComputedStyle(document.body).background,
+          img: window.snapBook ? window.snapBook() : '', book: box(stage),
+          text: statusEl.textContent, line: box(statusEl),
+          color: getComputedStyle(statusEl).color, font: getComputedStyle(statusEl).font
+        }));
+      } catch (e) {}
+      window.location.replace(url);
     }
 
     /* ── Where to send each role ── */
@@ -1012,9 +972,10 @@
             return;
           }
 
-          setStatus('Loading your dashboard…');
-          setProgress(0.9);
-          await openPortal(url);
+          setProgress(1);
+          await window.bookShown;
+          if (window.closeBook) await window.closeBook();
+          leave(url);
 
         } else {
           throw new Error('User profile not found');
@@ -1036,6 +997,8 @@
         }, 3000);
       }
     })();
+
+    addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
 
     let alreadyLoaded = false;
     auth.onAuthStateChanged((user) => {
