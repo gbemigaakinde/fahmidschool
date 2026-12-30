@@ -4476,7 +4476,12 @@ async function loadFeeManagementSection() {
       return current;
     });
 
+    Promise.all([classes, settings])
+      .then(([list, current]) => window.feePrint?.setup(list, current.term))
+      .catch(() => {});          // the list below reports its own errors
+
     await Promise.all([
+      window.feeItems?.load(),
       populateFeeClassSelector(classes),
       loadFeeStructures({ classes, settings })
     ]);
@@ -4524,7 +4529,7 @@ function feeTermsOf(data) {
 }
 
 const sameFee = (a, b) => !!a && !!b && a.total === b.total &&
-  FEE_FIELDS.every(([key]) => Number(a.fees[key] || 0) === Number(b.fees[key] || 0));
+  Object.keys({ ...a.fees, ...b.fees }).every(key => Number(a.fees[key] || 0) === Number(b.fees[key] || 0));
 
 /** Names of the classes that have no fee for this term, from records already read. */
 function unpricedClasses(classes, fees, term) {
@@ -4560,13 +4565,14 @@ function renderFeeMissingNotice(classes, fees, term) {
   box.hidden = !names.length;
 }
 
+/* A card shows this many items per term until "Show all" is pressed. */
+const FEE_LINES_SHOWN = 6;
+
 function feeTermBlock(data, term, entry, currentTerm) {
-  const lines = entry ? Object.entries(entry.fees)
-    .filter(([, value]) => Number(value) > 0)
-    .map(([key, value]) => `
-      <div class="fee-line">
-        <span>${key === 'pta' ? 'PTA' : AdminUI.esc(key.replace(/_/g, ' '))}</span>
-        <strong>${feeNaira(value)}</strong>
+  const lines = entry ? window.feeItems.lines(entry.fees).map((line, i) => `
+      <div class="fee-line${i >= FEE_LINES_SHOWN ? ' fee-line--more' : ''}">
+        <span>${AdminUI.esc(line.name)}</span>
+        <strong>${feeNaira(line.amount)}</strong>
       </div>`).join('') : '';
   return `
     <section class="fee-term${entry ? '' : ' fee-term--empty'}${term === currentTerm ? ' fee-term--current' : ''}">
@@ -4605,7 +4611,8 @@ async function loadFeeStructures(preloaded = {}) {
     classes.catch(() => {});          // only the notice needs it, and it is awaited below
     const [snapshot, settings] = await Promise.all([
       // Offline, this fails instead of answering "no fees yet" from an empty cache.
-      window.finance._fromServer(db.collection('fee_structures')), preloaded.settings || window.getCurrentSettings()
+      window.finance._fromServer(db.collection('fee_structures')), preloaded.settings || window.getCurrentSettings(),
+      window.feeItems.ready() || window.feeItems.load()
     ]);
     if (request !== feeListRequest) return;   // a newer load has taken over
 
@@ -4646,6 +4653,7 @@ async function loadFeeStructures(preloaded = {}) {
       keepPage: refreshing,
       render: (data) => {
         const terms = feeTermsOf(data);
+        const most = Math.max(0, ...Object.values(terms).map(t => window.feeItems.lines(t.fees).length));
 
         const card = document.createElement('div');
         card.className = 'fee-structure-card';
@@ -4663,6 +4671,7 @@ async function loadFeeStructures(preloaded = {}) {
           <div class="fee-terms">
             ${FEE_TERMS.map(term => feeTermBlock(data, term, terms[term], settings.term)).join('')}
           </div>
+          ${most > FEE_LINES_SHOWN ? `<button type="button" class="fee-text-btn fee-show-all" aria-expanded="false" data-bl-skip="true" data-label="Show all ${most} items">Show all ${most} items</button>` : ''}
         `;
         return card;
       }
@@ -5921,10 +5930,13 @@ function resetFeeForm() {
   if (saveBtn) { delete saveBtn.dataset.editingId; saveBtn.textContent = 'Save Fee Structure'; saveBtn.disabled = false; }
   const title = document.getElementById('fee-form-title-text');
   if (title) title.textContent = 'Configure Fee Structure';
+  window.feeItems?.render([]);
   const cancel = document.getElementById('cancel-fee-edit-btn');
   if (cancel) cancel.hidden = true;
 }
 window.resetFeeForm = resetFeeForm;
+
+window.updateFeeFormTotal = updateFeeFormTotal;
 
 document.addEventListener('input', e => {
   if (FEE_FIELDS.some(([, id]) => e.target.id === id)) updateFeeFormTotal();
@@ -5942,6 +5954,7 @@ async function saveFeeStructure() {
   if (!classId) return window.showToast?.('Please select a class', 'warning');
   if (!chosen.length) return window.showToast?.('Tick the term or terms these amounts are for', 'warning');
 
+  if (window.feeItems && !window.feeItems.ready()) return window.showToast?.('Your fee items have not loaded yet. Check your internet and press "Try again".', 'warning');
   const entry = readFeeForm();
   if (!entry) return window.showToast?.('Fee amounts must be numbers and cannot be negative', 'warning');
   if (entry.total <= 0) return window.showToast?.('Please enter at least one fee amount', 'warning');
@@ -6044,7 +6057,10 @@ async function editFeeStructure(feeDocId, term) {
     const terms = feeTermsOf(data);
     const editTerm = FEE_TERMS.includes(term) ? term : 'First Term';
 
+    if (window.feeItems && !window.feeItems.ready()) await window.feeItems.load();
     resetFeeForm();
+    // Items since removed from the form still need a box, or saving would drop their money.
+    window.feeItems?.render(Object.keys(terms[editTerm]?.fees || {}).filter(k => Number(terms[editTerm].fees[k]) > 0));
     const classSelect = document.getElementById('fee-config-class');
     if (classSelect) {
       classSelect.value = data.classId;
