@@ -61,7 +61,9 @@
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270520"></script>
+    <script src="js/admin.js?v=20270521"></script>
+    <script src="js/fee-items.js?v=20270521"></script>
+    <script src="js/fee-print.js?v=20270521"></script>
     <script src="js/receipt-scan.js?v=20270514"></script>
     <script src="js/lesson-notes-admin.js?v=20270119"></script>
     <script src="js/school-calendar-admin.js?v=20270502"></script>
@@ -1276,36 +1278,15 @@
                     </div>
                     <p id="fee-term-help" class="form-note">Tick more than one if they cost the same. Each term's fee is reused every year until you change it.</p>
                 </fieldset>
-                <div class="form-row form-row-2">
-                    <div class="form-group">
-                        <label for="fee-tuition">Tuition Fee (₦)</label>
-                        <input type="number" id="fee-tuition" min="0" step="1" placeholder="0" inputmode="numeric">
-                    </div>
-                    <div class="form-group">
-                        <label for="fee-exam">Exam Fee (₦)</label>
-                        <input type="number" id="fee-exam" min="0" step="1" placeholder="0" inputmode="numeric">
+                <div class="fee-items-head">
+                    <h4>Fee items</h4>
+                    <div>
+                        <button type="button" class="fee-text-btn" data-fee-items="add" data-bl-skip="true">Add item</button>
+                        <button type="button" class="fee-text-btn" data-fee-items="edit" data-bl-skip="true">Edit names</button>
                     </div>
                 </div>
-                <div class="form-row form-row-2">
-                    <div class="form-group">
-                        <label for="fee-uniform">Uniform Fee (₦)</label>
-                        <input type="number" id="fee-uniform" min="0" step="1" placeholder="0" inputmode="numeric">
-                    </div>
-                    <div class="form-group">
-                        <label for="fee-books">Books Fee (₦)</label>
-                        <input type="number" id="fee-books" min="0" step="1" placeholder="0" inputmode="numeric">
-                    </div>
-                </div>
-                <div class="form-row form-row-2">
-                    <div class="form-group">
-                        <label for="fee-pta">PTA Fee (₦)</label>
-                        <input type="number" id="fee-pta" min="0" step="1" placeholder="0" inputmode="numeric">
-                    </div>
-                    <div class="form-group">
-                        <label for="fee-other">Other Fees (₦)</label>
-                        <input type="number" id="fee-other" min="0" step="1" placeholder="0" inputmode="numeric">
-                    </div>
-                </div>
+                <div id="fee-items-error" class="alert alert-warning" role="alert" hidden>Your list of fee items could not be loaded, so saving is paused. <button type="button" class="fee-text-btn" id="fee-items-retry" data-bl-skip="true">Try again</button></div>
+                <div id="fee-item-fields"></div>
                 <p class="fee-form-total">Total for the term: <strong id="fee-form-total">₦0</strong></p>
                 <div class="form-actions">
                     <button class="btn" id="save-fee-structure-btn" onclick="saveFeeStructure()">
@@ -1316,7 +1297,15 @@
             </div>
 
             <!-- Existing Fee Structures -->
-            <h2>Configured Fee Structures</h2>
+            <div class="fee-list-head">
+                <h2>Configured Fee Structures</h2>
+                <div class="fee-export" role="group" aria-label="Print or download the fee list">
+                    <label><select id="fee-export-class" aria-label="Class to print"><option value="">All classes</option></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></label>
+                    <label><select id="fee-export-term" aria-label="Term to print"><option>First Term</option><option>Second Term</option><option>Third Term</option></select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></label>
+                    <button type="button" id="fee-download-btn" data-bl-skip="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Download</button>
+                    <button type="button" id="fee-print-btn" data-bl-skip="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 18H4v-8h16v8h-3M7 14h10v7H7z"/></svg>Print</button>
+                </div>
+            </div>
             <div id="fee-structures-list">
                 <div class="loading-container">
                     <div class="spinner"></div>
@@ -2424,6 +2413,7 @@
 })();
 </script>
 <link rel="stylesheet" href="css/admin-hierarchy.css?v=20270520">
+<link rel="stylesheet" href="css/fee-tools.css?v=20270521">
 <script src="js/admin-date-placeholders.js?v=20270430"></script>
 <script src="js/glide-tabs.js?v=20270502"></script>
 </body>
