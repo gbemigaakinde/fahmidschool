@@ -7,6 +7,7 @@
   <meta name="description" content="Login to the Fahmid School portal — for pupils, parents, and staff.">
   <meta name="theme-color" content="#1B3A7A">
   <title>Portal Login — Fahmid Nursery &amp; Primary School</title>
+  <link rel="preload" as="image" type="image/webp" href="images/pupils/IMG_4612-960.webp" imagesrcset="images/pupils/IMG_4612-960.webp 960w, images/pupils/IMG_4612-2048.webp 2048w" imagesizes="(min-width: 1000px) max(60vw, 134vh), 320px" fetchpriority="high">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
@@ -21,11 +22,6 @@
   <meta name="apple-mobile-web-app-title" content="Fahmid School">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <script src="/pwa-install.js" defer></script>
-
-  <!-- Firebase -->
-  <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
-  <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
-  <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 
   <style>
     /* ── LOGIN PAGE ── */
@@ -44,8 +40,12 @@
     .login-page { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 100vh; min-height: 100svh; }
 
     /* Photograph */
-    .login-photo { display: none; }
-    .login-photo img { display: block; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.04); }
+    .login-photo { background: #e9e7e1; }
+    .login-slides { position: relative; min-height: 0; overflow: hidden; isolation: isolate; filter: grayscale(1) contrast(1.04); }
+    .login-slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+    /* The next picture fades in over the current one, so there is never a dip to the background */
+    .login-slides img.is-prev { opacity: 1; z-index: 1; }
+    .login-slides img.is-on { opacity: 1; z-index: 2; transition: opacity 1.8s cubic-bezier(.45, 0, .25, 1); }
 
     .login-motto {
       display: flex;
@@ -249,12 +249,26 @@
     .login-footer a { color: var(--lg-ink); font-weight: var(--w-semibold); text-decoration: none; white-space: nowrap; }
     .login-footer a:hover { text-decoration: underline; }
 
-    /* Tall phones and tablets get a band of the photograph under the header */
-    @media (max-width: 999px) and (min-height: 760px) {
-      .login-photo { display: block; grid-row: 1; height: clamp(120px, 17vh, 300px); }
-      .login-photo img { object-position: 50% 34%; }
+    /* Phones and tablets: the photograph sits behind the header and page title */
+    @media (max-width: 999px) {
+      .login-page {
+        grid-template-columns: minmax(24px, 1fr) minmax(0, 440px) minmax(24px, 1fr);
+        grid-template-rows: auto auto auto auto auto 1fr auto;
+      }
+      .login-panel, .login-main { display: contents; }
+      .login-photo { grid-column: 1 / -1; grid-row: 1 / 4; position: relative; background: none; border-bottom: 1px solid var(--lg-line); }
+      .login-slides { position: absolute; inset: 0; opacity: 0.24; }
+      .login-slides img { object-position: 50% 30% !important; }
       .login-motto { display: none; }
-      .login-page { grid-template-rows: auto 1fr; }
+      .login-head, #auth-heading, #auth-subheading, #auth-tabs, #panel-login, #panel-register, #panel-forgot, .login-footer { grid-column: 2; position: relative; z-index: 1; min-width: 0; }
+      .login-head { grid-row: 1; border-bottom-color: rgba(18, 24, 38, 0.18); }
+      .login-school small, .login-back { color: var(--lg-ink); }
+      #auth-heading { grid-row: 2; padding-top: clamp(32px, 6vh, 88px); }
+      #auth-subheading { grid-row: 3; margin: 0; padding-bottom: 24px; color: #2f3649; }
+      #auth-tabs { grid-row: 4; margin-top: 18px; }
+      #panel-login, #panel-register, #panel-forgot { grid-row: 5; }
+      #panel-forgot { padding-top: 24px; }
+      .login-footer { grid-row: 7; margin-top: 24px; }
     }
 
     @media (min-width: 1000px) {
@@ -268,7 +282,6 @@
         height: 100svh;
         border-right: 1px solid var(--lg-line);
       }
-      .login-photo img { object-position: 56% 50%; min-height: 0; }
       .login-panel { padding: 0 clamp(32px, 4vw, 64px); }
     }
 
@@ -276,7 +289,7 @@
     #panel-login, #panel-register { min-height: 272px; }
     @media (max-height: 700px) { .login-main { padding: 20px 0; } .login-subtitle, .login-tabs { margin-bottom: 18px; } }
 
-    @media (prefers-reduced-motion: reduce) { .login-submit, .login-secondary { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .login-submit, .login-secondary, .login-slides img.is-on { transition: none; } }
   </style>
 <link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
 </head>
@@ -286,7 +299,14 @@
 
   <!-- Photograph -->
   <div class="login-photo" aria-hidden="true">
-    <img src="images/pupils/IMG_4612.jpeg" width="2048" height="1536" alt="">
+    <div class="login-slides" id="login-slides">
+      <img class="is-on" src="images/pupils/IMG_4612-960.webp" srcset="images/pupils/IMG_4612-960.webp 960w, images/pupils/IMG_4612-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1536" alt="" fetchpriority="high" style="object-position:56% 50%">
+      <img data-src="images/programs/IMG_4639-960.webp" data-srcset="images/programs/IMG_4639-960.webp 960w, images/programs/IMG_4639-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1756" alt="" decoding="async" style="object-position:62% 40%">
+      <img data-src="images/pupils/IMG_4611-960.webp" data-srcset="images/pupils/IMG_4611-960.webp 960w, images/pupils/IMG_4611-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1536" alt="" decoding="async" style="object-position:32% 40%">
+      <img data-src="images/pupils/IMG_4620-960.webp" data-srcset="images/pupils/IMG_4620-960.webp 960w, images/pupils/IMG_4620-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1536" alt="" decoding="async" style="object-position:55% 45%">
+      <img data-src="images/pupils/IMG_4615-960.webp" data-srcset="images/pupils/IMG_4615-960.webp 960w, images/pupils/IMG_4615-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1232" alt="" decoding="async" style="object-position:40% 40%">
+      <img data-src="images/pupils/IMG_4622-960.webp" data-srcset="images/pupils/IMG_4622-960.webp 960w, images/pupils/IMG_4622-2048.webp 2048w" sizes="(min-width: 1000px) max(60vw, 134vh), 320px" width="2048" height="1536" alt="" decoding="async" style="object-position:48% 50%">
+    </div>
     <div class="login-motto">
       <p>Academic excellence: our duty, our right.</p>
       <span>Nursery and Primary School</span>
@@ -298,7 +318,7 @@
 
     <header class="login-head">
       <a href="index.html" class="login-school">
-        <span class="login-crest"><img src="IMG_4629.png" alt="" width="66" height="66"></span>
+        <span class="login-crest"><img src="IMG_4629.webp" alt="" width="66" height="66"></span>
         <span><strong>Fahmid School</strong><small>School portal</small></span>
       </a>
       <a href="index.html" class="login-back" aria-label="Back to home page">
@@ -398,6 +418,10 @@
 
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- Firebase -->
+  <script src="vendor/firebase-12.8.0/firebase-app-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
+  <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 <script src="js/api.js?v=20261205"></script>
 <script src="firebase-init.js?v=20261129"></script>
 <script src="script.js?v=20261129" defer></script>
@@ -681,6 +705,50 @@
   }
 
   initLoginPage();
+
+  // Photographs: each one is downloaded and decoded only shortly before it is
+  // shown, then faded in over the last. A picture that fails to load is skipped.
+  function initSlides() {
+    const slides = Array.from(document.querySelectorAll('#login-slides img'));
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const saveData = !!(navigator.connection && navigator.connection.saveData);
+    const HOLD = 6000;
+    let shown = 0, cursor = 0, timer = 0, busy = false;
+
+    function schedule() {
+      clearTimeout(timer);
+      if (slides.length < 2 || document.hidden || still.matches || saveData) return;
+      timer = setTimeout(next, HOLD);
+    }
+
+    async function next() {
+      if (busy) return;
+      busy = true;
+      cursor = (cursor + 1) % slides.length;
+      if (cursor === shown) cursor = (cursor + 1) % slides.length;
+      const img = slides[cursor];
+      try {
+        if (!img.getAttribute('src') || (img.complete && !img.naturalWidth)) {
+          img.srcset = img.dataset.srcset || img.srcset;
+          img.src = img.dataset.src || img.src;
+        }
+        await img.decode();
+        slides.forEach(s => s.classList.remove('is-prev'));
+        slides[shown].classList.replace('is-on', 'is-prev');
+        img.classList.add('is-on');
+        shown = cursor;
+      } catch (e) {
+        // offline or missing: keep the current picture and try the following one later
+      }
+      busy = false;
+      schedule();
+    }
+
+    document.addEventListener('visibilitychange', schedule);
+    if (still.addEventListener) still.addEventListener('change', schedule);
+    schedule();
+  }
+  window.addEventListener('load', initSlides);
 
   document.addEventListener('DOMContentLoaded', () => {
     if (typeof lucide !== 'undefined') lucide.createIcons();

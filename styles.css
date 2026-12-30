@@ -2377,11 +2377,11 @@ select { cursor: pointer; }
   column-gap: 12px;
   width: 100%;
   padding: 14px 10px 14px 16px;
-  background: #151a26;
-  color: #f4f5f8;
-  border: 1px solid #2b3244;
+  background: #fff;
+  color: #1b2233;
+  border: 1px solid #dcdbd5;
   border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(10, 14, 24, .24), 0 14px 34px -8px rgba(10, 14, 24, .34);
+  box-shadow: 0 1px 2px rgba(16, 22, 38, .06), 0 12px 32px -8px rgba(16, 22, 38, .18);
   font-family: var(--font-body);
   font-size: 0.875rem;
   font-weight: var(--w-medium);
@@ -2396,10 +2396,10 @@ select { cursor: pointer; }
 
 .toast-icon { display: flex; height: 20px; }
 .toast-icon svg { width: 20px; height: 20px; }
-.toast-success .toast-icon { color: #5fd3a2; }
-.toast-danger  .toast-icon { color: #ff8f8f; }
-.toast-warning .toast-icon { color: #f2bd5c; }
-.toast-info    .toast-icon { color: #9db8f5; }
+.toast-success .toast-icon { color: #0f7a50; }
+.toast-danger  .toast-icon { color: #b42318; }
+.toast-warning .toast-icon { color: #9a5b00; }
+.toast-info    .toast-icon { color: #1f4591; }
 .toast-body { overflow-wrap: anywhere; }
 
 .toast-close {
@@ -2413,12 +2413,12 @@ select { cursor: pointer; }
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #9aa2b5;
+  color: #646b7e;
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast);
 }
-.toast-close:hover { background: #252c3d; color: #fff; }
-.toast-close:focus-visible { outline: 2px solid #9db8f5; outline-offset: 0; }
+.toast-close:hover { background: #f0efea; color: #121826; }
+.toast-close:focus-visible { outline: 2px solid #1f4591; outline-offset: 0; }
 .toast-close svg { width: 14px; height: 14px; }
 
 /* Phones: top of the screen, clear of the keyboard and the thumb */

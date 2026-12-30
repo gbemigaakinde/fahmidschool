@@ -55,10 +55,10 @@
       pointer-events: none;
     }
     .portal-school { max-width: none; font-family: var(--font-display); font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem); line-height: 1.2; }
-    .portal-sub { max-width: none; margin-top: 4px; font-size: 0.8125rem; color: #555c6e; }
 
-    .portal-stage { position: relative; min-height: 0; }
-    #book { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    /* The book is drawn only inside this middle row, so it can never cover the text */
+    .portal-stage { position: relative; min-height: 0; overflow: hidden; margin: 8px 0; }
+    #book { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; }
     #book:active { cursor: grabbing; }
     .book-fallback { display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(260px, 70%); }
     .no-book #book { display: none; }
@@ -86,7 +86,7 @@
 
     @media (max-height: 460px) {
       .portal-head { padding-top: 10px; }
-      .portal-sub, .portal-steps { display: none; }
+      .portal-steps { display: none; }
       .portal-status { min-height: 1.5em; }
       .portal-foot { padding-bottom: 12px; }
     }
@@ -95,16 +95,14 @@
 </head>
 <body>
 
-  <!-- The book (drawn by the script below) -->
-  <canvas id="book" aria-hidden="true"></canvas>
-
   <header class="portal-head">
     <p class="portal-school">Fahmid School</p>
-    <p class="portal-sub">Nursery and Primary School portal</p>
   </header>
 
   <div class="portal-stage" id="book-stage">
-    <img class="book-fallback" src="IMG_4629.png" alt="Fahmid School crest">
+    <!-- The book (drawn by the script below) -->
+    <canvas id="book" aria-hidden="true"></canvas>
+    <img class="book-fallback" src="IMG_4629.webp" alt="Fahmid School crest">
   </div>
 
   <footer class="portal-foot" id="portal-card">
@@ -185,49 +183,155 @@
         write(g, String(number), 500, 1300, 30, SANS, '#6d6a62');
       }
 
+      /* A primary school reader: contents, then lessons with their exercises.
+         Every page shares one grid and one set of type sizes. Left pages are the
+         odd ones; the wider margin is always at the binding. */
+      const LINE = 'rgba(34,40,58,.35)', MUTED = '#5f5b53';
+      const OUTER = 88, INNER = 130, WIDE = PW - OUTER - INNER;
+      const edge = n => (n % 2 ? OUTER : INNER);
+
+      function type(g, text, x, y, size, o) {
+        o = o || {};
+        g.font = `${o.style || ''} ${o.weight || 400} ${size}px ${o.font || SERIF}`;
+        g.fillStyle = o.colour || INK; g.textAlign = o.align || 'left';
+        g.fillText(text, x, y);
+      }
+      const sans = (g, text, x, y, size, o) => type(g, text, x, y, size, Object.assign({ font: SANS }, o));
+      const lines = (g, list, x, y, size, step, o) => list.forEach((t, i) => sans(g, t, x, y + i * step, size, o));
+      // running head, lesson title and page number
+      function lesson(g, n, subject, title) {
+        const x = edge(n);
+        sans(g, subject, x, 104, 30, { weight: 600, colour: NAVY });
+        rule(g, x, 126, x + WIDE, NAVY, 3);
+        type(g, title, x, 222, 66);
+        sans(g, String(n), n % 2 ? x : x + WIDE, 1310, 32, { align: n % 2 ? 'left' : 'right' });
+        return x;
+      }
+      const task = (g, text, x, y) => sans(g, text, x, y, 36, { weight: 700 });
+      const blank = (g, x1, y, x2) => rule(g, x1, y, x2, LINE, 2);
+      // numbered questions, each with a line to write on
+      function questions(g, list, x, y, step) {
+        list.forEach((q, i) => {
+          const top = y + i * step;
+          sans(g, `${i + 1}.`, x, top, 36);
+          sans(g, q, x + 52, top, 36);
+          blank(g, x + 52, top + 68, x + WIDE);
+        });
+      }
+      function grid2(g, x, y, widths, height, rows) {
+        const total = widths.reduce((a, b) => a + b, 0);
+        g.strokeStyle = LINE; g.lineWidth = 2;
+        rows.forEach((row, r) => {
+          let left = x;
+          if (!r) { g.fillStyle = 'rgba(23,44,88,.09)'; g.fillRect(x, y, total, height); }
+          row.forEach((cell, c) => {
+            g.strokeRect(left, y + r * height, widths[c], height);
+            sans(g, cell, left + widths[c] / 2, y + r * height + height / 2 + 12, 34, { align: 'center', weight: r ? 400 : 700 });
+            left += widths[c];
+          });
+        });
+      }
+      // a sum set out in columns, as it is written in an exercise book
+      function sum(g, right, y, top, sign, bottom, answer) {
+        sans(g, top, right, y, 48, { align: 'right' });
+        sans(g, sign, right - 112, y + 58, 48);
+        sans(g, bottom, right, y + 58, 48, { align: 'right' });
+        rule(g, right - 120, y + 78, right + 6, INK, 3);
+        if (answer) sans(g, answer, right, y + 132, 48, { align: 'right', weight: 700 });
+        rule(g, right - 120, y + 150, right + 6, INK, 3);
+      }
+
       const PAGES = [
-        g => { g.strokeStyle = NAVY; g.lineWidth = 3; g.strokeRect(80, 80, 840, 1220);
-          drawCrest(g, 500, 430, 430); write(g, 'Fahmid', 500, 800, 150, SERIF, NAVY);
-          write(g, 'Nursery and Primary School', 500, 880, 50); rule(g, 380, 940, 620, RED, 4);
-          write(g, 'Academic excellence:', 500, 1070, 46); write(g, 'our duty, our right.', 500, 1130, 46); },
-        g => { heading(g, 'The alphabet', 2);
-          'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach((l, i) => {
-            const x = 170 + (i % 4) * 220 + (i >= 24 ? 220 : 0), y = 370 + Math.floor(i / 4) * 132;
-            write(g, l + ' ' + l.toLowerCase(), x, y, 76, SERIF, 'AEIOU'.includes(l) ? RED : INK);
+        g => { const x = INNER;                                        // contents
+          type(g, 'Contents', x, 222, 80);
+          rule(g, x, 262, x + WIDE, NAVY, 3);
+          let y = 352;
+          [['English', [['Reading: Market day', '1'], ['Grammar: Nouns', '3']]],
+           ['Mathematics', [['Addition and subtraction', '4'], ['Multiplication tables', '5'], ['Plane shapes', '6']]],
+           ['Basic Science', [['Parts of a plant', '7'], ['Revision', '8']]]].forEach(([subject, rows]) => {
+            sans(g, subject, x, y, 38, { weight: 700, colour: NAVY }); y += 70;
+            rows.forEach(([name, page]) => {
+              sans(g, name, x, y, 36); sans(g, page, x + WIDE, y, 36, { align: 'right' });
+              blank(g, x, y + 24, x + WIDE); y += 74;
+            });
+            y += 50;
           }); },
-        g => { heading(g, 'Counting', 3);
-          ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].forEach((word, i) => {
-            const y = 350 + i * 92;
-            write(g, String(i + 1), 160, y, 66, SERIF, NAVY);
-            g.textAlign = 'left'; write(g, word, 240, y - 4, 42, SANS); g.textAlign = 'center';
-            for (let k = 0; k <= i; k++) { g.beginPath(); g.arc(440 + k * 48, y - 18, 15, 0, 7); g.fillStyle = RED; g.fill(); }
-            rule(g, 120, y + 28, 880, 'rgba(23,44,88,.18)');
-          }); },
-        g => { heading(g, 'Times tables', 4);
-          [2, 3, 4, 5].forEach((n, t) => {
-            const x = t % 2 ? 710 : 290, top = t < 2 ? 330 : 800;
-            for (let i = 1; i <= 7; i++) write(g, `${n} × ${i} = ${n * i}`, x, top + i * 58, 40, SANS, i === 1 ? NAVY : INK, i === 1 ? 700 : 400);
-          }); },
-        g => { heading(g, 'Shapes', 5); g.lineWidth = 8; g.strokeStyle = NAVY;
-          g.beginPath(); g.arc(290, 500, 150, 0, 7); g.stroke();
-          g.beginPath(); g.moveTo(710, 340); g.lineTo(870, 640); g.lineTo(550, 640); g.closePath(); g.stroke();
-          g.strokeRect(150, 850, 280, 280); g.strokeRect(540, 900, 340, 200);
-          [['Circle', 290, 730], ['Triangle', 710, 730], ['Square', 290, 1200], ['Rectangle', 710, 1200]]
-            .forEach(([w, x, y]) => write(g, w, x, y, 46)); },
-        g => { heading(g, 'Handwriting', 6);
-          ['I can read.', 'I can write.', 'I can count.', 'I listen well.', 'I try again.', 'I am kind.'].forEach((line, i) => {
-            const y = 390 + i * 150;
-            rule(g, 100, y - 62, 900, 'rgba(23,44,88,.22)'); rule(g, 100, y, 900, 'rgba(152,35,47,.55)');
-            g.textAlign = 'left'; g.font = `italic 68px ${SERIF}`; g.fillStyle = INK; g.fillText(line, 130, y - 8); g.textAlign = 'center';
-          }); },
-        g => { heading(g, 'Days of the week', 7);
-          ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].forEach((d, i) => {
-            write(g, d, 500, 380 + i * 122, 64, SERIF, i > 4 ? RED : INK); rule(g, 260, 414 + i * 122, 740, 'rgba(23,44,88,.18)');
-          }); },
-        g => { heading(g, 'Our motto', 8);
-          write(g, 'Academic', 500, 540, 120, SERIF, NAVY); write(g, 'excellence:', 500, 670, 120, SERIF, NAVY);
-          write(g, 'our duty,', 500, 850, 88); write(g, 'our right.', 500, 955, 88); drawCrest(g, 500, 1130, 190); }
+        g => { const x = lesson(g, 1, 'English · Reading', 'Market day');
+          task(g, 'Read the passage.', x, 300);
+          lines(g, ['On Saturday morning, Tunde went', 'to the market with his grandmother.', 'She carried a big basket. Tunde',
+            'carried a small one.'], x, 384, 40, 60);
+          lines(g, ['First, they bought three tubers of', 'yam. Next, they bought pepper,', 'tomatoes and onions. The tomato',
+            'seller gave Tunde one extra', 'tomato and smiled at him.'], x, 650, 40, 60);
+          lines(g, ['On the way home it began to rain.', 'Grandmother opened her umbrella,', 'and they walked under it together.'], x, 976, 40, 60); },
+        g => { const x = lesson(g, 2, 'English · Comprehension', 'Questions');
+          task(g, 'Answer in complete sentences.', x, 300);
+          questions(g, ['Which day did they go to market?', 'Who did Tunde go with?', 'How many tubers of yam did they buy?',
+            'What did the tomato seller give him?', 'What happened on the way home?'], x, 388, 170); },
+        g => { const x = lesson(g, 3, 'English · Grammar', 'Nouns');
+          lines(g, ['A noun is the name of a person,', 'animal, place or thing.'], x, 304, 40, 58);
+          grid2(g, x, 420, [WIDE / 2, WIDE / 2], 74, [['Kind of name', 'Examples'], ['Person', 'teacher, Ada'],
+            ['Animal', 'goat, hen'], ['Place', 'school, Lagos'], ['Thing', 'chair, book']]);
+          task(g, 'Underline the nouns.', x, 872);
+          ['The boy kicked a ball.', 'My mother cooks rice.', 'A bird sat on the roof.', 'Bola reads in the library.']
+            .forEach((t, i) => sans(g, `${i + 1}.  ${t}`, x, 954 + i * 76, 40)); },
+        g => { const x = lesson(g, 4, 'Mathematics', 'Add and subtract');
+          task(g, 'Study these examples.', x, 300);
+          sum(g, x + 250, 376, '47', '+', '28', '75');
+          sum(g, x + 620, 376, '63', '−', '25', '38');
+          task(g, 'Now work these.', x, 620);
+          [['36', '+', '45'], ['58', '+', '27'], ['72', '−', '38'], ['90', '−', '46']].forEach((s, i) =>
+            sum(g, x + (i % 2 ? 620 : 250), 696 + Math.floor(i / 2) * 210, s[0], s[1], s[2]));
+          lines(g, ['Ada had ₦50. She bought a pencil', 'for ₦35. How much was left?'], x, 1136, 36, 50);
+          blank(g, x, 1244, x + WIDE); },
+        g => { const x = lesson(g, 5, 'Mathematics', 'Times tables');
+          task(g, 'Say them aloud, then learn them.', x, 300);
+          const rows = [['×', '2', '3', '4', '5']];
+          for (let i = 1; i <= 12; i++) rows.push([String(i), ...[2, 3, 4, 5].map(n => String(n * i))]);
+          grid2(g, x, 340, Array(5).fill(WIDE / 5), 60, rows);
+          sans(g, '4 × 7 = ____        5 × 9 = ____', x, 1200, 38); },
+        g => { const x = lesson(g, 6, 'Mathematics', 'Plane shapes');
+          g.strokeStyle = INK; g.lineWidth = 5; g.textAlign = 'center';
+          const poly = (cx, cy, pts) => { g.beginPath(); pts.forEach(([a, b], i) => g[i ? 'lineTo' : 'moveTo'](cx + a, cy + b)); g.closePath(); g.stroke(); };
+          const a = x + 195, b = x + 587;
+          poly(a, 390, [[0, -80], [95, 75], [-95, 75]]);
+          poly(b, 390, [[-78, -78], [78, -78], [78, 78], [-78, 78]]);
+          poly(a, 640, [[-120, -68], [120, -68], [120, 68], [-120, 68]]);
+          poly(b, 640, [0, 1, 2, 3, 4].map(i => [88 * Math.sin(i * 1.2566), -88 * Math.cos(i * 1.2566)]));
+          [['Triangle', a, 516], ['Square', b, 516], ['Rectangle', a, 766], ['Pentagon', b, 766]]
+            .forEach(([t, cx, cy]) => sans(g, t, cx, cy, 34, { align: 'center' }));
+          task(g, 'Complete the table.', x, 850);
+          grid2(g, x, 884, [WIDE * .46, WIDE * .27, WIDE * .27], 66, [['Shape', 'Sides', 'Corners'], ['Triangle', '3', '3'],
+            ['Square', '', ''], ['Rectangle', '', ''], ['Pentagon', '', '']]); },
+        g => { const x = lesson(g, 7, 'Basic Science', 'Parts of a plant');
+          const cx = x + 330;
+          g.strokeStyle = INK; g.lineWidth = 6; g.lineCap = 'round';
+          const path = f => { g.beginPath(); f(); g.stroke(); };
+          path(() => { g.moveTo(cx, 420); g.lineTo(cx, 760); });                                   // stem
+          [-1, 1].forEach(d => path(() => { const y = d < 0 ? 610 : 550;                            // leaves
+            g.moveTo(cx, y); g.quadraticCurveTo(cx + d * 70, y - 90, cx + d * 180, y - 45);
+            g.quadraticCurveTo(cx + d * 90, y + 30, cx, y); g.lineTo(cx + d * 130, y - 34); }));
+          for (let i = 0; i < 6; i++) path(() => g.ellipse(cx + 48 * Math.cos(i * Math.PI / 3), 372 + 48 * Math.sin(i * Math.PI / 3), 34, 22, i * Math.PI / 3, 0, 7));
+          path(() => g.arc(cx, 372, 20, 0, 7));
+          g.lineWidth = 4;
+          [[-90, 150], [-35, 185], [30, 180], [95, 140]].forEach(([dx, dy]) => path(() => { g.moveTo(cx, 760); g.quadraticCurveTo(cx + dx * .3, 830, cx + dx, 760 + dy); }));
+          rule(g, x + 90, 758, x + 580, INK, 3);
+          [['flower', 80, 372], ['leaf', 180, 505], ['stem', 8, 690], ['root', 70, 870]].forEach(([t, dx, y]) => {
+            rule(g, cx + dx, y, x + 590, LINE, 2); sans(g, t, x + 606, y + 12, 36); });
+          lines(g, ['The roots hold the plant in the soil', 'and take in water. The stem carries', 'water to the leaves. The leaves make',
+            'food using sunlight. The flower', 'makes seeds.'], x, 1018, 38, 54); },
+        g => { const x = lesson(g, 8, 'Basic Science', 'Revision');
+          task(g, 'Fill in the blank spaces.', x, 300);
+          g.strokeStyle = LINE; g.lineWidth = 2; g.strokeRect(x, 340, WIDE, 86);
+          sans(g, 'leaves      roots      stem      flower', x + WIDE / 2, 396, 36, { align: 'center' });
+          [['The', 'take in water.'], ['The', 'make food.'], ['The', 'makes seeds.'], ['The', 'holds up the leaves.']].forEach(([a, b], i) => {
+            const y = 526 + i * 108;
+            sans(g, `${i + 1}.  ${a}`, x, y, 38); blank(g, x + 140, y + 8, x + 360); sans(g, b, x + 376, y, 38);
+          });
+          task(g, 'Draw a plant and label its parts.', x, 996);
+          g.strokeStyle = LINE; g.strokeRect(x, 1028, WIDE, 236); }
       ];
+      const LEAVES = (PAGES.length - 1) / 2;   // the book has a last page; it does not go round again
+      const MARK = 1;                          // the ribbon marks one opening only: pages 1 and 2
 
       function coverArt() {
         const { c, g } = sheet('#152750', 0);
@@ -236,24 +340,24 @@
         for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() > .5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.1)'; g.fillRect(rnd() * PW, rnd() * PH, 3, 3); }
         g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(52, 0, 10, PH);          // pressed hinge groove
         g.fillStyle = 'rgba(255,255,255,.10)'; g.fillRect(62, 0, 4, PH);
-        g.strokeStyle = GOLD; g.lineWidth = 9; g.strokeRect(112, 70, 820, 1240);
-        g.lineWidth = 3; g.strokeRect(134, 92, 776, 1196);
-        const cx = 522;
-        g.beginPath(); g.ellipse(cx, 430, 205, 250, 0, 0, 7); g.fillStyle = '#f4efe2'; g.fill();
-        g.lineWidth = 10; g.stroke();
-        drawCrest(g, cx, 432, 405);
-        write(g, 'FAHMID', cx, 850, 148, SERIF, GOLD);
-        write(g, 'Nursery and Primary School', cx, 930, 48, SERIF, GOLD);
-        rule(g, cx - 90, 1000, cx + 90, GOLD, 4);
-        write(g, 'SCHOOL READER', cx, 1170, 34, SANS, GOLD, 600);
+        const cx = 530, mid = { align: 'center', colour: GOLD };
+        type(g, 'Primary School', cx, 240, 92, mid);
+        type(g, 'Reader', cx, 400, 180, mid);
+        rule(g, 190, 470, 870, GOLD, 3);
+        sans(g, 'English · Mathematics · Basic Science', cx, 540, 36, mid);
+        g.beginPath(); g.arc(cx, 830, 165, 0, 7); g.fillStyle = '#f4efe2'; g.fill();
+        drawCrest(g, cx, 830, 260);
+        type(g, 'Fahmid Nursery and', cx, 1150, 52, mid);
+        type(g, 'Primary School', cx, 1218, 52, mid);
         return c;
       }
+      // inside the front cover: plain paper with the owner's label
       function endpaper() {
-        const { c, g } = sheet('#dfd5bd', 2500);
-        g.strokeStyle = 'rgba(23,44,88,.34)'; g.lineWidth = 2.5;
-        for (let y = 0, r = 0; y < PH + 90; y += 62, r++) for (let x = (r % 2) * 45; x < PW + 90; x += 90) {
-          g.beginPath(); g.moveTo(x, y - 17); g.lineTo(x + 17, y); g.lineTo(x, y + 17); g.lineTo(x - 17, y); g.closePath(); g.stroke();
-        }
+        const { c, g } = sheet('#e4dbc4', 2500);
+        g.fillStyle = '#f7f2e6'; g.fillRect(150, 380, 700, 520);
+        g.strokeStyle = NAVY; g.lineWidth = 3; g.strokeRect(170, 400, 660, 480);
+        sans(g, 'This book belongs to', 500, 490, 42, { weight: 700, align: 'center', colour: NAVY });
+        [['Name', 610], ['Class', 710], ['School', 810]].forEach(([t, y]) => { sans(g, t, 215, y, 36); blank(g, 345, y + 6, 785); });
         return c;
       }
 
@@ -279,7 +383,7 @@
       gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, `
         precision mediump float;
         uniform sampler2D front, back; uniform int mode;
-        uniform vec3 colour; uniform vec2 shade; uniform vec4 box;
+        uniform vec3 colour; uniform vec2 shade; uniform vec4 box; uniform float alpha;
         varying vec2 v; varying vec3 n, at;
         void main() {
           if (mode == 4) {                       /* soft shadow on the desk */
@@ -307,22 +411,23 @@
             float line = fract(sin(floor(at.z * 620.0) * 91.7) * 437.5);
             c *= .84 + .2 * line;
           }
-          c *= light;
+          if (mode != 5) c *= light;           /* the ribbon keeps one even red */
           if (mode == 1) {                       /* gold foil catches the light */
             float foil = smoothstep(.12, .3, c.r - c.b) * step(.4, c.r) * (1.0 - step(.88, c.g));
             vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
             c += foil * vec3(1.0, .86, .55) * pow(max(dot(N, H), 0.0), 18.0) * .45;
             c += pow(max(dot(N, H), 0.0), 40.0) * .05;
           }
-          gl_FragColor = vec4(c, 1.0);
+          float op = mode == 5 ? alpha : 1.0;
+          gl_FragColor = vec4(c * op, op);
         }`));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(prog)); document.body.classList.add('no-book'); return; }
       gl.useProgram(prog);
       const loc = {};
       ['p', 'q', 'uv'].forEach(a => { loc[a] = gl.getAttribLocation(prog, a); gl.enableVertexAttribArray(loc[a]); });
-      ['view', 'centre', 'rot', 'focal', 'panX', 'front', 'back', 'mode', 'colour', 'shade', 'box'].forEach(u => loc[u] = gl.getUniformLocation(prog, u));
-      gl.uniform1i(loc.front, 0); gl.uniform1i(loc.back, 1);
+      ['view', 'centre', 'rot', 'focal', 'panX', 'front', 'back', 'mode', 'colour', 'shade', 'box', 'alpha'].forEach(u => loc[u] = gl.getUniformLocation(prog, u));
+      gl.uniform1i(loc.front, 0); gl.uniform1i(loc.back, 1); gl.uniform1f(loc.alpha, 1);
       const vbo = gl.createBuffer(), ibo = gl.createBuffer();
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -382,7 +487,8 @@
       const book = { open: still ? 1 : 0, L: still ? 1 : 0, R: still ? 1 : 0, leaves: [] };
       let start = 0, nextTurn = 0, held = null, lean = { x: 0, y: 0, tx: 0, ty: 0 };
       let view = { w: 0, h: 0, cx: 0, cy: 0, unit: 1, pan: .5, pitch: .46 };
-      const pageAt = i => pageTex[((i % pageTex.length) + pageTex.length) % pageTex.length];
+      const pageAt = i => pageTex[Math.max(0, Math.min(pageTex.length - 1, i))];
+      let ribbonShow = 0;
       const leftHeight = () => Math.min(.034, .006 + book.L * .006);
       const rightHeight = () => T;
 
@@ -442,14 +548,23 @@
       }
 
       function ribbon() {
+        if (ribbonShow < .01) return;
+        gl.uniform1f(loc.alpha, ribbonShow);
         const x = .006, w = .024;
-        gl.uniform1i(loc.mode, 3); rgb(152, 35, 47); gl.uniform2f(loc.shade, -9, 0);
-        grid(1, 24, (u, v) => {
-          const y = HH - v * (2 * HH + .13), over = Math.max(0, -HH - y);
-          const px = x + u * w + Math.sin(v * 7) * .006 + over * .3;
-          const z = over ? Math.max(.004, TB + T * dip(x) + .002 - over * 1.6) : TB + T * dip(px) + .0015;
-          return [px, over && v === 1 ? y + (u ? 0 : .022) : y, z];
+        gl.uniform1i(loc.mode, 5); rgb(160, 37, 50); gl.uniform2f(loc.shade, -9, 0);
+        // Laid flat down the page to its very edge, then over the cover board and onto
+        // the desk. Each bend has its own row of points, so no stretch cuts through paper.
+        const ON = 24;
+        const tail = [[.004, TB + T * .55], [OV, TB + .006], [OV + .03, .006], [.13, .004]];   // [distance past the edge, height]
+        const rows = ON + tail.length;
+        grid(1, rows, (u, v) => {
+          const j = Math.round(v * rows), over = j > ON ? tail[j - ON - 1][0] : 0;
+          const y = j > ON ? -HH - over : HH - j / ON * 2 * HH;
+          const px = x + u * w + Math.sin((HH - y) / (2 * HH) * 7) * .006 + over * .3;
+          const z = j > ON ? tail[j - ON - 1][1] : TB + T * dip(px) + .0025;
+          return [px, j === rows && !u ? y + .022 : y, z];
         });
+        gl.uniform1f(loc.alpha, 1);
       }
 
       function draw() {
@@ -498,22 +613,44 @@
         board(a, zh, coverTex, endTex);                                      // the front cover
       }
 
-      /* ── motion ── */
-      function addLeaf(extra) {
-        const leaf = Object.assign({ i: book.R, p: 0, v: 0, lag: 0, to: 1, k: 13, d: 6.6 }, extra);
+      /* ── motion ──
+         Leaves in the air are kept in page order. Only the newest one may be on
+         its way back, so two leaves can never have to pass through each other. */
+      const newest = () => book.leaves[book.leaves.length - 1];
+      function addLeaf() {
+        if (book.R >= LEAVES || book.leaves.length >= 3) return null;
+        const leaf = { i: book.R, p: 0, v: 0, lag: 0, to: 1, k: 13, d: 6.6 };
         book.R++; book.leaves.push(leaf); return leaf;
       }
-      function takeBack(extra) {
+      function takeBack() {
         if (book.L < 1 || book.leaves.length) return null;
         book.L--;
-        const leaf = Object.assign({ i: book.L, p: 1, v: 0, lag: 0, to: 0, k: 22, d: 9 }, extra);
+        const leaf = { i: book.L, p: 1, v: 0, lag: 0, to: 0, k: 22, d: 9 };
         book.leaves.push(leaf); return leaf;
       }
+      // The leaf a touch or key acts on: forward (+1) or back (-1).
+      function leafFor(dir) {
+        const last = newest();
+        if (dir > 0) {
+          if (last && last.to === 0) { last.to = 1; return last; }   // it was falling back: send it on
+          return addLeaf();
+        }
+        if (last) { last.to = 0; return last; }                      // still in the air: turn it round
+        return takeBack();
+      }
+      function land() {
+        while (book.leaves.length && book.leaves[0].to === 1 && book.leaves[0].p > .992 && (!held || held.leaf !== book.leaves[0])) { book.leaves.shift(); book.L++; }
+        let last = newest();
+        while (last && last.to === 0 && last.p < .008 && (!held || held.leaf !== last)) { book.leaves.pop(); book.R--; last = newest(); }
+      }
+      const marked = () => (book.open >= 1 && book.L <= MARK && book.R >= MARK ? 1 : 0);
+
       function step(dt, now) {
         const t = (now - start) / 1000;
         if (!still && book.open < 1) book.open = Math.max(book.open, Math.min(1, (t - .45) / 1.35));
-        if (!still && !held && book.open >= 1 && now > nextTurn && book.leaves.length < 2) {
-          addLeaf(); nextTurn = now + 1150;
+        const last = newest();
+        if (!still && !held && book.open >= 1 && now > nextTurn && book.leaves.length < 2 && (!last || last.to === 1)) {
+          if (addLeaf()) nextTurn = now + 1150;
         }
         for (let n = 0; n < book.leaves.length; n++) {
           const leaf = book.leaves[n], before = leaf.p;
@@ -529,82 +666,146 @@
           const want = Math.sin(leaf.p * Math.PI) * Math.max(-1.25, Math.min(1.25, .5 + leaf.v * .5));
           leaf.lag += (want - leaf.lag) * Math.min(1, dt * 9);
         }
-        while (book.leaves.length && book.leaves[0].to === 1 && book.leaves[0].p > .992 && (!held || held.leaf !== book.leaves[0])) { book.leaves.shift(); book.L++; }
-        const last = book.leaves[book.leaves.length - 1];
-        if (last && last.to === 0 && last.p < .008 && (!held || held.leaf !== last)) { book.leaves.pop(); book.R--; }
+        land();
+        ribbonShow += (marked() - ribbonShow) * Math.min(1, dt * 7);
         lean.x += (lean.tx - lean.x) * Math.min(1, dt * 4);
         lean.y += (lean.ty - lean.y) * Math.min(1, dt * 4);
-        frame(dt);
+        frame();
       }
 
-      /* Fit the closed book, then widen the view as it opens. */
-      function frame(dt) {
-        const box = stage.getBoundingClientRect();
+      /* ── fitting ──
+         Work out how far the book can reach on screen (cover swinging, leaves
+         standing up, tilted either way) and scale it so all of that stays inside
+         its own area. Units are page widths. */
+      function extents(pitch, pan, points) {
+        const out = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 };
+        [-.1, 0, .1].forEach(yaw => [-.08, 0, .08].forEach(tilt => {
+          const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch + tilt), sp = Math.sin(pitch + tilt);
+          points.forEach(([px, py, pz]) => {
+            let x = px - pan, y = py, z = pz * .72;
+            [x, z] = [x * cy + z * sy, z * cy - x * sy];
+            [y, z] = [y * cp + z * sp, z * cp - y * sp];
+            const k = DIST / (DIST - z);
+            out.x0 = Math.min(out.x0, x * k); out.x1 = Math.max(out.x1, x * k);
+            out.y0 = Math.min(out.y0, y * k); out.y1 = Math.max(out.y1, y * k);
+          });
+        }));
+        return out;
+      }
+      const W1 = 1 + OV, H1 = HH + OV, TOP = TB + T + .006;
+      const box3 = (x0, x1, z) => [[x0, H1, z], [x1, H1, z], [x0, -H1, z], [x1, -H1, z]];
+      const swing = [];                                   // cover and leaves at every angle
+      for (let i = 0; i <= 12; i++) {
+        const a = i / 12 * Math.PI, c = Math.cos(a), s = Math.sin(a), zh = TB + T * (1 + c) / 2;
+        swing.push(...box3(W1 * c, W1 * c, zh + W1 * s), ...box3(c, c, TOP + s));
+      }
+      const CLOSED = [...box3(0, W1, 0), ...box3(0, W1, TB + T + TB), [0, -H1 - .2, 0], [0, H1 + .17, 0]];
+      const OPEN = [...box3(-W1, W1, 0), ...box3(-W1, W1, TOP), [0, -H1 - .2, 0], [0, H1 + .17, 0]];
+      let fitted = null;
+      function measure() {
+        const pitch = view.w < 600 ? .36 : .48;
+        const gap = view.w < 600 ? 4 : 32;
+        const closed = extents(pitch, .52, CLOSED), open = extents(pitch, 0, OPEN);
+        const all = [closed, open, extents(pitch, .52, [...CLOSED, ...swing]), extents(pitch, 0, [...OPEN, ...swing])];
+        const y0 = Math.min(...all.map(e => e.y0)), y1 = Math.max(...all.map(e => e.y1));
+        const half = e => Math.max(-e.x0, e.x1);
+        const byHeight = Math.max(1, view.h - 16) / (y1 - y0);
+        const byWidth = e => Math.max(1, view.w / 2 - gap) / half(e);
+        fitted = { pitch, y: (y0 + y1) / 2, closed: Math.min(460, byHeight, byWidth(closed)), open: Math.min(460, byHeight, byWidth(open)) };
+      }
+      function frame() {
         const o = ease(book.open);
-        const wide = (1.14 + 1.08 * o), tall = 1.82;
-        const unit = Math.min((view.w - (view.w < 600 ? 4 : 64)) / wide, box.height / tall, 460);
-        view.unit = unit;
+        view.unit = fitted.closed + (fitted.open - fitted.closed) * o;
+        view.pitch = fitted.pitch;
         view.pan = .52 * (1 - o);
         view.cx = view.w / 2;
-        view.cy = box.top + box.height / 2 + unit * .08;
-        view.pitch = view.w < 600 ? .36 : .48;
+        view.cy = view.h / 2 + view.unit * fitted.y;
       }
 
       function resize() {
-        view.w = innerWidth; view.h = innerHeight;
+        view.w = Math.max(1, stage.clientWidth); view.h = Math.max(1, stage.clientHeight);
         const dpr = Math.min(devicePixelRatio || 1, 2);
         canvas.width = Math.round(view.w * dpr); canvas.height = Math.round(view.h * dpr);
         gl.viewport(0, 0, canvas.width, canvas.height);
-        frame(); if (still) draw();
+        measure(); frame(); draw();
       }
 
-      /* ── touch, mouse and tilt ── */
-      const worldX = e => (e.clientX - view.cx) / view.unit + view.pan;
+      /* ── touch, mouse, keys and tilt ── */
+      const worldX = e => (e.clientX - canvas.getBoundingClientRect().left - view.cx) / view.unit + view.pan;
+      // With reduced motion the page changes at once, with no swinging leaf.
+      function flip(dir) {
+        const next = Math.max(0, Math.min(LEAVES, book.L + dir));
+        book.L = book.R = next; ribbonShow = marked(); draw();
+      }
+      function turn(dir) {
+        if (book.open < 1 || held) return;
+        if (still) { flip(dir); return; }
+        const leaf = leafFor(dir);
+        if (leaf) { leaf.k = 16; leaf.d = 7; nextTurn = performance.now() + 2500; }
+      }
       canvas.addEventListener('pointerdown', e => {
-        if (still || book.open < 1 || held) return;
-        const x = worldX(e);
-        const leaf = x >= 0 ? (book.leaves.length < 3 ? addLeaf() : null) : takeBack();
+        if (book.open < 1 || held || e.button > 0 || e.isPrimary === false) return;
+        const x = worldX(e), dir = x >= 0 ? 1 : -1;
+        if (still) { flip(dir); return; }
+        const leaf = leafFor(dir);
         if (!leaf) return;
-        canvas.setPointerCapture(e.pointerId);
-        held = { id: e.pointerId, leaf, grip: Math.max(.35, Math.min(1, Math.abs(x))), p: leaf.p, x: e.clientX, moved: false, back: x < 0 };
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+        held = { id: e.pointerId, leaf, was: dir > 0 ? 0 : 1, to: leaf.to, grip: Math.max(.35, Math.min(1, Math.abs(x))), p: leaf.p, x: e.clientX, moved: false };
       });
       canvas.addEventListener('pointermove', e => {
-        if (e.pointerType === 'mouse') { lean.tx = (e.clientX / view.w - .5) * .12; lean.ty = (e.clientY / view.h - .5) * .09; }
         if (!held || held.id !== e.pointerId) return;
+        if (e.pointerType === 'mouse' && e.buttons === 0) { release(e); return; }   // button let go outside the window
         if (Math.abs(e.clientX - held.x) > 8) held.moved = true;
         if (held.moved) held.p = Math.acos(Math.max(-1, Math.min(1, worldX(e) / held.grip))) / Math.PI;
       });
-      function release(e) {
-        if (!held || held.id !== e.pointerId) return;
+      // cancelled: the browser took the gesture away, so the leaf goes back where it was
+      function letGo(cancelled) {
         const l = held.leaf;
-        l.to = !held.moved ? (held.back ? 0 : 1) : l.v > .5 ? 1 : l.v < -.5 ? 0 : l.p > .5 ? 1 : 0;
-        l.k = 16; l.d = 7;
-        held = null; nextTurn = performance.now() + 1500;
+        let to = cancelled ? held.was : !held.moved ? held.to : l.v > .5 ? 1 : l.v < -.5 ? 0 : l.p > .5 ? 1 : 0;
+        if (l !== newest()) to = 1;
+        l.to = to; l.k = 16; l.d = 7;
+        held = null; nextTurn = performance.now() + 2000;
       }
+      function release(e) { if (held && held.id === e.pointerId) letGo(e.type === 'pointercancel' || e.type === 'lostpointercapture'); }
       canvas.addEventListener('pointerup', release);
       canvas.addEventListener('pointercancel', release);
+      canvas.addEventListener('lostpointercapture', release);
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      addEventListener('blur', () => { if (held) letGo(true); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden && held) letGo(true); });
+      addEventListener('keydown', e => {
+        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.key === 'ArrowRight') turn(1); else if (e.key === 'ArrowLeft') turn(-1);
+      });
+      addEventListener('pointermove', e => {
+        if (!still && e.pointerType === 'mouse') { lean.tx = (e.clientX / innerWidth - .5) * .12; lean.ty = (e.clientY / innerHeight - .5) * .09; }
+      });
       addEventListener('deviceorientation', e => {
-        if (still || e.gamma === null) return;
+        if (still || e.gamma === null || e.beta === null) return;
         lean.tx = Math.max(-.1, Math.min(.1, e.gamma / 300));
         lean.ty = Math.max(-.08, Math.min(.08, (e.beta - 45) / 500));
       });
-      canvas.addEventListener('webglcontextlost', () => document.body.classList.add('no-book'));
+      let lost = false;
+      canvas.addEventListener('webglcontextlost', () => { lost = true; held = null; document.body.classList.add('no-book'); });
 
       let last = 0;
       function tick(now) {
+        if (lost) return;
         if (!start) { start = last = now; nextTurn = now + 2000; }
         const dt = Math.min(.034, Math.max(.001, (now - last) / 1000)); last = now;
         step(dt, now); draw();
         requestAnimationFrame(tick);
       }
-      addEventListener('resize', resize);
+      // follows window resizes, rotation and the text below changing height
+      if (window.ResizeObserver) new ResizeObserver(() => { if (!lost && (stage.clientWidth !== view.w || stage.clientHeight !== view.h)) resize(); }).observe(stage);
+      else addEventListener('resize', resize);
 
       print(); resize();
-      if (still) draw(); else requestAnimationFrame(tick);
+      if (!still) requestAnimationFrame(tick);
       // print again once the school fonts and crest have arrived
       const again = () => { print(); if (still) draw(); };
-      crest.onload = again; crest.src = 'IMG_4629.png';
-      const fonts = () => document.fonts && Promise.all([document.fonts.load("40px 'DM Serif Display'"), document.fonts.load("italic 40px 'DM Serif Display'"), document.fonts.load("40px 'DM Sans'")])
+      crest.onload = again; crest.src = 'IMG_4629.webp';
+      const fonts = () => document.fonts && Promise.all([document.fonts.load("40px 'DM Serif Display'"), document.fonts.load("italic 40px 'DM Serif Display'"), document.fonts.load("40px 'DM Sans'"), document.fonts.load("600 40px 'DM Sans'"), document.fonts.load("700 40px 'DM Sans'")])
         .then(f => { if (f.some(x => x.length)) again(); });
       if (document.readyState === 'complete') fonts(); else addEventListener('load', () => setTimeout(fonts, 250));
     })();

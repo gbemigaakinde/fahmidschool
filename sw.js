@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.37.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.38.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -27,6 +27,14 @@ const PRECACHE_ASSETS = [
   '/script.js',
   '/firebase-init.js',
   '/IMG_4628.jpeg',
+  // Sign-in photographs and crest, so those screens paint from the cache
+  '/IMG_4629.webp',
+  '/images/pupils/IMG_4612-960.webp',
+  '/images/programs/IMG_4639-960.webp',
+  '/images/pupils/IMG_4611-960.webp',
+  '/images/pupils/IMG_4620-960.webp',
+  '/images/pupils/IMG_4615-960.webp',
+  '/images/pupils/IMG_4622-960.webp',
   '/pwa-install.js',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
