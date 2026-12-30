@@ -33,11 +33,6 @@ body.admin-portal .content-wrapper > .admin-card:focus-visible { outline: 0; }
 /* Cards that were taller than their content */
 body.admin-portal .content-wrapper > :not(#dashboard) .es { padding: 2rem 1.25rem; }
 body.admin-portal .content-wrapper > :not(#dashboard) .es .es-art { width: 104px; }
-body.admin-portal .content-wrapper > :not(#dashboard) .mini-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat { padding: .875rem .75rem; text-align: center; }
-body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-value { font-size: 1.75rem; }
-body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-label { justify-content: center; gap: .375rem; font-size: .8125rem; line-height: 1.3; }
-body.admin-portal .content-wrapper > :not(#dashboard) .mini-stat-label::before { flex: none; }
 
 /* Content order: the task comes before the explanation */
 body.admin-portal .content-wrapper > :not(#dashboard) #ttm-banner { order: 1; }

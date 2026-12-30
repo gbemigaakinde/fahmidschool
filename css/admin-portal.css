@@ -647,61 +647,6 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
 .stat-card-icon [data-lucide], .stat-card-icon svg { width: 19px; height: 19px; }
 .stat-sublabel { margin-top: .375rem; font-size: .8125rem; color: var(--text-3); }
 
-.finance-stats .stat-value { font-size: 1.75rem; }
-.finance-stats .stat-card { flex-direction: column; justify-content: flex-start; gap: 0; }
-.finance-stats .stat-label { display: flex; align-items: center; gap: .5rem; }
-.finance-stats .stat-label::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--brand)); }
-.stat-card--primary { --dot: var(--brand); }
-.stat-card--success { --dot: var(--ok); }
-.stat-card--warning { --dot: #d58a07; }
-.stat-card--danger  { --dot: var(--bad); }
-.stat-card--purple  { --dot: #7a4fc4; }
-.stat-card--teal    { --dot: #178aa6; }
-
-/* Dashboard */
-.dashboard-inner { display: block; }
-.dashboard-meta { display: flex; flex-wrap: wrap; gap: .5rem; }
-.dashboard-date {
-  display: inline-flex; align-items: center; gap: .5rem; height: 36px; padding: 0 .875rem;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-pill);
-  font-size: .9375rem; color: var(--text-2); white-space: nowrap;
-}
-.dashboard-date [data-lucide], .dashboard-date svg { width: 15px; height: 15px; color: var(--brand); opacity: 1 !important; }
-/* Live clock: the colon beats once a second, phase-locked to the system second from JS */
-.clock-time { font-variant-numeric: tabular-nums; }
-.clock-colon {
-  display: inline-block; width: .3em; text-align: center; transform: translateY(-.06em);
-  animation: clock-beat 1s infinite;
-}
-@keyframes clock-beat {
-  0%, 38% { opacity: 1; animation-timing-function: cubic-bezier(.4, 0, .6, 1); }
-  58%, 92% { opacity: .14; animation-timing-function: cubic-bezier(.4, 0, .6, 1); }
-  100% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) { .clock-colon { animation: none; } }
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
-
-.kv { display: grid; margin: 0; }
-.kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
-.kv-row:first-child { padding-top: 0; }
-.kv-row:last-child { padding-bottom: 0; border-bottom: 0; }
-.kv dt { color: var(--text-3); font-size: .9375rem; }
-.kv dd { margin: 0; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
-
-.dashboard-quick-actions { display: grid; gap: .5rem; margin: 0; }
-.quick-actions-label { display: none; }
-.quick-action-btn {
-  display: flex; align-items: center; gap: .875rem; width: 100%; padding: .75rem .875rem; text-align: left;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; color: var(--text);
-  transition: border-color .15s, background-color .15s;
-}
-.quick-action-btn:hover { border-color: var(--brand); background: var(--brand-soft); }
-.quick-action-btn .qa-icon {
-  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
-  background: var(--brand-soft); color: var(--brand);
-}
-.quick-action-btn:hover .qa-icon { background: var(--surface); }
-.quick-action-btn .qa-icon [data-lucide], .quick-action-btn .qa-icon svg { width: 18px; height: 18px; }
 .quick-action-btn .qa-text { min-width: 0; flex: 1; display: flex; flex-direction: column; line-height: 1.25; }
 .quick-action-btn .qa-title { font-weight: 650; }
 .quick-action-btn .qa-hint { font-size: .875rem; color: var(--text-3); }
@@ -851,12 +796,6 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
 .pupil-info-card h3 { font-family: var(--font-display); font-size: 1.375rem; letter-spacing: -.02em; margin-bottom: 1rem; overflow-wrap: anywhere; }
 .pupil-info-card .status-body { margin: 0; }
 
-.mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 1rem; }
-.mini-stat { padding: 1.25rem; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
-.mini-stat-value { font-family: var(--font-display); font-weight: 650; font-size: 2.25rem; line-height: 1; letter-spacing: -.03em; }
-.mini-stat-label { margin-top: .5rem; font-size: .9375rem; color: var(--text-3); display: flex; align-items: center; gap: .5rem; }
-.mini-stat-label::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
-.mini-stat--ok { --dot: var(--ok); } .mini-stat--warn { --dot: #d58a07; } .mini-stat--bad { --dot: var(--bad); }
 
 /* 11 — Section-specific pieces ----------------------------------------------- */
 .content-wrapper > .admin-card { animation: page-in .28s var(--ease) both; }
@@ -886,7 +825,6 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-card { padding: 1rem; }
   .stat-number { font-size: 2rem; }
-  .finance-stats .stat-value { font-size: 1.375rem; }
   .stat-card-icon { width: 32px; height: 32px; }
 
   /* Tables turn into one card per row, labelled from data-label */
@@ -1027,16 +965,11 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
 
 /* Stat strips: explicit columns so a wrapped row never leaves an empty grey cell */
 .dashboard-inner .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.finance-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 1100px) {
-  .finance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .finance-stats .stat-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
-}
 @media (max-width: 900px) {
   .dashboard-inner .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) {
-  .dashboard-inner .stats-grid, .finance-stats { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-inner .stats-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Promotion details modal */
@@ -1204,32 +1137,107 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 }
 #results-display-container { scroll-margin-top: 5rem; }
 
-/* Money must never break mid-number: shrink the figure to fit its card instead. */
-@supports (container-type: inline-size) {
-  .finance-stats .stat-card { container-type: inline-size; }
-  .finance-stats .stat-value { font-size: min(1.75rem, 13cqi); white-space: nowrap; }
-}
-
 /* Outstanding Fees status badges: every one has readable text on its background. */
-.status-badge.fee-arrears { background: #b4232f; color: #fff; }
+.status-badge.fee-arrears { background: var(--surface); color: var(--bad); box-shadow: inset 0 0 0 1px #e8a6ab; }
 .status-badge.fee-owing   { background: var(--bad-soft); color: var(--bad); }
 .status-badge.fee-partial { background: var(--warn-soft); color: var(--warn); }
 .status-badge.fee-paid    { background: var(--ok-soft); color: var(--ok); }
 
-/* Outstanding Fees: class picker and class headings */
+/* Finance: Outstanding Fees and Financial Reports -------------------------- */
+#financial-reports, #outstanding-fees { container: finance / inline-size; font-variant-numeric: tabular-nums lining-nums; }
+.fin-overview, .fin-panel, .fin-summary--owing { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-panel); }
+.fin-overview { margin-bottom: 1rem; }
+
+.fin-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+.fin-summary--owing { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)); }
+.admin-portal .fin-summary--owing { margin-bottom: 1.25rem; }
+.fin-figure { container-type: inline-size; min-width: 0; padding: 1.375rem 1.5rem; }
+.fin-figure + .fin-figure { border-left: 1px solid var(--line); }
+.fin-figure dt { font-size: .9375rem; color: var(--text-3); }
+.fin-figure dd {
+  margin: .5rem 0 0; font-family: var(--font-display); font-weight: 650; font-size: 2rem; font-size: min(2rem, 13cqi);
+  line-height: 1.1; letter-spacing: -.025em; white-space: nowrap; color: var(--text);
+}
+.fin-figure--lead dd { color: var(--bad); }
+
+.fin-rates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 3rem; padding: 1.125rem 1.5rem 1.375rem; border-top: 1px solid var(--line); }
+.fin-rate-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: .625rem; font-weight: 600; color: var(--text-2); }
+.fin-rate-head small { display: block; font-weight: 400; }
+.fin-rate-head strong { font-size: 1.25rem; color: var(--text); }
+.fin-meter { height: 6px; overflow: hidden; background: #e9eaf2; border-radius: var(--r-pill); }
+.fin-meter span { display: block; width: 0; height: 100%; background: var(--brand); border-radius: inherit; transition: width .4s var(--ease); }
+
+.fin-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.fin-panel { display: flex; flex-direction: column; min-width: 0; padding: 1.25rem 1.5rem; }
+.admin-portal .fin-panel h2 { margin: 0 0 .75rem; font-size: 1.0625rem; }
+.fin-ledger { margin: 0; }
+.fin-ledger > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; padding: .6875rem 0; border-top: 1px solid var(--line); }
+.fin-ledger dt { color: var(--text-2); }
+.fin-ledger dd { margin: 0 0 0 auto; font-weight: 600; white-space: nowrap; }
+.fin-ledger > .fin-ledger-total { border-top: 2px solid var(--text); }
+.fin-ledger-total dt, .fin-ledger-total dd { font-weight: 700; color: var(--text); }
+.fin-note { margin: auto 0 0; padding-top: .75rem; border-top: 1px solid var(--line); font-size: .875rem; line-height: 1.45; color: var(--text-3); }
+
+.admin-main .fin-status { font-size: 1rem; }
+.admin-main .fin-status :is(th, td) { padding: .6875rem 0; background: none; border: 0; border-top: 1px solid var(--line); font-size: 1rem; text-align: right; white-space: nowrap; }
+.admin-main .fin-status :is(th, td):first-child { text-align: left; }
+.admin-main .fin-status thead th { padding: 0 0 .375rem; border: 0; font-size: .8125rem; color: var(--text-3); }
+.admin-main .fin-status tbody th { font-weight: 400; color: var(--text-2); }
+.admin-main .fin-status td { width: 4.5rem; font-weight: 600; }
+.admin-main .fin-status tbody td:last-child { font-weight: 400; color: var(--text-3); }
+.admin-main .fin-status tfoot :is(th, td) { font-weight: 700; }
+.admin-main .fin-status tbody tr:hover { background: none; }
+
+@container finance (max-width: 860px) {
+  .fin-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@container finance (max-width: 600px) {
+  .fin-summary, .fin-summary--owing, .fin-rates { grid-template-columns: minmax(0, 1fr); }
+  .fin-figure { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 1rem 1.125rem; container-type: normal; }
+  .fin-figure dd { margin: 0; font-size: 1.375rem; }
+  .fin-figure + .fin-figure { border-left: 0; border-top: 1px solid var(--line); }
+  .fin-rates, .fin-panel { padding: 1.125rem; }
+}
+
+/* Outstanding Fees: class picker and register */
 .fee-class-filter { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; margin: 0 0 1rem; }
 .fee-class-filter[hidden] { display: none; }
 .fee-class-filter label { margin: 0; font-weight: 600; color: var(--text-2); }
 .fee-class-filter select { width: auto; min-width: 15rem; max-width: 100%; margin: 0; }
-.fee-class-filter p { margin: 0 0 0 auto; font-size: .875rem; color: var(--text-3); }
-#outstanding-fees-table tr.fee-group-row td { display: block; width: auto; padding: .75rem 1rem; background: var(--brand-soft); text-align: left; }
-#outstanding-fees-table thead + tbody tr.fee-group-row td::before { content: none; }
-@media (min-width: 769px) { #outstanding-fees-table tr.fee-group-row td { display: table-cell; } }
-.fee-group { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
-.fee-group-name { font-weight: 700; color: var(--text); }
-.fee-group-name small { font-weight: 500; color: var(--text-3); }
-.fee-group-sum { color: var(--text-2); font-size: .875rem; }
-.fee-group-row p { margin: .25rem 0 0; font-size: .8125rem; color: var(--text-2); }
+.fee-class-filter p { margin: 0 0 0 auto; font-size: .9375rem; color: var(--text-3); }
+
+.admin-main #outstanding-fees-table :is(th, td) { padding-left: 1.25rem; padding-right: 1.25rem; }
+.admin-main #outstanding-fees-table .num { text-align: right; white-space: nowrap; }
+.admin-main #outstanding-fees-table td:last-child { white-space: nowrap; }
+.admin-main #outstanding-fees-table th:last-child, .admin-main #outstanding-fees-table .owe-status { width: 9rem; }
+.owe-name { display: block; font-weight: 600; }
+.owe-note { display: block; font-size: .8125rem; line-height: 1.45; color: var(--text-3); }
+.admin-main #outstanding-fees-table .owe-balance { font-weight: 700; }
+.admin-main #outstanding-fees-table .fee-group-row td { padding-top: .75rem; padding-bottom: .75rem; background: var(--surface-2); border-bottom-color: var(--line-strong); }
+.admin-main #outstanding-fees-table .fee-group-title { text-align: left; white-space: normal; }
+.fee-group-name { margin-right: .625rem; font-weight: 700; color: var(--text); }
+.fee-group-meta { font-size: .875rem; color: var(--text-3); }
+.fee-group-title p { margin: .25rem 0 0; font-size: .8125rem; color: var(--text-2); }
+.fee-group-total { font-weight: 700; }
+
+@media (max-width: 720px) {
+  .admin-main #outstanding-fees-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem .5rem; padding: .875rem 1rem; }
+  .admin-main #outstanding-fees-table tbody td { display: block; width: auto; padding: 0; border: 0; text-align: left; }
+  .admin-main #outstanding-fees-table tbody td::before { display: block; max-width: none; margin-bottom: .125rem; }
+  .admin-main #outstanding-fees-table .owe-pupil { grid-area: 1 / 1 / 2 / 3; }
+  .admin-main #outstanding-fees-table .owe-status { grid-area: 1 / 3; justify-self: end; }
+  .admin-main #outstanding-fees-table .owe-pupil::before, .admin-main #outstanding-fees-table .owe-status::before { content: none; }
+  .admin-main #outstanding-fees-table td.num { text-align: left; }
+  .admin-main #outstanding-fees-table td.owe-balance { text-align: right; }
+  .admin-main #outstanding-fees-table td.owe-balance::before { text-align: right; }
+  .admin-main #outstanding-fees-table tr.fee-group-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; background: var(--surface-2); }
+  .admin-main #outstanding-fees-table tbody tr.fee-group-row td { padding: 0; background: none; }
+  .admin-main #outstanding-fees-table .fee-group-row .fee-group-total { grid-area: 1 / 2; text-align: right; }
+  .fee-class-filter select { flex: 1; min-width: 0; }
+  .fee-class-filter p { flex-basis: 100%; margin: 0; }
+  .admin-main #outstanding-fees-table .fee-group-row td::before, .admin-main #outstanding-fees-table .fee-group-fill { display: none; }
+  .admin-main #outstanding-fees-table tbody tr:has(td.table-loading), .admin-main #outstanding-fees-table tbody tr:has(td[colspan="5"]) { display: block; }
+}
 
 /* Alumni: rows open the pupil's record ------------------------------------------- */
 #alumni .alum-row { cursor: pointer; transition: background-color .15s; }
