@@ -46,7 +46,14 @@ export async function handleEmail(env, request, body, path, deps) {
   // At most one email of each kind per address each minute.
   const key = type + '|' + email;
   if (Date.now() - (lastSent.get(key) || 0) < 60000) return { ok: true };
-  await send(env, email, type, { email, link: await actionLink(env, identityToolkit, requestType, email, mode) }, HttpError);
+  let link;
+  try {
+    link = await actionLink(env, identityToolkit, requestType, email, mode);
+  } catch (e) {
+    if (type === 'reset' && e.notFound) return { ok: true };   // never reveal who has an account
+    throw e;
+  }
+  await send(env, email, type, { email, link }, HttpError);
   lastSent.set(key, Date.now());
   return { ok: true };
 }
