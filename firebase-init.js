@@ -95,7 +95,14 @@ window.setPortalPass = function(token) {
 
 window.auth.onIdTokenChanged(user => {
   if (!user) { window.setPortalPass(null); return; }
-  user.getIdToken().then(window.setPortalPass).catch(() => {});
+  user.getIdTokenResult().then(result => {
+    window.setPortalPass(result.token);
+    // Lost timestamp: rebuild it from the real sign-in time, never restart the 8 hours.
+    if (!localStorage.getItem(SESSION_TIMESTAMP_KEY)) {
+      const age = Date.parse(result.issuedAtTime) - Date.parse(result.authTime);
+      localStorage.setItem(SESSION_TIMESTAMP_KEY, String(Date.now() - age));
+    }
+  }).catch(() => {});
 });
 
 window.isSessionWithinTimeframe = function() {
@@ -117,8 +124,7 @@ function enforceSessionTimeframe() {
   const stored = localStorage.getItem(SESSION_TIMESTAMP_KEY);
 
   if (!stored) {
-    window.recordLoginTimestamp();
-    return;
+    return; // rebuilt from the sign-in token above
   }
 
   const elapsed = Date.now() - parseInt(stored, 10);
@@ -210,7 +216,7 @@ window.handleError = function(error, fallbackMessage = 'An error occurred') {
   return userMessage;
 };
 
-window.getCurrentSettings = async function() {
+window.getCurrentSettings = async function(snapshot) {
   const defaultSettings = {
     term: 'First Term',
     session: '2025/2026',
@@ -226,7 +232,7 @@ window.getCurrentSettings = async function() {
   };
 
   try {
-    const settingsDoc = await window.db.collection('settings').doc('current').get();
+    const settingsDoc = snapshot || await window.db.collection('settings').doc('current').get();
 
     if (!settingsDoc.exists) {
       return defaultSettings;

@@ -104,6 +104,27 @@
     .login-title:empty, .login-subtitle:empty { display: none; }
     .login-subtitle { font-size: 0.9375rem; line-height: 1.55; color: var(--lg-muted); margin-bottom: 24px; }
 
+    /* Tabs: a ruled line with a sliding underline */
+    .login-tabs { display: flex; gap: 28px; margin-bottom: 24px; border-bottom: 1px solid var(--lg-line); }
+    .login-tab {
+      min-height: 44px;
+      padding: 0 2px;
+      background: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      font-family: var(--font-body);
+      font-size: 0.875rem;
+      font-weight: var(--w-semibold);
+      color: var(--lg-muted);
+      cursor: pointer;
+    }
+    .login-tab:hover, .login-tab.active { color: var(--lg-ink); }
+    .login-tab.active { border-bottom-color: var(--lg-navy); }
+    .login-tabs.gt.gt-on > .login-tab.active { border-bottom-color: transparent !important; }
+    .login-tabs.gt > .gt-thumb { background: transparent; border-radius: 0; box-shadow: inset 0 -2px 0 var(--lg-navy); }
+    .login-tab:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+
     /* Fields */
     .login-panel .form-group { margin-bottom: 18px; }
     .login-panel label { display: block; margin-bottom: 7px; font-size: 0.8125rem; font-weight: var(--w-semibold); color: var(--lg-ink); }
@@ -193,6 +214,23 @@
     .forgot-back-btn:hover { color: var(--lg-navy); }
     .forgot-back-btn svg { width: 16px; height: 16px; }
 
+    /* Registration */
+    .reg-note { font-size: 0.9375rem; line-height: 1.65; color: var(--lg-muted); margin-bottom: 20px; }
+    .reg-phone {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px 16px;
+      padding: 16px 0;
+      border-top: 1px solid var(--lg-line);
+      border-bottom: 1px solid var(--lg-line);
+      font-size: 0.8125rem;
+      color: var(--lg-muted);
+    }
+    .reg-phone a { font-family: var(--font-display); font-size: 1.375rem; color: var(--lg-navy); text-decoration: none; white-space: nowrap; }
+    .reg-phone a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
     /* Forgot password */
     #panel-forgot, #forgot-success { display: none; }
     .forgot-sent-email { font-weight: var(--w-semibold); color: var(--lg-ink); overflow-wrap: anywhere; }
@@ -222,12 +260,13 @@
       .login-slides { position: absolute; inset: 0; opacity: 0.24; }
       .login-slides img { object-position: 50% 30% !important; }
       .login-motto { display: none; }
-      .login-head, #auth-heading, #auth-subheading, #panel-login, #panel-forgot, .login-footer { grid-column: 2; position: relative; z-index: 1; min-width: 0; }
+      .login-head, #auth-heading, #auth-subheading, #auth-tabs, #panel-login, #panel-register, #panel-forgot, .login-footer { grid-column: 2; position: relative; z-index: 1; min-width: 0; }
       .login-head { grid-row: 1; border-bottom-color: rgba(18, 24, 38, 0.18); }
       .login-school small, .login-back { color: var(--lg-ink); }
       #auth-heading { grid-row: 2; padding-top: clamp(32px, 6vh, 88px); }
       #auth-subheading { grid-row: 3; margin: 0; padding-bottom: 24px; color: #2f3649; }
-      #panel-login, #panel-forgot { grid-row: 5; }
+      #auth-tabs { grid-row: 4; margin-top: 18px; }
+      #panel-login, #panel-register, #panel-forgot { grid-row: 5; }
       #panel-forgot { padding-top: 24px; }
       .login-footer { grid-row: 7; margin-top: 24px; }
     }
@@ -246,11 +285,13 @@
       .login-panel { padding: 0 clamp(32px, 4vw, 64px); }
     }
 
-    #panel-login { min-height: 272px; }
-    @media (max-height: 700px) { .login-main { padding: 20px 0; } .login-subtitle { margin-bottom: 18px; } }
+    /* Keep the heading still when switching between Sign in and Register */
+    #panel-login, #panel-register { min-height: 272px; }
+    @media (max-height: 700px) { .login-main { padding: 20px 0; } .login-subtitle, .login-tabs { margin-bottom: 18px; } }
 
     @media (prefers-reduced-motion: reduce) { .login-submit, .login-secondary, .login-slides img.is-on { transition: none; } }
   </style>
+<link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
 </head>
 <body>
 
@@ -291,8 +332,13 @@
       <h1 class="login-title" id="auth-heading">Welcome back</h1>
       <p class="login-subtitle" id="auth-subheading">Sign in to see results, reports and school notices.</p>
 
+      <div class="login-tabs" id="auth-tabs" role="tablist" aria-label="Authentication mode">
+        <button class="login-tab active" id="tab-login" role="tab" aria-selected="true" aria-controls="panel-login" onclick="switchMode('login')">Sign in</button>
+        <button class="login-tab" id="tab-register" role="tab" aria-selected="false" aria-controls="panel-register" onclick="switchMode('register')">Register</button>
+      </div>
+
       <!-- LOGIN PANEL -->
-      <div id="panel-login">
+      <div id="panel-login" role="tabpanel" aria-labelledby="tab-login">
         <form class="login-form" id="login-form" novalidate onsubmit="return false;">
           <div class="form-group">
             <label for="login-identifier">Email or admission number</label>
@@ -321,6 +367,15 @@
           <button type="submit" class="login-submit" id="login-btn">Sign in</button>
           <button type="button" class="login-forgot" id="forgot-btn">Forgot your password?</button>
         </form>
+      </div>
+
+      <!-- REGISTER PANEL (locked) -->
+      <div id="panel-register" role="tabpanel" aria-labelledby="tab-register" style="display: none;">
+        <p class="reg-note">Portal accounts are created by the school administrator. Contact the school office to have yours set up.</p>
+        <div class="reg-phone">
+          <span>School office</span>
+          <a href="tel:+2348061427297">+234 806 142 7297</a>
+        </div>
       </div>
 
       <!-- FORGOT PASSWORD PANEL -->
@@ -368,7 +423,7 @@
   <script src="vendor/firebase-12.8.0/firebase-auth-compat.js"></script>
   <script src="vendor/firebase-12.8.0/firebase-firestore-compat.js"></script>
 <script src="js/api.js?v=20261205"></script>
-<script src="firebase-init.js?v=20261129"></script>
+<script src="firebase-init.js?v=20261231"></script>
 <script src="script.js?v=20261129" defer></script>
 <script>
   'use strict';
@@ -422,9 +477,34 @@
     button.setAttribute('aria-busy', busyLabel ? 'true' : 'false');
   }
 
+  let currentMode = 'login';
+
+  function switchMode(mode) {
+    currentMode = mode;
+
+    document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+    document.getElementById('tab-register').classList.toggle('active', mode === 'register');
+    document.getElementById('tab-login').setAttribute('aria-selected', mode === 'login');
+    document.getElementById('tab-register').setAttribute('aria-selected', mode === 'register');
+
+    document.getElementById('panel-login').style.display = mode === 'login' ? 'block' : 'none';
+    document.getElementById('panel-register').style.display = mode === 'register' ? 'block' : 'none';
+    document.getElementById('panel-forgot').style.display = 'none';
+
+    if (mode === 'login') {
+      document.getElementById('auth-heading').textContent = 'Welcome back';
+      document.getElementById('auth-subheading').textContent = 'Sign in to see results, reports and school notices.';
+    } else {
+      document.getElementById('auth-heading').textContent = 'Create an account';
+      document.getElementById('auth-subheading').textContent = 'Registration is managed by the school.';
+    }
+  }
+
   function showForgotPanel() {
     document.getElementById('panel-login').style.display = 'none';
+    document.getElementById('panel-register').style.display = 'none';
     document.getElementById('panel-forgot').style.display = 'block';
+    document.getElementById('auth-tabs').style.display = 'none';
     document.getElementById('auth-heading').textContent = '';
     document.getElementById('auth-subheading').textContent = '';
     document.getElementById('forgot-form-wrap').style.display = 'block';
@@ -436,9 +516,8 @@
 
   function hideForgotPanel() {
     document.getElementById('panel-forgot').style.display = 'none';
-    document.getElementById('panel-login').style.display = 'block';
-    document.getElementById('auth-heading').textContent = 'Welcome back';
-    document.getElementById('auth-subheading').textContent = 'Sign in to see results, reports and school notices.';
+    document.getElementById('auth-tabs').style.display = '';
+    switchMode('login');
   }
 
   // Admission number sign-in: the school server checks the number and password together
@@ -588,8 +667,8 @@
         await handleLogin(identifier, password);
       } catch (err) {
         let msg = 'Login failed. Please check your details and try again.';
-        if (err.code === 'auth/user-not-found') msg = 'Incorrect email or password.';
-        if (err.code === 'auth/wrong-password') msg = 'Incorrect email or password.';
+        if (err.code === 'auth/user-not-found') msg = 'No account found with this email.';
+        if (err.code === 'auth/wrong-password') msg = 'Incorrect password. Please try again.';
         if (err.code === 'auth/too-many-requests') msg = 'Too many attempts. Please wait a moment and try again.';
         if (err.code === 'auth/network-request-failed' || err.code === 'unavailable') msg = 'Network error. Please check your internet connection and try again.';
         if (err.code === 'app/service-unavailable') msg = 'The sign-in service could not load. Please refresh the page (press Ctrl + F5). If it keeps happening, tell your teacher.';
@@ -667,5 +746,6 @@
   });
 </script>
 <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }</script>
+<script src="js/glide-tabs.js?v=20270312"></script>
 </body>
 </html>

@@ -36,77 +36,29 @@ window.SessionCache = (function() {
     return elapsed < CACHE_DURATION;
   }
   
-  /**
-   * Get current settings with caching
-   */
-  async function getSettings(forceRefresh = false) {
+  // Screens asking at the same moment share one read. Failures are never cached.
+  const readSettings = window.getCurrentSettings; // full shape, from firebase-init.js
+  let pending = null;
+
+  function getSettings(forceRefresh = false) {
     if (!forceRefresh && isCacheValid('settings') && cache.settings) {
-      return cache.settings;
+      return Promise.resolve(cache.settings);
     }
-    
-    
-    try {
-      const settingsDoc = await window.db.collection('settings').doc('current').get();
-      
-      if (settingsDoc.exists) {
-        const data = settingsDoc.data();
-        
-        // Extract session info properly
-        let sessionName = '2025/2026';
-        let sessionData = null;
+    if (pending && !forceRefresh) return pending;
 
-        if (data.currentSession && typeof data.currentSession === 'object') {
-          sessionName = data.currentSession.name || 
-                       `${data.currentSession.startYear}/${data.currentSession.endYear}`;
-          sessionData = data.currentSession;
-        } else if (data.session) {
-          sessionName = data.session;
+    const job = window.db.collection('settings').doc('current').get()
+      .then(async doc => {
+        const value = await readSettings(doc); // no second read
+        if (pending === job && doc.exists) {
+          cache.settings = value;
+          cache.lastFetch.settings = Date.now();
         }
-
-        // Build complete settings object
-        cache.settings = {
-          term: data.term || 'First Term',
-          session: sessionName,
-          currentSession: sessionData,
-          resumptionDate: data.resumptionDate || null,
-          promotionPeriodActive: data.promotionPeriodActive || false
-        };
-        
-        cache.lastFetch.settings = Date.now();
-        
-        return cache.settings;
-      }
-      
-      // Return defaults if no settings exist
-      const defaults = {
-        term: 'First Term',
-        session: '2025/2026',
-        currentSession: null,
-        resumptionDate: null,
-        promotionPeriodActive: false
-      };
-      
-      cache.settings = defaults;
-      cache.lastFetch.settings = Date.now();
-      
-      return defaults;
-      
-    } catch (error) {
-      
-      // Return cached data if available, even if expired
-      if (cache.settings) {
-        return cache.settings;
-      }
-      
-      // Return defaults as last resort
-      return {
-        term: 'First Term',
-        session: '2025/2026',
-        currentSession: null,
-        resumptionDate: null,
-        promotionPeriodActive: false
-      };
-    }
+        return value;
+      })
+      .catch(() => cache.settings || readSettings())
+      .finally(() => { if (pending === job) pending = null; });
+    pending = job;
+    return job;
   }
   
   /**
@@ -171,6 +123,7 @@ window.SessionCache = (function() {
    */
   function clearCache(type = 'all') {
     if (type === 'all' || type === 'settings') {
+      pending = null;
       cache.settings = null;
       cache.lastFetch.settings = null;
     }

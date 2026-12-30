@@ -121,7 +121,7 @@
   <!-- Toast container -->
   <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="firebase-init.js?v=20261129"></script>
+  <script src="firebase-init.js?v=20261231"></script>
   <script src="script.js?v=20261129"></script>
 
 <script>
@@ -801,6 +801,7 @@
       else addEventListener('resize', resize);
 
       print(); resize();
+      window.snapBook = () => { draw(); return canvas.toDataURL(); };
       if (!still) requestAnimationFrame(tick);
       // print again once the school fonts and crest have arrived
       const again = () => { print(); if (still) draw(); };
@@ -833,9 +834,20 @@
     function markDone(el)   { el.classList.remove('active'); el.classList.add('done'); }
     function markActive(el) { el.classList.remove('done');   el.classList.add('active'); }
     function setProgress(part) { fill.style.transform = 'scaleX(' + part + ')'; }
+    // The dashboard repaints this exact picture until it is ready, so there is one loader.
     function leave(url) {
-      document.body.classList.add('leaving');
-      setTimeout(() => window.location.replace(url), 260);
+      try {
+        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+        const stage = document.getElementById('book-stage');
+        sessionStorage.setItem('fm_cover', JSON.stringify({
+          at: Date.now(), w: innerWidth, h: innerHeight,
+          bg: getComputedStyle(document.body).background,
+          img: window.snapBook ? window.snapBook() : '', book: box(stage),
+          text: statusEl.textContent, line: box(statusEl),
+          color: getComputedStyle(statusEl).color, font: getComputedStyle(statusEl).font
+        }));
+      } catch (e) {}
+      window.location.replace(url);
     }
 
     /* ── Where to send each role ── */
@@ -899,9 +911,9 @@
       }
 
       try {
-        // The server only honours a sign-in that is less than 8 hours old.
-        const signIn = await user.getIdTokenResult();
-        if (Date.now() - Date.parse(signIn.authTime) >= window.SESSION_TIMEFRAME_MS) {
+        // A fresh token compares two server times, so a wrong phone clock does not matter.
+        const signIn = await user.getIdTokenResult(true).catch(() => user.getIdTokenResult());
+        if (Date.parse(signIn.issuedAtTime) - Date.parse(signIn.authTime) >= window.SESSION_TIMEFRAME_MS) {
           setStatus('Your session has expired. Please log in again.');
           window.clearLoginTimestamp();
           await window.auth.signOut().catch(() => {});
@@ -920,7 +932,7 @@
         while (attempts < 3 && !userDoc) {
           try {
             const doc = await db.collection('users').doc(user.uid).get();
-            if (doc.exists) { userDoc = doc; break; }
+            userDoc = doc; // a missing profile is an answer too: never loop on it
           } catch (error) {
             attempts++;
             console.warn(`Attempt ${attempts}/3 failed:`, error.code);
@@ -930,7 +942,13 @@
           }
         }
 
-        if (userDoc && userDoc.exists) {
+        if (!userDoc) { // could not reach the database: stay signed in
+          card.classList.add('error');
+          setStatus('Could not reach the school records. Check your connection and refresh this page.');
+          return;
+        }
+
+        if (userDoc.exists) {
           const role = userDoc.data().role;
 
           if (!HOME[role]) throw new Error('Unknown role: ' + role);
@@ -957,7 +975,7 @@
           leave(url);
 
         } else {
-          throw new Error('User profile not found after 3 attempts');
+          throw new Error('User profile not found');
         }
 
       } catch (error) {
