@@ -43,9 +43,14 @@
       color: #121826;
       /* linen desk: fine paper grain over a flat stone colour */
       background: #e6e2d9 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .22 0 0 0 0 .18 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-      transition: opacity .28s ease;
     }
-    body.leaving { opacity: 0; }
+    .portal-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; pointer-events: none; transition: opacity .5s ease .12s; }
+    /* the shut book and its desk fade off the dashboard */
+    .portal-head, .portal-stage, .portal-foot { transition: opacity .42s ease, transform .55s cubic-bezier(.4, 0, .2, 1); }
+    .arrived { background: #e6e2d9; }
+    .arrived .portal-frame { opacity: 1; pointer-events: auto; z-index: 3; }
+    .arrived .portal-head, .arrived .portal-foot { opacity: 0; }
+    .arrived .portal-stage { opacity: 0; transform: scale(1.09); z-index: 4; pointer-events: none; }
 
     .portal-head {
       position: relative;
@@ -90,7 +95,7 @@
       .portal-status { min-height: 1.5em; }
       .portal-foot { padding-bottom: 12px; }
     }
-    @media (prefers-reduced-motion: reduce) { body, .portal-progress-fill, .portal-status { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .portal-frame, .portal-head, .portal-stage, .portal-foot, .portal-progress-fill, .portal-status { transition: none; } }
   </style>
 </head>
 <body>
@@ -331,7 +336,6 @@
           g.strokeStyle = LINE; g.strokeRect(x, 1028, WIDE, 236); }
       ];
       const LEAVES = (PAGES.length - 1) / 2;   // the book has a last page; it does not go round again
-      const MARK = 1;                          // the ribbon marks one opening only: pages 1 and 2
 
       function coverArt() {
         const { c, g } = sheet('#152750', 0);
@@ -383,7 +387,7 @@
       gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, `
         precision mediump float;
         uniform sampler2D front, back; uniform int mode;
-        uniform vec3 colour; uniform vec2 shade; uniform vec4 box; uniform float alpha;
+        uniform vec3 colour; uniform vec2 shade; uniform vec4 box; 
         varying vec2 v; varying vec3 n, at;
         void main() {
           if (mode == 4) {                       /* soft shadow on the desk */
@@ -411,23 +415,22 @@
             float line = fract(sin(floor(at.z * 620.0) * 91.7) * 437.5);
             c *= .84 + .2 * line;
           }
-          if (mode != 5) c *= light;           /* the ribbon keeps one even red */
+          c *= light;
           if (mode == 1) {                       /* gold foil catches the light */
             float foil = smoothstep(.12, .3, c.r - c.b) * step(.4, c.r) * (1.0 - step(.88, c.g));
             vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
             c += foil * vec3(1.0, .86, .55) * pow(max(dot(N, H), 0.0), 18.0) * .45;
             c += pow(max(dot(N, H), 0.0), 40.0) * .05;
           }
-          float op = mode == 5 ? alpha : 1.0;
-          gl_FragColor = vec4(c * op, op);
+          gl_FragColor = vec4(c, 1.0);
         }`));
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn(gl.getProgramInfoLog(prog)); document.body.classList.add('no-book'); return; }
       gl.useProgram(prog);
       const loc = {};
       ['p', 'q', 'uv'].forEach(a => { loc[a] = gl.getAttribLocation(prog, a); gl.enableVertexAttribArray(loc[a]); });
-      ['view', 'centre', 'rot', 'focal', 'panX', 'front', 'back', 'mode', 'colour', 'shade', 'box', 'alpha'].forEach(u => loc[u] = gl.getUniformLocation(prog, u));
-      gl.uniform1i(loc.front, 0); gl.uniform1i(loc.back, 1); gl.uniform1f(loc.alpha, 1);
+      ['view', 'centre', 'rot', 'focal', 'panX', 'front', 'back', 'mode', 'colour', 'shade', 'box'].forEach(u => loc[u] = gl.getUniformLocation(prog, u));
+      gl.uniform1i(loc.front, 0); gl.uniform1i(loc.back, 1);
       const vbo = gl.createBuffer(), ibo = gl.createBuffer();
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -445,9 +448,16 @@
         return tex;
       }
       let pageTex = [], coverTex, endTex;
+      // The bookmark lies beside the spine of page 2 (the right-hand side of pages 1 and 2).
+      function ribbon(g) {
+        g.fillStyle = 'rgba(60,20,20,.16)'; g.fillRect(14, 0, 30, 1352);
+        g.fillStyle = '#a02532';
+        g.beginPath(); g.moveTo(10, 0); g.lineTo(38, 0); g.lineTo(38, 1372); g.lineTo(24, 1346); g.lineTo(10, 1372); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.14)'; g.fillRect(16, 0, 5, 1346);
+      }
       function print() {
         seed = 7;
-        pageTex = PAGES.map((paint, i) => { const s = sheet('#f7f2e6', 2600); paint(s.g); return texture(s.c, pageTex[i]); });
+        pageTex = PAGES.map((paint, i) => { const s = sheet('#f7f2e6', 2600); paint(s.g); if (i === 2) ribbon(s.g); return texture(s.c, pageTex[i]); });
         coverTex = texture(coverArt(), coverTex);
         endTex = texture(endpaper(), endTex);
       }
@@ -488,7 +498,6 @@
       let start = 0, nextTurn = 0, held = null, lean = { x: 0, y: 0, tx: 0, ty: 0 };
       let view = { w: 0, h: 0, cx: 0, cy: 0, unit: 1, pan: .5, pitch: .46 };
       const pageAt = i => pageTex[Math.max(0, Math.min(pageTex.length - 1, i))];
-      let ribbonShow = 0;
       const leftHeight = () => Math.min(.034, .006 + book.L * .006);
       const rightHeight = () => T;
 
@@ -547,26 +556,6 @@
         return { COLS, ROWS, rows };
       }
 
-      function ribbon() {
-        if (ribbonShow < .01) return;
-        gl.uniform1f(loc.alpha, ribbonShow);
-        const x = .006, w = .024;
-        gl.uniform1i(loc.mode, 5); rgb(160, 37, 50); gl.uniform2f(loc.shade, -9, 0);
-        // Laid flat down the page to its very edge, then over the cover board and onto
-        // the desk. Each bend has its own row of points, so no stretch cuts through paper.
-        const ON = 24;
-        const tail = [[.004, TB + T * .55], [OV, TB + .006], [OV + .03, .006], [.13, .004]];   // [distance past the edge, height]
-        const rows = ON + tail.length;
-        grid(1, rows, (u, v) => {
-          const j = Math.round(v * rows), over = j > ON ? tail[j - ON - 1][0] : 0;
-          const y = j > ON ? -HH - over : HH - j / ON * 2 * HH;
-          const px = x + u * w + Math.sin((HH - y) / (2 * HH) * 7) * .006 + over * .3;
-          const z = j > ON ? tail[j - ON - 1][1] : TB + T * dip(px) + .0025;
-          return [px, j === rows && !u ? y + .022 : y, z];
-        });
-        gl.uniform1f(loc.alpha, 1);
-      }
-
       function draw() {
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         const o = ease(book.open), a = o * Math.PI;
@@ -602,7 +591,6 @@
 
         stack(1, rightHeight(), pageAt(book.R * 2), sr, kr);
         if (book.L > 0) stack(-1, leftHeight(), pageAt(book.L * 2 - 1), sl, kl);
-        ribbon();
 
         flying.forEach(({ leaf, m }) => {
           gl.uniform1i(loc.mode, 0); gl.uniform2f(loc.shade, -9, 0);
@@ -643,9 +631,30 @@
         let last = newest();
         while (last && last.to === 0 && last.p < .008 && (!held || held.leaf !== last)) { book.leaves.pop(); book.R--; last = newest(); }
       }
-      const marked = () => (book.open >= 1 && book.L <= MARK && book.R >= MARK ? 1 : 0);
+
+      // Shuts the book: the left-hand page rides over with the cover.
+      let closing = null;
+      function shut(dt) {
+        closing.t = Math.min(1, closing.t + dt / .95);
+        book.open = 1 - closing.t;
+        const limit = Math.max(0, ease(book.open) - .035);
+        book.leaves.forEach(leaf => {
+          leaf.p = Math.min(leaf.p, limit);
+          leaf.lag = Math.sin(leaf.p * Math.PI) * -.35;
+        });
+        if (closing.t === 1) { book.leaves = []; closing.done(); closing.done = () => {}; }
+      }
+      window.closeBook = () => new Promise(done => {
+        if (still || lost) return done();
+        held = null; lean.tx = lean.ty = 0;
+        if (book.L > 0) { book.leaves.unshift({ i: book.L - 1, p: 1, v: 0, lag: 0, to: 0, k: 0, d: 0 }); book.L = 0; }
+        closing = { t: 0, done };
+        setTimeout(done, 1600);                       // a hidden tab draws no frames
+      });
+      window.stopBook = () => { lost = true; const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); };
 
       function step(dt, now) {
+        if (closing) { shut(dt); lean.x *= .9; lean.y *= .9; frame(); return; }
         const t = (now - start) / 1000;
         if (!still && book.open < 1) book.open = Math.max(book.open, Math.min(1, (t - .45) / 1.35));
         const last = newest();
@@ -667,7 +676,6 @@
           leaf.lag += (want - leaf.lag) * Math.min(1, dt * 9);
         }
         land();
-        ribbonShow += (marked() - ribbonShow) * Math.min(1, dt * 7);
         lean.x += (lean.tx - lean.x) * Math.min(1, dt * 4);
         lean.y += (lean.ty - lean.y) * Math.min(1, dt * 4);
         frame();
@@ -735,16 +743,16 @@
       // With reduced motion the page changes at once, with no swinging leaf.
       function flip(dir) {
         const next = Math.max(0, Math.min(LEAVES, book.L + dir));
-        book.L = book.R = next; ribbonShow = marked(); draw();
+        book.L = book.R = next; draw();
       }
       function turn(dir) {
-        if (book.open < 1 || held) return;
+        if (closing || book.open < 1 || held) return;
         if (still) { flip(dir); return; }
         const leaf = leafFor(dir);
         if (leaf) { leaf.k = 16; leaf.d = 7; nextTurn = performance.now() + 2500; }
       }
       canvas.addEventListener('pointerdown', e => {
-        if (book.open < 1 || held || e.button > 0 || e.isPrimary === false) return;
+        if (closing || book.open < 1 || held || e.button > 0 || e.isPrimary === false) return;
         const x = worldX(e), dir = x >= 0 ? 1 : -1;
         if (still) { flip(dir); return; }
         const leaf = leafFor(dir);
@@ -786,7 +794,7 @@
         lean.ty = Math.max(-.08, Math.min(.08, (e.beta - 45) / 500));
       });
       let lost = false;
-      canvas.addEventListener('webglcontextlost', () => { lost = true; held = null; document.body.classList.add('no-book'); });
+      canvas.addEventListener('webglcontextlost', () => { if (lost) return; lost = true; held = null; document.body.classList.add('no-book'); });
 
       let last = 0;
       function tick(now) {
@@ -801,7 +809,6 @@
       else addEventListener('resize', resize);
 
       print(); resize();
-      window.snapBook = () => { draw(); return canvas.toDataURL(); };
       if (!still) requestAnimationFrame(tick);
       // print again once the school fonts and crest have arrived
       const again = () => { print(); if (still) draw(); };
@@ -834,20 +841,55 @@
     function markDone(el)   { el.classList.remove('active'); el.classList.add('done'); }
     function markActive(el) { el.classList.remove('done');   el.classList.add('active'); }
     function setProgress(part) { fill.style.transform = 'scaleX(' + part + ')'; }
-    // The dashboard repaints this exact picture until it is ready, so there is one loader.
-    function leave(url) {
-      try {
-        const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
-        const stage = document.getElementById('book-stage');
-        sessionStorage.setItem('fm_cover', JSON.stringify({
-          at: Date.now(), w: innerWidth, h: innerHeight,
-          bg: getComputedStyle(document.body).background,
-          img: window.snapBook ? window.snapBook() : '', book: box(stage),
-          text: statusEl.textContent, line: box(statusEl),
-          color: getComputedStyle(statusEl).color, font: getComputedStyle(statusEl).font
-        }));
-      } catch (e) {}
-      window.location.replace(url);
+    /* ── The handover ──
+       The dashboard loads in a frame underneath the book, which stays alive.
+       When it reports ready, the book shuts and lifts away. */
+    async function openPortal(url) {
+      const target = new URL(url, location.origin);
+      const clean = path => path.replace(/\.html$/, '');
+      const frame = document.createElement('iframe');
+      frame.className = 'portal-frame';
+      frame.title = 'School portal';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.tabIndex = -1;
+
+      let shown = false;
+      const giveUp = () => window.location.replace(url);   // ordinary page load
+      const timer = setTimeout(giveUp, 15000);
+      const ready = new Promise(done => { window.fmPortal = { ready: done }; });
+
+      // Keeps the address bar and tab title matching the page inside the frame.
+      function mirror() {
+        const at = frame.contentWindow.location;
+        history.replaceState(null, '', at.pathname + at.search + at.hash);
+        document.title = frame.contentDocument.title || document.title;
+      }
+      frame.addEventListener('load', () => {
+        let at;
+        try { at = frame.contentWindow.location; at.pathname; } catch (e) { return giveUp(); }
+        // Sign-out, links to other pages: hand them to the whole window.
+        if (clean(at.pathname) !== clean(target.pathname)) return window.location.replace(at.href);
+        ['hashchange', 'popstate'].forEach(type => frame.contentWindow.addEventListener(type, () => { if (shown) mirror(); }));
+        if (shown) mirror();
+      });
+      frame.src = target.href;
+      document.body.appendChild(frame);
+
+      await Promise.all([ready, window.bookShown]);
+      clearTimeout(timer);
+      setProgress(1);
+      if (window.closeBook) await window.closeBook();
+
+      shown = true;
+      mirror();
+      frame.removeAttribute('aria-hidden');
+      frame.removeAttribute('tabindex');
+      document.body.classList.add('arrived');
+      setTimeout(() => {
+        if (window.stopBook) window.stopBook();
+        document.querySelectorAll('.portal-head, .portal-stage, .portal-foot').forEach(el => el.remove());
+        frame.focus();
+      }, 650);
     }
 
     /* ── Where to send each role ── */
@@ -970,9 +1012,9 @@
             return;
           }
 
-          setProgress(1);
-          await window.bookShown;
-          leave(url);
+          setStatus('Loading your dashboard…');
+          setProgress(0.9);
+          await openPortal(url);
 
         } else {
           throw new Error('User profile not found');
