@@ -10,7 +10,7 @@
     <link rel="preload" href="vendor/fonts/source-sans-3-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="vendor/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/admin-portal.css?v=20270410">
+    <link rel="stylesheet" href="css/admin-portal.css?v=20270601">
     <link rel="stylesheet" href="css/admin-settings-calendar.css?v=20270520">
     <link rel="stylesheet" href="css/admin-storage.css?v=20270502">
     <link rel="stylesheet" href="css/admin-empty-states.css?v=20261227">
@@ -61,7 +61,7 @@
     <script src="js/pdf-brand.js?v=20261214"></script>
     <script src="js/admin-ui.js?v=20261227"></script>
     <script src="js/pdf-directory.js?v=20270122"></script>
-    <script src="js/admin.js?v=20270521"></script>
+    <script src="js/admin.js?v=20270601"></script>
     <script src="js/fee-items.js?v=20270521"></script>
     <script src="js/fee-print.js?v=20270521"></script>
     <script src="js/receipt-scan.js?v=20270514"></script>
@@ -1436,22 +1436,24 @@
             <div class="section-top-bar">
                 <div class="section-title-block">
                     <h1>Outstanding Fees</h1>
-                    <p class="section-description">Pupils with outstanding fee balances</p>
+                    <p class="section-description">Unpaid balances as at <span id="outstanding-period">the current term</span></p>
                 </div>
             </div>
 
-            <div class="stats-grid finance-stats">
-  <div class="stat-card stat-card--danger">
-    <div class="stat-card-emoji"></div>
-    <div class="stat-value" id="outstanding-count">0</div>
-    <div class="stat-label">Pupils Owing</div>
-  </div>
-  <div class="stat-card stat-card--warning">
-    <div class="stat-card-emoji"></div>
-    <div class="stat-value" id="outstanding-total">₦0</div>
-    <div class="stat-label">Total Outstanding</div>
-  </div>
-</div>
+            <dl class="fin-summary fin-summary--owing">
+                <div class="fin-figure fin-figure--lead">
+                    <dt>Total outstanding</dt>
+                    <dd id="outstanding-total">₦0</dd>
+                </div>
+                <div class="fin-figure">
+                    <dt>From earlier terms</dt>
+                    <dd id="outstanding-arrears">₦0</dd>
+                </div>
+                <div class="fin-figure">
+                    <dt>Pupils owing</dt>
+                    <dd id="outstanding-count">0</dd>
+                </div>
+            </dl>
 
             <div class="fee-class-filter" id="outstanding-filter" hidden>
                 <label for="outstanding-class">Class</label>
@@ -1463,17 +1465,15 @@
                 <table class="responsive-table" id="outstanding-fees-table">
                     <thead>
                         <tr>
-                            <th>Pupil Name</th>
-                            <th>Class</th>
-                            <th>Amount Due</th>
-                            <th>Paid</th>
-                            <th>Balance</th>
+                            <th>Pupil</th>
+                            <th class="num">Total bill</th>
+                            <th class="num">Paid</th>
+                            <th class="num">Balance</th>
                             <th>Status</th>
-                            <th>Term</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr><td colspan="7" class="table-loading">Loading outstanding fees...</td></tr>
+                        <tr><td colspan="5" class="table-loading">Loading outstanding fees...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -1486,92 +1486,85 @@
             <div class="section-top-bar">
                 <div class="section-title-block">
                     <h1>Financial Reports</h1>
-                    <p class="section-description">Comprehensive financial overview and analytics</p>
+                    <p class="section-description"><span id="report-term-display">Loading…</span>, <span id="report-session-display">Loading…</span> session</p>
                 </div>
-            </div>
-
-            <!-- ── Financial Reports session bar ── -->
-<div class="session-info-bar">
-  <i data-lucide="calendar"></i>
-  <span>
-    <strong>Period:</strong>
-    <span id="report-session-display">Loading…</span>
-    <span class="sep">·</span>
-    <span id="report-term-display">Loading…</span>
-  </span>
-</div>
-
-            <!-- Summary Stats -->
-            <div class="stats-grid finance-stats">
-  <div class="stat-card stat-card--primary">
-    <div class="stat-label">Total Expected</div>
-    <div class="stat-value" id="report-total-expected">₦0</div>
-  </div>
-  <div class="stat-card stat-card--success">
-    <div class="stat-label">Paid on This Term's Bills</div>
-    <div class="stat-value" id="report-total-collected">₦0</div>
-  </div>
-  <div class="stat-card stat-card--warning">
-    <div class="stat-label">Outstanding</div>
-    <div class="stat-value" id="report-total-outstanding">₦0</div>
-  </div>
-  <div class="stat-card stat-card--purple">
-    <div class="stat-label">Overall Collection Rate</div>
-    <div class="stat-value" id="report-collection-rate">0%</div>
-    <div class="stat-sublabel">fees + arrears</div>
-  </div>
-  <div class="stat-card stat-card--teal">
-    <div class="stat-label">Current Term Rate</div>
-    <div class="stat-value" id="report-current-term-collection-rate">0%</div>
-    <div class="stat-sublabel">this term's fees only</div>
-  </div>
-  <div class="stat-card stat-card--success">
-    <div class="stat-label">Cash Received This Term</div>
-    <div class="stat-value" id="report-cash-term">₦0</div>
-    <div class="stat-sublabel">includes old debt paid</div>
-  </div>
-  <div class="stat-card stat-card--success">
-    <div class="stat-label">Cash Received This Session</div>
-    <div class="stat-value" id="report-cash-session">₦0</div>
-    <div class="stat-sublabel">all terms</div>
-  </div>
-</div>
-
-            <!-- Payment Status Breakdown -->
-            <div class="form-section">
-                <h3><i data-lucide="pie-chart"></i> Payment Status Breakdown</h3>
-                <div class="mini-stats">
-                    <div class="mini-stat mini-stat--ok">
-                        <div class="mini-stat-value" id="report-paid-full">0</div>
-                        <div class="mini-stat-label">Paid in Full</div>
-                    </div>
-                    <div class="mini-stat mini-stat--warn">
-                        <div class="mini-stat-value" id="report-partial">0</div>
-                        <div class="mini-stat-label">Partial Payment</div>
-                    </div>
-                    <div class="mini-stat mini-stat--bad">
-                        <div class="mini-stat-value" id="report-owing">0</div>
-                        <div class="mini-stat-label">Not Paid</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Export + Comprehensive Report -->
-            <div class="form-section">
-                <h3>
-                    <i data-lucide="file-text"></i>
-                    Export &amp; reports
-                </h3>
-                <div class="form-actions form-actions--flush">
+                <div class="section-actions fin-actions">
                     <button class="btn btn-secondary" onclick="exportFinancialReport('csv')">
                         <i data-lucide="download"></i> Export CSV
                     </button>
                     <button class="btn btn-secondary" onclick="exportFinancialReport('pdf')">
-                        <i data-lucide="file-text"></i> Fee statement (PDF)
+                        <i data-lucide="file-text"></i> Fee statement
                     </button>
                     <button class="btn" onclick="window.generateComprehensiveFinancialReport()">
-                        <i data-lucide="bar-chart-2"></i> Full financial report (PDF)
+                        <i data-lucide="bar-chart-2"></i> Full report
                     </button>
+                </div>
+            </div>
+
+            <div class="fin-overview">
+                <dl class="fin-summary">
+                    <div class="fin-figure">
+                        <dt>Total billed</dt>
+                        <dd id="report-total-expected">₦0</dd>
+                    </div>
+                    <div class="fin-figure">
+                        <dt>Collected</dt>
+                        <dd id="report-total-collected">₦0</dd>
+                    </div>
+                    <div class="fin-figure">
+                        <dt>Outstanding</dt>
+                        <dd id="report-total-outstanding">₦0</dd>
+                    </div>
+                </dl>
+                <div class="fin-rates">
+                    <div class="fin-rate">
+                        <div class="fin-rate-head">
+                            <span>Collection rate <small>all amounts billed</small></span>
+                            <strong id="report-collection-rate">0%</strong>
+                        </div>
+                        <div class="fin-meter" aria-hidden="true"><span id="report-collection-bar"></span></div>
+                    </div>
+                    <div class="fin-rate">
+                        <div class="fin-rate-head">
+                            <span>This term’s fees <small>excluding arrears</small></span>
+                            <strong id="report-current-term-collection-rate">0%</strong>
+                        </div>
+                        <div class="fin-meter" aria-hidden="true"><span id="report-current-term-bar"></span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="fin-columns">
+                <div class="fin-panel">
+                    <h2>Billing breakdown</h2>
+                    <dl class="fin-ledger">
+                        <div><dt>This term’s fees</dt><dd id="report-term-fees">₦0</dd></div>
+                        <div><dt>Arrears brought forward</dt><dd id="report-arrears">₦0</dd></div>
+                        <div><dt>Less credit applied</dt><dd id="report-credit">₦0</dd></div>
+                        <div class="fin-ledger-total"><dt>Total billed</dt><dd id="report-billed-total">₦0</dd></div>
+                    </dl>
+                </div>
+
+                <div class="fin-panel">
+                    <h2>Payments received</h2>
+                    <dl class="fin-ledger">
+                        <div><dt>This term</dt><dd id="report-cash-term">₦0</dd></div>
+                        <div><dt>This session</dt><dd id="report-cash-session">₦0</dd></div>
+                    </dl>
+                    <p class="fin-note">Money actually paid in, including payments towards arrears.</p>
+                </div>
+
+                <div class="fin-panel">
+                    <h2>Pupil payment status</h2>
+                    <table class="fin-status">
+                        <thead><tr><th scope="col">Status</th><th scope="col">Pupils</th><th scope="col">Share</th></tr></thead>
+                        <tbody>
+                            <tr><th scope="row">Fully paid</th><td id="report-paid-full">0</td><td id="report-paid-full-share">0%</td></tr>
+                            <tr><th scope="row">Part-paid</th><td id="report-partial">0</td><td id="report-partial-share">0%</td></tr>
+                            <tr><th scope="row">Unpaid</th><td id="report-owing">0</td><td id="report-owing-share">0%</td></tr>
+                        </tbody>
+                        <tfoot><tr><th scope="row">All pupils</th><td id="report-pupil-total">0</td><td></td></tr></tfoot>
+                    </table>
                 </div>
             </div>
         </section>
@@ -2412,7 +2405,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
 </script>
-<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270520">
+<link rel="stylesheet" href="css/admin-hierarchy.css?v=20270601">
 <link rel="stylesheet" href="css/fee-tools.css?v=20270521">
 <script src="js/admin-date-placeholders.js?v=20270430"></script>
 <script src="js/glide-tabs.js?v=20270502"></script>

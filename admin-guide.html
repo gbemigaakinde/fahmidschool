@@ -1438,19 +1438,17 @@
 
     <div class="subsection">
       <h3>What you see</h3>
-      <p>Two summary tiles at the top show: total number of pupils owing, and the total amount outstanding across all of them.</p>
-      <p>Below is a table listing every pupil with an unpaid balance, showing:</p>
+      <p>The panel at the top shows the total outstanding, how much of it is from earlier terms, and the number of pupils owing.</p>
+      <p>Below is a table of every pupil with an unpaid balance:</p>
       <div class="table-scroll">
         <table class="mini-table">
           <thead><tr><th>Column</th><th>Meaning</th></tr></thead>
           <tbody>
-            <tr><td><strong>Pupil Name</strong></td><td>The pupil's full name</td></tr>
-            <tr><td><strong>Class</strong></td><td>Their current class</td></tr>
-            <tr><td><strong>Amount Due</strong></td><td>The fee for this term (if different from standard due to a scholarship, both amounts are shown — the original with a strikethrough and the discounted one)</td></tr>
+            <tr><td><strong>Pupil</strong></td><td>Name, with a note for arrears, credit or an adjusted fee</td></tr>
+            <tr><td><strong>Total bill</strong></td><td>This term's fee plus arrears, less any credit</td></tr>
             <tr><td><strong>Paid</strong></td><td>How much has been paid so far</td></tr>
-            <tr><td><strong>Balance</strong></td><td>How much is still owed (shown in red)</td></tr>
-            <tr><td><strong>Status</strong></td><td><span class="pill pill-pending">Partial</span> = some paid, <span class="pill pill-rejected">Owing</span> = nothing paid, <span class="pill" style="background:#fef2f2; color:#dc2626;">With Arrears</span> = includes unpaid balance from a previous term</td></tr>
-            <tr><td><strong>Term</strong></td><td>The current term</td></tr>
+            <tr><td><strong>Balance</strong></td><td>How much is still owed</td></tr>
+            <tr><td><strong>Status</strong></td><td><span class="pill pill-pending">Part-paid</span> = some paid, <span class="pill pill-rejected">Unpaid</span> = nothing paid, <span class="pill pill-rejected">In arrears</span> = nothing paid and includes debt from an earlier term</td></tr>
           </tbody>
         </table>
       </div>
@@ -1496,25 +1494,25 @@
     </div>
 
     <div class="subsection">
-      <h3>Summary statistics</h3>
-      <p>Five stat cards at the top give you a quick financial health snapshot:</p>
+      <h3>Summary</h3>
+      <p>The top panel gives the position for the current term:</p>
       <div class="table-scroll">
         <table class="mini-table">
-          <thead><tr><th>Stat</th><th>What it means</th></tr></thead>
+          <thead><tr><th>Figure</th><th>What it means</th></tr></thead>
           <tbody>
-            <tr><td><strong>Total Expected</strong></td><td>Sum of all fees owed by all active pupils this term, including arrears</td></tr>
-            <tr><td><strong>Total Collected</strong></td><td>Sum of all payments received this term</td></tr>
-            <tr><td><strong>Outstanding</strong></td><td>The difference — how much is still uncollected</td></tr>
-            <tr><td><strong>Overall Collection Rate</strong></td><td>Percentage of all money owed (current fees + arrears) that has been collected</td></tr>
-            <tr><td><strong>Current Term Rate</strong></td><td>Percentage of this term's fees only (not counting old arrears) that has been collected</td></tr>
+            <tr><td><strong>Total billed</strong></td><td>This term's fees plus arrears, less any credit applied</td></tr>
+            <tr><td><strong>Collected</strong></td><td>Money paid against those bills</td></tr>
+            <tr><td><strong>Outstanding</strong></td><td>What is still unpaid</td></tr>
+            <tr><td><strong>Collection rate</strong></td><td>Share of everything billed (fees and arrears) that has been collected</td></tr>
+            <tr><td><strong>This term's fees</strong></td><td>Share of this term's fees alone that has been collected, not counting arrears</td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
     <div class="subsection">
-      <h3>Payment Status Breakdown</h3>
-      <p>Three boxes show how many pupils have <strong>Paid in Full</strong>, made <strong>Partial Payments</strong>, and <strong>Not Paid</strong> anything.</p>
+      <h3>Details</h3>
+      <p><strong>Billing breakdown</strong> shows how the total billed is made up. <strong>Payments received</strong> shows money actually paid in this term and this session, including payments towards arrears. <strong>Pupil payment status</strong> counts the pupils who are fully paid, part-paid and unpaid.</p>
     </div>
 
     <div class="subsection">
