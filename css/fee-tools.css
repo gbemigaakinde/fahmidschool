@@ -1,0 +1,92 @@
+/* Fee Management: editable items, the print bar and its dialogs. Loaded after admin-hierarchy.css. */
+
+/* ---- form items ---- */
+#fee-form-section > .fee-items-head, #fee-form-section > #fee-item-fields, #fee-form-section > #fee-items-error { grid-column: 1 / -1; }
+.fee-items-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; margin: .25rem 0 .75rem; padding-top: .875rem; border-top: 1px solid var(--line); }
+.fee-items-head h4 { margin: 0; font-size: 1rem; font-weight: 700; color: var(--ink); }
+.fee-items-head div { display: flex; gap: 1rem; }
+#fee-item-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .875rem .75rem; margin-bottom: 1rem; }
+/* Names of any length wrap; the boxes on a row stay level. */
+body.admin-portal #fee-item-fields > .form-group { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; margin: 0; }
+#fee-item-fields label { overflow-wrap: anywhere; line-height: 1.35; }
+#fee-item-fields label small { display: block; font-weight: 400; font-size: .8125rem; color: var(--text-3); }
+#fee-item-fields input { width: 100%; min-width: 0; margin: 0; }
+#fee-items-error[hidden] { display: none; }
+@media (min-width: 900px) { #fee-item-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1rem; } }
+@media (max-width: 359px) { #fee-item-fields { grid-template-columns: minmax(0, 1fr); } }
+
+.fee-text-btn { min-height: 36px; padding: .25rem 0; border: 0; background: none; color: var(--brand); font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+.fee-text-btn:hover:not(:disabled) { text-decoration: underline; }
+.fee-text-btn:disabled { color: var(--text-3); cursor: default; }
+.fee-text-btn[hidden] { display: none; }
+
+/* ---- saved fee cards ---- */
+body.admin-portal #fee-management .fee-line { align-items: flex-start; gap: .75rem; }
+body.admin-portal #fee-management .fee-line span { min-width: 0; text-transform: none; overflow-wrap: anywhere; }
+body.admin-portal #fee-management .fee-line strong { flex: none; white-space: nowrap; }
+.fee-structure-card:not(.is-expanded) .fee-line--more { display: none !important; }
+.fee-show-all { margin-top: .5rem; }
+
+/* ---- list heading and print bar (after the receipt's paper picker) ---- */
+.fee-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1rem; margin: 2rem 0 1rem; }
+.admin-card .fee-list-head h2 { margin: 0; }
+.fee-export { display: flex; align-items: stretch; height: 46px; max-width: 100%; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px #0000001f, 0 0 0 1px #0000001a; }
+.fee-export label { position: relative; display: flex; min-width: 0; margin: 0; border-right: 1px solid var(--line); }
+body.admin-portal .fee-export select { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; max-width: 13rem; height: 100%; min-height: 0; margin: 0; padding: 0 30px 0 14px; border: 0; border-radius: 10px; background: none; box-shadow: none; font-size: .9375rem; text-overflow: ellipsis; cursor: pointer; }
+.fee-export label svg { position: absolute; right: 9px; top: 50%; width: 15px; height: 15px; margin-top: -7.5px; pointer-events: none; color: var(--text-3); }
+.fee-export button { display: flex; flex: none; align-items: center; justify-content: center; gap: 7px; margin: 3px 3px 3px 0; padding: 0 14px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: .9375rem; font-weight: 700; cursor: pointer; }
+.fee-export button svg { width: 15px; height: 15px; }
+.fee-export svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.fee-export #fee-download-btn { margin-left: 3px; }
+.fee-export #fee-download-btn:hover:not(:disabled) { background: var(--surface-2); }
+.fee-export #fee-print-btn { background: var(--ink); color: #fff; }
+.fee-export button:disabled { opacity: .45; cursor: default; }
+.fee-export button[aria-busy="true"] { opacity: .7; cursor: progress; }
+.fee-export :focus-visible { outline: 3px solid var(--brand); outline-offset: 1px; }
+@media (max-width: 640px) {
+  .fee-export { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; height: auto; }
+  .fee-export label { height: 46px; border-bottom: 1px solid var(--line); }
+  .fee-export label + label { border-right: 0; }
+  body.admin-portal .fee-export select { max-width: none; }
+  .fee-export button { min-height: 44px; margin: 3px; }
+}
+.fee-print-frame { position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
+
+/* ---- dialogs ---- */
+.modal-content.fee-dialog { display: flex; flex-direction: column; max-width: 32rem; max-height: 92vh; max-height: 92dvh; }
+/* Only the body scrolls, so the title stays on top and the actions stay at the bottom. */
+.fee-dialog-body { min-height: 0; margin: 0 -4px; padding: 0 4px; overflow-y: auto; overscroll-behavior: contain; }
+.fee-dialog h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+.fee-dialog-note { margin: 0 0 .75rem; font-size: .9375rem; color: var(--text-3); overflow-wrap: anywhere; }
+.fee-dialog-warn { max-height: 7rem; overflow-y: auto; margin: 0 0 .75rem; padding: .625rem .875rem; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: .875rem; overflow-wrap: anywhere; }
+.fee-dialog-error { margin: .75rem 0 0; color: var(--bad); font-size: .875rem; font-weight: 600; }
+.fee-dialog-error:empty { display: none; }
+.fee-dialog [aria-invalid="true"] { border-color: var(--bad); }
+.fee-dialog-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
+.fee-dialog-row label { margin: 0; }
+body.admin-portal .fee-dialog-row select { width: auto; margin: 0; }
+.fee-dialog input[type="text"] { width: 100%; min-width: 0; margin: 0; }
+.fee-dialog-actions a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+.fee-item-list { margin: 0; padding: 0; list-style: none; }
+.fee-item-list li, .fee-item-removed div { display: flex; align-items: center; gap: .875rem; }
+.fee-item-list li { margin-bottom: .5rem; }
+body.admin-portal .fee-item-list textarea { flex: 1; width: 100%; min-width: 0; min-height: 44px; margin: 0; padding-block: .625rem; line-height: 1.35; resize: none; overflow: hidden; }
+.fee-item-add { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .75rem; }
+.fee-item-count { font-size: .8125rem; color: var(--text-3); }
+.fee-item-removed[hidden] { display: none; }
+.fee-item-removed div { justify-content: space-between; border-bottom: 1px solid var(--line); }
+.fee-item-removed span { min-width: 0; color: var(--text-3); overflow-wrap: anywhere; }
+.fee-dialog .fee-dialog-actions .btn { flex: 1 1 8rem; }
+/* Long lists: the actions stay in reach. */
+.fee-dialog .fee-dialog-actions { position: sticky; bottom: 0; padding-bottom: 2px; background: var(--surface); }
+
+.fee-bank-summary { margin: 0 0 .5rem; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 10px; }
+.fee-bank-summary li { display: flex; flex-direction: column; padding: .625rem .875rem; overflow-wrap: anywhere; }
+.fee-bank-summary li + li { border-top: 1px solid var(--line); }
+.fee-bank-summary strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.fee-bank-summary span { font-size: .875rem; color: var(--text-2); }
+.fee-bank-links { display: flex; flex-wrap: wrap; gap: 1.25rem; }
+.fee-bank-rows fieldset { margin: 0 0 .5rem; padding: 0; border: 0; min-width: 0; }
+.fee-bank-rows fieldset + fieldset { padding-top: .75rem; border-top: 1px solid var(--line); }
+.fee-bank-rows legend { padding: 0; margin-bottom: .5rem; font-weight: 700; }
