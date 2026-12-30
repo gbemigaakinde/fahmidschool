@@ -1290,3 +1290,7 @@ button.ra-row:focus-visible, .ra-toolbar .ra-toggle:focus-visible { outline: 2px
 .ann-when-options .ann-channel { margin: 0; }
 .ann-scheduled { display: inline-flex; align-items: center; gap: .3rem; font-size: .875rem; font-weight: 600; color: var(--brand); font-variant-numeric: tabular-nums; }
 .ann-more { display: flex; margin: .5rem auto 0; }
+
+/* Sidebar footer: one full-width Logout row, lined up with the menu links */
+.admin-sidebar .sidebar-footer-modern { padding: .625rem .75rem calc(.625rem + env(safe-area-inset-bottom, 0px)); background: none; }
+.admin-sidebar .sidebar-footer-modern .sidebar-link { width: 100%; margin: 0; border-radius: 10px; }
