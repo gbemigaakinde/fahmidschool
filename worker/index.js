@@ -5,7 +5,6 @@
  * What this Worker does:
  *   GET  /health                 simple "is it alive" check
  *   POST /auth/admission-login   checks admission number + password, returns a sign-in token
- *   POST /auth/email-exists      forgot-password check (rate limited)
  *   POST /cbt/questions          sends a pupil the exam questions WITHOUT the answers
  *   POST /cbt/submit             marks the exam on the server and saves the result
  *   POST /cbt/start              opens an exam attempt and starts the timer on the server
@@ -155,7 +154,6 @@ export default {
           rateLimit(request, 'login', 60, 60 * 1000);
           return reply(200, await handleAdmissionLogin(env, request, body,
             { fsGet, fsQuery, fsCommit, runTransaction, wSet, wDelete, createCustomToken, HttpError }));
-        case '/auth/email-exists':  return reply(200, await emailExists(env, request, body));
         case '/cbt/questions':      return reply(200, await cbtQuestions(env, request, body));
         case '/cbt/start':          return reply(200, await cbtStart(env, request, body));
         case '/cbt/submit':         return reply(200, await cbtSubmit(env, request, body));
@@ -454,17 +452,6 @@ async function createCustomToken(env, uid) {
   }));
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(head + '.' + claim));
   return head + '.' + claim + '.' + bytesToB64u(sig);
-}
-
-async function emailExists(env, request, body) {
-  rateLimit(request, 'email', 10, 60 * 1000);
-  const email = str(body.email, 200);
-  if (!email || !email.includes('@')) throw new HttpError(400, 'Enter a valid email address.');
-  for (const col of ['pupils', 'teachers', 'users']) {
-    const rows = await fsQuery(env, col, [['email', email]], 1);
-    if (rows.length) return { ok: true, exists: true };
-  }
-  return { ok: true, exists: false };
 }
 
 /* ───────────────────────── CBT (exams) ───────────────────────── */
@@ -1959,7 +1946,7 @@ async function identityToolkit(env, action, payload) {
     if (/EMAIL_EXISTS/.test(code)) throw new HttpError(409, 'This email is already registered');
     if (/INVALID_EMAIL/.test(code)) throw new HttpError(400, 'Invalid email address');
     if (/WEAK_PASSWORD/.test(code)) throw new HttpError(400, 'Password should be at least 6 characters');
-    if (/USER_NOT_FOUND/.test(code)) { const e = new Error('USER_NOT_FOUND'); e.notFound = true; throw e; }
+    if (/USER_NOT_FOUND|EMAIL_NOT_FOUND/.test(code)) { const e = new Error('USER_NOT_FOUND'); e.notFound = true; throw e; }
     console.error('Identity Toolkit error', res.status, code);
     throw new HttpError(502, 'The sign-in service refused the request. Please try again, or check the Worker setup guide.');
   }
