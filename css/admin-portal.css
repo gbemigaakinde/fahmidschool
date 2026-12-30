@@ -757,14 +757,13 @@ details > div, details > p, details > ul { padding: 1rem; font-size: .9375rem; c
 }
 .toast.show { opacity: 1; transform: none; }
 .toast.hide { opacity: 0; transform: translateY(4px); }
-.toast > span:first-child:not(:last-child) {
-  flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-  font-size: .8125rem !important; font-weight: 700; background: rgba(255,255,255,.16);
-}
-.toast-success > span:first-child { background: #1f9d74 !important; }
-.toast-danger  > span:first-child { background: #d9434d !important; }
-.toast-warning > span:first-child { background: #d58a07 !important; }
-.toast-info    > span:first-child { background: #4d63d4 !important; }
+/* plain icon, level with the first line of the message, as on the teacher portal */
+.toast > span:first-child:not(:last-child) { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 1.45em; font-weight: 700; }
+.toast > span:first-child svg { display: block; }
+.toast-success > span:first-child { color: #52d1a4; }
+.toast-danger  > span:first-child { color: #ff959c; }
+.toast-warning > span:first-child { color: #f5b847; }
+.toast-info    > span:first-child { color: #a3b4ff; }
 
 /* Form-section variants and helpers (replace old inline styles) */
 .form-section--accent { border-color: var(--brand); }

@@ -1340,6 +1340,8 @@
 /* ── No coloured side stripes on cards or pop-up messages ───── */
 .stat-card::before { display: none; }
 .toast { border: 1px solid rgba(15, 23, 42, 0.1) !important; }
+/* icon level with the first line of the message, as on the teacher portal */
+.toast { align-items: flex-start; line-height: 1.45; }
 
 /* ── Inline icons (used where text symbols were before) ─────── */
 .pp-body .pp-inline-icon { width: 1.05em; height: 1.05em; display: inline-block; vertical-align: -0.15em; flex-shrink: 0; }
