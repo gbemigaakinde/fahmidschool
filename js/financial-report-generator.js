@@ -6,7 +6,7 @@
 'use strict';
 
 (function () {
-const INK=[22,27,58], MUTED=[105,109,135], LINE=[226,228,237], SOFT=[246,247,251], GOLD=[201,154,62],
+const INK=[22,27,58], MUTED=[105,109,135], LINE=[226,228,237], SOFT=[246,247,251], BRAND=[58,61,160],
       GREEN=[22,122,90], AMBER=[176,112,8], RED=[180,35,47], WHITE=[255,255,255];
 const W=210, H=297, M=16, CW=W-2*M;
 const STATUS={ paid:['Paid in full',GREEN], part:['Part paid',AMBER], arrears:['Owes past fees',RED], none:['Not paid',[196,90,60]] };
@@ -30,7 +30,7 @@ async function loadAssets() {
     return btoa(s);
   };
   const [regular,bold,crest] = await Promise.all([get('vendor/fonts/FiraSans-Regular.ttf'), get('vendor/fonts/FiraSans-SemiBold.ttf'),
-    get('icons/crest-144.png').catch(()=>null)]);
+    get('icons/crest-receipt.png').catch(()=>null)]);
   return (assets={regular,bold,crest});
 }
 
@@ -55,21 +55,41 @@ function fit(d,str,x,y,maxW,opt) {          // large figures shrink rather than 
   text(d,str,x,y,{...opt,size});
 }
 
+const SCHOOL = {
+  name:'Fahmid Nursery & Primary School',
+  motto:'Academic Excellence; Our Duty, Our Right',
+  address:'18 Shittu Street, Adura Bus Stop, Alagbado, Lagos State',
+  contacts:'+234 806 142 7297      info@fahmidschool.com.ng'
+};
+// The crest is 282 x 390, so its width follows its height.
+function crest(d,a,x,y,h) { if (a.crest) d.addImage('data:image/png;base64,'+a.crest,'PNG',x,y,h*282/390,h,'crest','FAST'); }
+
+/** A centred letterhead, then the report's title with the term it covers. Returns where content starts. */
 function masthead(d,a,title,data) {
-  box(d,0,0,W,54,INK); box(d,0,54,W,1.2,GOLD);
-  if (a.crest) { box(d,M,12,18,18,WHITE,3); d.addImage('data:image/png;base64,'+a.crest,'PNG',M+1.5,13.5,15,15); }
-  text(d,'Fahmid Nursery & Primary School',M+23,19.5,{size:13,bold:true,color:WHITE});
-  text(d,'Academic Excellence; Our Duty, Our Right',M+23,25.5,{size:9,color:[184,188,220]});
-  text(d,title,M,45,{size:23,bold:true,color:WHITE});
-  text(d,data.term,W-M,40,{size:13,bold:true,color:[233,200,129],align:'right'});
-  text(d,`${data.session} session`,W-M,46,{size:9.5,color:[184,188,220],align:'right'});
+  crest(d,a,(W-15.9)/2,10,22);
+  text(d,SCHOOL.name,W/2,40,{size:19,bold:true,color:BRAND,align:'center'});
+  text(d,SCHOOL.motto,W/2,45.6,{size:9,color:MUTED,align:'center'});
+  text(d,SCHOOL.address,W/2,52,{size:8.5,align:'center'});
+  text(d,SCHOOL.contacts,W/2,56.4,{size:8.5,align:'center'});
+  d.setDrawColor(...BRAND); d.setLineWidth(0.7); d.line(M,61,W-M,61);
+  rule(d,62.4,M,CW,BRAND);
+  text(d,title,M,73,{size:17,bold:true});
+  text(d,`${data.term}, ${data.session} session`,W-M,69.5,{size:10.5,bold:true,align:'right'});
+  text(d,`Prepared ${today()}`,W-M,74.5,{size:8.5,color:MUTED,align:'right'});
+  return 80;
 }
 
+/** A section title over a fine rule. Long class names wrap instead of running into the note. */
 function heading(d,y,title,note) {
-  box(d,M,y-4.2,1.4,5.2,GOLD);
-  text(d,title,M+4,y,{size:13,bold:true});
+  d.setFont('Fira','normal'); d.setFontSize(8.5);
+  const room = note ? CW-d.getTextWidth(note)-8 : CW;
+  d.setFont('Fira','bold'); d.setFontSize(12.5);
+  const lines = d.splitTextToSize(title,room);
+  text(d,lines,M,y,{size:12.5,bold:true});
   if (note) text(d,note,W-M,y,{size:8.5,color:MUTED,align:'right'});
-  return y+7;
+  const last = y+(lines.length-1)*5.1;
+  rule(d,last+2.8,M,CW,INK);
+  return last+8.5;
 }
 
 // The one big picture: what is owed, and how much of the bill has come in.
@@ -113,7 +133,7 @@ function statusBar(d,y,s) {
 }
 
 const tableStyle = extra => Object.assign({
-  theme:'plain', margin:{left:M,right:M,top:22,bottom:20}, rowPageBreak:'avoid', showFoot:'lastPage',
+  theme:'plain', margin:{left:M,right:M,top:24,bottom:20}, rowPageBreak:'avoid', showFoot:'lastPage',
   styles:{font:'Fira',fontSize:8.8,textColor:INK,cellPadding:{top:2.6,bottom:2.6,left:2.5,right:2.5},valign:'middle'},
   headStyles:{fontStyle:'bold',fontSize:7.8,textColor:MUTED,fillColor:SOFT},
   footStyles:{fontStyle:'bold',fillColor:WHITE}
@@ -142,16 +162,17 @@ function table(d,y,head,body,{foot,widths,right=[],status,draw}={}) {
   return d.lastAutoTable.finalY;
 }
 
-function ensure(d,y,need) { if (y+need>H-20) { d.addPage(); return 24; } return y; }
+function ensure(d,y,need) { if (y+need>H-20) { d.addPage(); return 27; } return y; }
 
-function finish(d,title,data) {
+function finish(d,a,title,data) {
   const n=d.getNumberOfPages();
   for (let i=1;i<=n;i++) {
     d.setPage(i);
-    if (i>1) { text(d,'Fahmid Nursery & Primary School',M,12,{size:8.5,bold:true});
-      text(d,`${title}  ·  ${data.term}, ${data.session}`,W-M,12,{size:8.5,color:MUTED,align:'right'}); rule(d,15); }
+    if (i>1) { crest(d,a,M,7,10);
+      text(d,SCHOOL.name,M+10,13.4,{size:10,bold:true,color:BRAND});
+      text(d,`${title}, ${data.term}, ${data.session}`,W-M,13.4,{size:8.5,color:MUTED,align:'right'}); rule(d,19,M,CW,BRAND); }
     rule(d,H-14);
-    text(d,`Confidential: for school management only  ·  Prepared ${today()}`,M,H-9,{size:7.5,color:MUTED});
+    text(d,'Confidential: for school management only',M,H-9,{size:7.5,color:MUTED});
     text(d,`Page ${i} of ${n}`,W-M,H-9,{size:7.5,color:MUTED,align:'right'});
   }
 }
@@ -173,8 +194,8 @@ function byClass(pupils) {
 /** Every pupil, class by class, those who owe the most first. */
 function pupilLists(d,y,groups) {
   for (const g of groups) {
-    y=ensure(d,y,34);
-    y=heading(d,y,g.name,g.owed ? `${g.owing} of ${g.count} owing  ·  ${money(g.owed)}` : `${plural(g.count,'pupil')}, nothing owed`)-3;
+    y=ensure(d,y,38);
+    y=heading(d,y,g.name,g.owed ? `${g.owing} of ${g.count} owing, ${money(g.owed)}` : `${plural(g.count,'pupil')}, nothing owed`)-3.5;
     const rows=[...g.list].sort((a,b)=>b.balance-a.balance||a.name.localeCompare(b.name))
       .map(p=>[p.creditIn ? `${p.name}\nless ${money(p.creditIn)} credit` : p.name, money(p.amountDue), money(p.arrears), money(p.totalPaid), money(p.balance), statusOf(p)]);
     const sum=k=>money(g.list.reduce((t,p)=>t+p[k],0));
@@ -187,22 +208,22 @@ function pupilLists(d,y,groups) {
 /* ── the two reports ── */
 function buildStatement(d,a,data) {
   const s=totals(data.pupils);
-  masthead(d,a,'Fee Collection Statement',data);
-  let y=hero(d,64,s)+9;
+  let y=masthead(d,a,'Fee Collection Statement',data);
+  y=hero(d,y,s)+9;
   y=figures(d,y,[['Total fees billed',money(s.billed),'Includes past fees owed'],['Paid so far',money(s.paid),'Against this term’s bills'],['Pupils on this statement',s.count.toLocaleString(),`${s.status.paid} paid in full`]])+16;
   pupilLists(d,y,byClass(data.pupils));
-  finish(d,'Fee Collection Statement',data);
+  finish(d,a,'Fee Collection Statement',data);
 }
 
 function buildFullReport(d,a,data) {
   const s=totals(data.pupils), groups=byClass(data.pupils);
   const cash=data.transactions.reduce((t,x)=>t+(Number(x.amount)||0),0);
   const pastOwed=data.pupils.reduce((t,p)=>t+p.arrears,0);
-  masthead(d,a,'Financial Report',data);
-  let y=hero(d,64,s)+9;
-  y=figures(d,y,[['Total fees billed',money(s.billed),'This term plus past fees'],['Paid so far',money(s.paid),'Against this term’s bills'],['Cash received',money(cash),plural(data.transactions.length,'payment')+' this term'],['Past fees billed',money(pastOwed),'Carried from earlier terms']])+17;
+  let y=masthead(d,a,'Financial Report',data);
+  y=hero(d,y,s)+9;
+  y=figures(d,y,[['Total fees billed',money(s.billed),'This term plus past fees'],['Paid so far',money(s.paid),'Against this term’s bills'],['Cash received',money(cash),plural(data.transactions.length,'payment')+' this term'],['Past fees billed',money(pastOwed),'Carried from earlier terms']])+12;
   y=heading(d,y,'Where pupils stand',plural(s.count,'pupil'));
-  y=statusBar(d,y,s)+17;
+  y=statusBar(d,y,s)+11;
 
   y=heading(d,y,'The short version');
   const worst=[...groups].sort((x,z)=>z.owed-x.owed)[0];
@@ -211,37 +232,37 @@ function buildFullReport(d,a,data) {
     s.owed ? `${worst.name} has the largest amount still owed: ${money(worst.owed)}, which is ${pctText(pct(worst.owed,s.owed))} of the total.` : 'Every bill on this report has been settled.',
     s.status.none+s.status.arrears ? `${plural(s.status.none+s.status.arrears,'pupil')} with a balance ${s.status.none+s.status.arrears===1?'has':'have'} not made any payment on this term’s bill.` : 'Every pupil with a balance has started paying.'
   ];
-  for (const n of notes) { const lines=d.splitTextToSize(n,CW-6); box(d,M,y-2.4,1.8,1.8,GOLD,0.9); text(d,lines,M+5,y,{size:10}); y+=lines.length*5+2.5; }
+  for (const n of notes) { const lines=d.splitTextToSize(n,CW-6); box(d,M,y-2.2,1.4,1.4,INK,0.7); text(d,lines,M+5,y,{size:10}); y+=lines.length*5+2.5; }
 
-  d.addPage(); y=heading(d,26,'Class by class','Share of each class’s bill that has been paid');
+  d.addPage(); y=heading(d,29,'Class by class','Share of each class’s bill that has been paid');
   y=table(d,y,['Class','Pupils','Billed','Paid','Still owed','Paid share'],
     groups.map(g=>[g.name,g.count,money(g.billed),money(g.paid),money(g.owed),pctText(g.rate)]),
     {widths:[44,16,29,29,29,31],right:[1,2,3,4],foot:['Whole school',s.count,money(s.billed),money(s.paid),money(s.owed),pctText(s.rate)],
      draw:c=>{ if (c.column.index!==5) return; const g=groups[c.row.index], {x,y:cy,height}=c.cell;
-       box(d,x+15,cy+height/2-1,14,2,LINE,1); if (g.rate>0) box(d,x+15,cy+height/2-1,Math.max(2,14*g.rate/100),2,g.rate>=75?GREEN:g.rate>=40?AMBER:RED,1); }})+14;
+       box(d,x+15,cy+height/2-1,14,2,LINE,1); if (g.rate>0) box(d,x+15,cy+height/2-1,Math.max(2,14*g.rate/100),2,g.rate>=75?GREEN:g.rate>=40?AMBER:RED,1); }})+9;
 
   const methods={};
   for (const x of data.transactions) { const m=methods[x.method]||(methods[x.method]={n:0,v:0}); m.n++; m.v+=Number(x.amount)||0; }
   y=ensure(d,y,45); y=heading(d,y,'How money was paid this term');
   const list=Object.entries(methods).sort((x,z)=>z[1].v-x[1].v);
   if (!list.length) { text(d,'No payments have been recorded for this term yet.',M,y,{color:MUTED}); y+=14; }
-  else y=table(d,y-3,['Payment method','Payments','Amount','Share of cash'],list.map(([k,v])=>[k,v.n,money(v.v),pctText(pct(v.v,cash))]),{widths:[78,30,40,30],right:[1,2,3]})+14;
+  else y=table(d,y-3,['Payment method','Payments','Amount','Share of cash'],list.map(([k,v])=>[k,v.n,money(v.v),pctText(pct(v.v,cash))]),{widths:[78,30,40,30],right:[1,2,3]})+9;
 
   const top=data.pupils.filter(p=>p.balance>0).sort((x,z)=>z.balance-x.balance).slice(0,10);
   if (top.length) {
-    y=ensure(d,y,25+top.length*8); y=heading(d,y,'Largest balances','Good places to start following up')-3;
+    y=ensure(d,y,25+top.length*8); y=heading(d,y,'Largest balances','Good places to start following up')-3.5;
     y=table(d,y,['Pupil','Class','Paid','Balance','Status'],top.map(p=>[p.name,p.className,money(p.totalPaid),money(p.balance),statusOf(p)]),
-      {widths:[62,38,24,26,28],right:[2,3],status:4})+14;
+      {widths:[48,58,20,22,30],right:[2,3],status:4})+14;
   }
 
-  d.addPage(); y=pupilLists(d,26,groups);
+  d.addPage(); y=pupilLists(d,29,groups);
   y=ensure(d,y,48); y=heading(d,y,'What the words mean');
   for (const [term,meaning] of [['Billed','This term’s fees after any discount or extra charge, plus past fees not yet paid.'],
     ['Paid','Money counted against this term’s bills.'],['Still owed (outstanding)','The part of the bills that has not been paid.'],
     ['Past fees (arrears)','Fees left unpaid from earlier terms.'],['Cash received','All money taken in for this term, leaving out cancelled receipts.']]) {
     text(d,term,M,y,{size:9,bold:true}); text(d,meaning,M+46,y,{size:9,color:MUTED}); y+=6.5;
   }
-  finish(d,'Financial Report',data);
+  finish(d,a,'Financial Report',data);
 }
 
 async function makeReport(build,prefix) {
