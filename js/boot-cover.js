@@ -14,10 +14,34 @@
   document.head.appendChild(style);
   root.classList.add('fm-boot');
 
+  // Coming from portal.html: show its picture instead of a second loading screen.
+  var shot = null, layer = null;
+  try {
+    shot = JSON.parse(sessionStorage.getItem('fm_cover'));
+    sessionStorage.removeItem('fm_cover');
+  } catch (e) {}
+  if (shot && Date.now() - shot.at < 15000 && shot.w === innerWidth && shot.img) {
+    layer = document.createElement('div');
+    layer.id = 'fm-cover';
+    layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:' + shot.bg;
+    var put = function (tag, r, css) {
+      var el = document.createElement(tag);
+      el.style.cssText = 'position:absolute;left:' + r[0] + 'px;top:' + r[1] + 'px;width:' + r[2] + 'px;height:' + r[3] + 'px;' + css;
+      return layer.appendChild(el);
+    };
+    put('img', shot.book, '').src = shot.img;
+    var line = put('div', shot.line, 'text-align:center;color:' + shot.color);
+    line.style.font = shot.font;
+    line.textContent = shot.text;
+    root.appendChild(layer);
+    root.classList.remove('fm-boot');
+    root.style.overflow = 'hidden';
+  }
+
   var lastChange = Date.now();
   var watcher = new MutationObserver(function () { lastChange = Date.now(); });
 
-  function reveal() { watcher.disconnect(); root.classList.remove('fm-boot'); }
+  function reveal() { watcher.disconnect(); root.classList.remove('fm-boot'); root.style.overflow = ''; if (layer) layer.remove(); }
 
   // Is any placeholder still visible on screen?
   function stillLoading() {
