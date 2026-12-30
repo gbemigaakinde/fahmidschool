@@ -203,6 +203,18 @@
       .sort(function (a, b) { return rank(a.name) - rank(b.name) || byText(a.name, b.name); });
   }
 
+  /**
+   * A date of birth that cannot be right. Only the lowest class in the school's class order may
+   * have a pupil under 1. A date in the future is wrong in any class.
+   */
+  function flagBirthDates(pupils, classOrder) {
+    var order = classOrder || [];
+    pupils.forEach(function (p) {
+      var above = order.slice(1).some(function (c) { return c.id === p.classId || c.name === p.className; });
+      p.badBirth = p.age !== null && (p.age < 0 || (p.age < 1 && above));
+    });
+  }
+
   function count(list, gender) { return list.filter(function (p) { return p.gender === gender; }).length; }
 
   function registerPages(doc, groups, startY) {
@@ -223,8 +235,10 @@
           [++number, '', MUTED],
           [p.name, p.admissionNo || 'No admission number'],
           [p.gender || 'Not set', '', p.gender ? INK : MUTED],
-          p.birth ? [p.birth.toLocaleDateString('en-GB'), 'Age ' + p.age] : ['Not recorded', '', MUTED],
-          [p.parent || 'Not recorded', p.email, p.parent ? INK : MUTED],
+          !p.birth ? ['Not recorded', '', MUTED]
+            : p.badBirth ? [p.birth.toLocaleDateString('en-GB'), 'Please check', WARN]
+              : [p.birth.toLocaleDateString('en-GB'), 'Age ' + p.age],
+          [p.parent || 'Not recorded', p.email || 'No email on file', p.parent ? INK : MUTED],
           [p.phone || 'Not recorded', '', p.phone ? INK : MUTED],
           [p.address || 'Not recorded', '', p.address ? INK : MUTED]
         ];
@@ -273,7 +287,7 @@
 
   /** Distribution: one column for each year of age. */
   function ageColumns(doc, pupils, x, y, width, height) {
-    var ages = pupils.filter(function (p) { return p.age !== null && p.age >= 0 && p.age < 25; }).map(function (p) { return p.age; });
+    var ages = pupils.filter(function (p) { return p.age !== null && !p.badBirth && p.age >= 0 && p.age < 25; }).map(function (p) { return p.age; });
     var unknown = pupils.length - ages.length;
     y = sectionTitle(doc, 'Ages today', unknown ? plural(unknown, 'pupil') + ' without a usable date of birth' : 'In completed years', x, y, width);
     if (!ages.length) { text(doc, 'No dates of birth recorded yet.', x, y + 6, { color: MUTED }); return; }
@@ -333,42 +347,69 @@
 
     text(doc, 'Enrolment analysis', M, 25, { size: 22, bold: true });
     text(doc, plural(pupils.length, 'pupil') + ' on roll in ' + plural(realClasses, 'class', 'classes') + ', taught by ' +
-      plural(realTeachers, 'teacher') + (realClasses ? '. That is about ' + Math.round(pupils.length / realClasses) + ' pupils to a class.' : '.'),
+      plural(realTeachers, 'teacher') + (realClasses ? '. That is about ' + plural(Math.round(pupils.length / realClasses), 'pupil') + ' to a class.' : '.'),
       M, 33, { size: 11, color: MUTED });
 
     var y = genderBar(doc, pupils, 47);
     ageColumns(doc, pupils, M, y, 112, BOTTOM - y - 8);
     classBalance(doc, groups, M + 126, y, CW - 126, BOTTOM - y - 8);
 
-    /* second page: staffing, then the records the office still needs to fill in */
+    /* second page: contact details, staffing, then the records the office still needs to fill in */
     doc.addPage();
-    y = sectionTitle(doc, 'Pupils per teacher', '', M, 22, CW) - 4;
+    y = contactDetails(doc, pupils, 22);
+
+    var classRank = new Map(groups.map(function (g, i) { return [g.name, i]; }));
+    var firstClass = function (t) { return Math.min.apply(null, Array.from(t[1].classes, function (c) { return classRank.get(c); })); };
     y = register(doc, y,
       [{ label: 'Teacher', width: 101, bold: true }, { label: 'Class', width: 138 }, { label: 'Pupils', width: 30, align: 'right' }],
-      Array.from(teachers).sort(function (a, b) { return byText(a[0], b[0]); }).map(function (t) {
-        return [[t[0]], [Array.from(t[1].classes).sort(byText).join(', ')], [t[1].n]];
-      })) + 12;
+      Array.from(teachers).sort(function (a, b) { return firstClass(a) - firstClass(b) || byText(a[0], b[0]); }).map(function (t) {
+        var names = Array.from(t[1].classes).sort(function (a, b) { return classRank.get(a) - classRank.get(b); });
+        return [[t[0]], [names.join(', ')], [t[1].n]];
+      }), { name: 'Pupils per teacher', note: '' }) + 10;
 
+    // Parent email is deliberately not here: it is counted under Contact details, not chased.
     var gaps = [];
-    pupils.forEach(function (p) {
-      var missing = [];
-      if (!p.phone) missing.push('phone number');
-      if (!p.email) missing.push('parent email');
-      if (!p.birth) missing.push('date of birth');
-      if (!p.gender) missing.push('gender');
-      if (missing.length) gaps.push({ p: p, missing: missing.join(', ') });
+    groups.forEach(function (group) {
+      group.pupils.forEach(function (p) {
+        var missing = [];
+        if (!p.phone) missing.push('phone number');
+        if (!p.birth) missing.push('date of birth');
+        else if (p.badBirth) missing.push('correct date of birth');
+        if (!p.gender) missing.push('gender');
+        if (missing.length) gaps.push({ p: p, missing: missing.join(', ') });
+      });
     });
-    if (y > BOTTOM - 40) { doc.addPage(); y = 22; }
-    y = sectionTitle(doc, 'Records to complete', gaps.length ? plural(gaps.length, 'pupil') + ' of ' + pupils.length : '', M, y, CW) - 4;
+    // A short list moves to the next page whole, like a small class in the register.
+    var needed = 18 + gaps.length * 6.6;
+    if (y > BOTTOM - 40 || (needed > BOTTOM - y && needed < 150)) { doc.addPage(); y = 20; }
     if (!gaps.length) {
-      text(doc, 'Every pupil has a phone number, parent email, date of birth and gender on file.', M, y + 9, { color: MUTED });
+      y = sectionTitle(doc, 'Records to complete', '', M, y + 6, CW);
+      text(doc, 'Every pupil has a phone number, date of birth and gender on file.', M, y, { color: MUTED });
       return;
     }
     register(doc, y,
-      [{ label: 'No.', width: 11 }, { label: 'Pupil', width: 90, bold: true }, { label: 'Class', width: 60 }, { label: 'Still needed', width: 108 }],
+      [{ label: 'No.', width: 11 }, { label: 'Pupil', width: 66, bold: true }, { label: 'Class', width: 34 },
+       { label: 'Parent or guardian', width: 66 }, { label: 'Phone', width: 30 }, { label: 'Still needed', width: 62 }],
       gaps.map(function (g, i) {
-        return [[i + 1, '', MUTED], [g.p.name], [g.p.className], [g.missing.charAt(0).toUpperCase() + g.missing.slice(1), '', WARN]];
-      }));
+        return [[i + 1, '', MUTED], [g.p.name], [g.p.className],
+          [g.p.parent || 'Not recorded', '', g.p.parent ? INK : MUTED],
+          [g.p.phone || 'Not recorded', '', g.p.phone ? INK : MUTED],
+          [g.missing.charAt(0).toUpperCase() + g.missing.slice(1), '', WARN]];
+      }), { name: 'Records to complete', note: plural(gaps.length, 'pupil') + ' of ' + pupils.length });
+  }
+
+  /** How many pupils have each way of reaching home on file. */
+  function contactDetails(doc, pupils, y) {
+    var total = pupils.length;
+    y = sectionTitle(doc, 'Contact details', '', M, y, CW);
+    [['Phone number', 'phone'], ['Parent email', 'email']].forEach(function (kind, i) {
+      var x = M + i * (CW / 2 + 4);
+      var have = pupils.filter(function (p) { return p[kind[1]]; }).length;
+      text(doc, kind[0], x, y + 1, { size: 8.5, color: MUTED });
+      text(doc, have + ' of ' + total, x, y + 9, { size: 18, bold: true });
+      text(doc, have === total ? 'On file for every pupil' : plural(total - have, 'pupil') + ' without one', x, y + 14.5, { size: 8.5, color: MUTED });
+    });
+    return y + 22;
   }
 
   async function pupils(docs, info) {
@@ -376,6 +417,7 @@
     var list = docs.map(function (d) { return readPupil(d.data()); })
       .sort(function (a, b) { return byText(a.name, b.name); });
     var groups = groupByClass(list, info.classes);
+    flagBirthDates(list, info.classes);
     var doc = await newDoc();
     var period = [info.term, info.session].filter(Boolean).join(', ');
     var y = masthead(doc, 'Pupil Register', (period ? period + '    ' : '') + plural(list.length, 'pupil') + ' on roll');

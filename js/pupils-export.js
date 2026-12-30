@@ -49,109 +49,45 @@ async function exportPupilsToExcel() {
       return;
     }
     
-    const excelData = [];
-    
-    // Main header row
-    excelData.push([
-      'S/N',
-      'Full Name',
-      'Admission No',
-      'Date of Birth',
-      'Gender',
-      'Class',
-      'Assigned Teacher',
-      'Parent/Guardian Name',
-      'Parent Email',
-      'Contact Number',
-      'Address'
-    ]);
+    // Same order as the PDF register: class by class in the school's order, then by name.
+    const classes = await Promise.resolve(window.getAllClassesInOrder?.()).catch(() => []);
+    const rank = new Map((classes || []).map((c, i) => [c.name, i]));
+    const named = v => (v && typeof v === 'object' ? v.name : v) || '';
+    const byText = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+    const position = p => rank.has(named(p.class)) ? rank.get(named(p.class)) : rank.size;
+    const pupils = pupilsSnapshot.docs.map(d => d.data()).sort((a, b) =>
+      position(a) - position(b) || byText(named(a.class), named(b.class)) || byText(a.name || '', b.name || ''));
 
-    // Sub-header row with italic note under Full Name
-    excelData.push([
-      '',
-      '(First name first)',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      '',
-      ''
-    ]);
-    
-    let serialNumber = 1;
-    pupilsSnapshot.forEach(doc => {
-      const pupil = doc.data();
-      
-      let className = '-';
-      if (pupil.class) {
-        if (typeof pupil.class === 'object' && pupil.class.name) {
-          className = pupil.class.name;
-        } else if (typeof pupil.class === 'string') {
-          className = pupil.class;
-        }
-      }
-      
-      let teacherName = '-';
-      if (pupil.assignedTeacher) {
-        if (typeof pupil.assignedTeacher === 'object' && pupil.assignedTeacher.name) {
-          teacherName = pupil.assignedTeacher.name;
-        } else if (typeof pupil.assignedTeacher === 'string') {
-          teacherName = pupil.assignedTeacher;
-        }
-      }
-      
-      let dob = '-';
-      if (pupil.dob) {
-        try {
-          dob = new Date(pupil.dob).toLocaleDateString('en-GB');
-        } catch (e) {
-          dob = pupil.dob;
-        }
-      }
-      
+    // One header row, so sorting and filtering work. Missing details are left blank.
+    const excelData = [[
+      'S/N', 'Full Name (first name first)', 'Admission No', 'Class', 'Gender', 'Date of Birth',
+      'Assigned Teacher', 'Parent/Guardian Name', 'Phone Number', 'Parent Email', 'Address'
+    ]];
+
+    pupils.forEach((pupil, i) => {
+      const birth = pupil.dob ? new Date(pupil.dob) : null;
+      const gender = String(pupil.gender || '');
       excelData.push([
-        serialNumber++,
-        pupil.name || '-',
-        pupil.admissionNo || '-',
-        dob,
-        pupil.gender || '-',
-        className,
-        teacherName,
-        pupil.parentName || '-',
-        pupil.parentEmail || '-',
-        pupil.contact || '-',
-        pupil.address || '-'
+        i + 1,
+        pupil.name || '',
+        pupil.admissionNo || '',
+        named(pupil.class),
+        gender.charAt(0).toUpperCase() + gender.slice(1),
+        birth && !isNaN(birth) ? birth.toLocaleDateString('en-GB') : (pupil.dob || ''),
+        named(pupil.assignedTeacher),
+        pupil.parentName || '',
+        pupil.contact || '',
+        pupil.parentEmail || '',
+        pupil.address || ''
       ]);
     });
-    
+
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet(excelData);
 
-    // Style the sub-header cell (row index 1, col index 1 = B2) as italic grey
-    const subHeaderCellRef = XLSX.utils.encode_cell({ r: 1, c: 1 });
-    if (!ws[subHeaderCellRef]) ws[subHeaderCellRef] = { v: '(First name first)', t: 's' };
-    ws[subHeaderCellRef].s = {
-      font: { italic: true, color: { rgb: '888888' }, sz: 9 },
-      alignment: { horizontal: 'left' }
-    };
-    
-    ws['!cols'] = [
-      { wch: 6 },
-      { wch: 25 },
-      { wch: 15 },
-      { wch: 12 },
-      { wch: 10 },
-      { wch: 20 },
-      { wch: 25 },
-      { wch: 25 },
-      { wch: 30 },
-      { wch: 18 },
-      { wch: 35 }
-    ];
-    
+    ws['!cols'] = [6, 30, 15, 14, 10, 14, 25, 28, 18, 30, 45].map(wch => ({ wch }));
+    ws['!autofilter'] = { ref: ws['!ref'] };
+
     XLSX.utils.book_append_sheet(wb, ws, 'Pupils Data');
     
     const today = new Date();
