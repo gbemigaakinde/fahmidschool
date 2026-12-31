@@ -775,6 +775,59 @@ function publicSolids(set, arts) {
 
 function publicIcon(d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
 
+function publicWordmark() {
+  var calm = matchMedia('(prefers-reduced-motion: reduce)').matches, mouse = matchMedia('(pointer: fine)').matches;
+  var $ = function (q) { return document.querySelector(q); };
+  var all = function (q) { return [].slice.call(document.querySelectorAll(q)); };
+  /* FAHMID spells itself, jumps together, rests, repeats */
+  var letters = all('.p-wordmark span'), timer = 0;
+  function spell() {
+    if (letters.some(function (l) { return l.getAnimations().length; })) return;
+    var up = 'translateY(-' + innerWidth * 0.085 + 'px)';
+    letters.forEach(function (l, i) {
+      l.animate([{ transform: 'none' }, { transform: up + ' scale(.96,1.06)', color: '#fff', offset: 0.45 }, { transform: up, color: '#fff', offset: 0.6 }, { transform: 'none' }], { duration: 750, delay: i * 420, easing: 'cubic-bezier(.3,.7,.3,1)' });
+      l.animate([
+        { transform: 'none' }, { transform: 'translateY(6%) scale(1.12,.82)', offset: 0.14 },
+        { transform: up + ' scale(.92,1.1) rotate(' + (i % 2 ? 6 : -6) + 'deg)', color: '#fff', offset: 0.42 },
+        { transform: up, color: '#ff6b75', offset: 0.62 }, { transform: 'translateY(4%) scale(1.1,.86)', offset: 0.8 },
+        { transform: 'translateY(-1.5vw)', offset: 0.9 }, { transform: 'none' }
+      ], { duration: 1500, delay: 3200 + i * 45 });
+    });
+  }
+  if (!calm) new IntersectionObserver(function (x) {
+    clearInterval(timer);
+    if (x[0].isIntersecting) { spell(); timer = setInterval(spell, 30000); }
+  }, { threshold: 0.6 }).observe($('.p-wordmark'));
+  $('.p-wordmark').addEventListener('click', function () { if (!calm) spell(); });
+
+  /* 3D wordmark */
+  var mark = $('.p-wordmark div');
+  function turn(x, y) { if (!calm) { mark.style.setProperty('--ry', x * 14 + 'deg'); mark.style.setProperty('--rx', 18 - y * 10 + 'deg'); } }
+  addEventListener('deviceorientation', function (e) { if (e.gamma !== null) turn(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30))); });
+  if (mouse && !calm) addEventListener('pointermove', function (e) { turn(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1); });
+}
+
+/* About hero: the sign-in photographs, with the same hold and cross-fade */
+function publicSlides() {
+  var slides = [].slice.call(document.querySelectorAll('.p-slides img'));
+  var still = matchMedia('(prefers-reduced-motion: reduce)'), shown = 0, cursor = 0, timer = 0, busy = false;
+  if (slides.length < 2 || (navigator.connection && navigator.connection.saveData)) return;
+  function schedule() { clearTimeout(timer); if (!document.hidden && !still.matches) timer = setTimeout(next, 6000); }
+  function next() {
+    if (busy) return;
+    busy = true; cursor = (cursor + 1) % slides.length;
+    if (cursor === shown) cursor = (cursor + 1) % slides.length;
+    var img = slides[cursor];
+    if (!img.getAttribute('src') || (img.complete && !img.naturalWidth)) { img.srcset = img.dataset.srcset || img.srcset; img.src = img.dataset.src || img.src; }
+    img.decode().then(function () {
+      slides.forEach(function (s) { s.classList.remove('is-prev'); });
+      slides[shown].classList.replace('is-on', 'is-prev'); img.classList.add('is-on'); shown = cursor;
+    }, function () {}).then(function () { busy = false; schedule(); });
+  }
+  document.addEventListener('visibilitychange', schedule);
+  schedule();
+}
+
 function initPublicPage() {
   var toggle = document.getElementById('nav-toggle');
   var menu = document.getElementById('nav-mobile-menu');
@@ -830,6 +883,7 @@ function initPublicPage() {
   var mouse = matchMedia('(pointer: fine)').matches;
   function add(tag, cls, parent) { var e = document.createElement(tag); e.className = cls; if (parent) parent.appendChild(e); return e; }
   function clamp(v) { return Math.max(0, Math.min(1, v)); }
+  if (!$('.p-hero')) { publicSlides(); publicWordmark(); return; }
 
   /* headlines rise word by word */
   all('main h2:not(.p-deep h2)').forEach(function (h) {
@@ -1192,34 +1246,9 @@ function initPublicPage() {
   document.fonts.ready.then(fit); fit();
 
 
-  /* FAHMID spells itself, jumps together, rests, repeats */
-  var letters = all('.p-wordmark span'), timer = 0;
-  function spell() {
-    if (letters.some(function (l) { return l.getAnimations().length; })) return;
-    var up = 'translateY(-' + innerWidth * 0.085 + 'px)';
-    letters.forEach(function (l, i) {
-      l.animate([{ transform: 'none' }, { transform: up + ' scale(.96,1.06)', color: '#fff', offset: 0.45 }, { transform: up, color: '#fff', offset: 0.6 }, { transform: 'none' }], { duration: 750, delay: i * 420, easing: 'cubic-bezier(.3,.7,.3,1)' });
-      l.animate([
-        { transform: 'none' }, { transform: 'translateY(6%) scale(1.12,.82)', offset: 0.14 },
-        { transform: up + ' scale(.92,1.1) rotate(' + (i % 2 ? 6 : -6) + 'deg)', color: '#fff', offset: 0.42 },
-        { transform: up, color: '#ff6b75', offset: 0.62 }, { transform: 'translateY(4%) scale(1.1,.86)', offset: 0.8 },
-        { transform: 'translateY(-1.5vw)', offset: 0.9 }, { transform: 'none' }
-      ], { duration: 1500, delay: 3200 + i * 45 });
-    });
-  }
-  if (!calm) new IntersectionObserver(function (x) {
-    clearInterval(timer);
-    if (x[0].isIntersecting) { spell(); timer = setInterval(spell, 30000); }
-  }, { threshold: 0.6 }).observe($('.p-wordmark'));
-  $('.p-wordmark').addEventListener('click', function () { if (!calm) spell(); });
-
-  /* 3D wordmark */
-  var mark = $('.p-wordmark div');
-  function turn(x, y) { if (!calm) { mark.style.setProperty('--ry', x * 14 + 'deg'); mark.style.setProperty('--rx', 18 - y * 10 + 'deg'); } }
-  addEventListener('deviceorientation', function (e) { if (e.gamma !== null) turn(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30))); });
+  publicWordmark();
   if (mouse && !calm) {
     addEventListener('pointermove', function (e) {
-      turn(e.clientX / innerWidth * 2 - 1, e.clientY / innerHeight * 2 - 1);
       peek.style.left = Math.min(e.clientX + 24, innerWidth - 340) + 'px'; peek.style.top = e.clientY - 100 + 'px';
     });
     all('.p-btn').forEach(function (b) {
