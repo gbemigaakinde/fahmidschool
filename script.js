@@ -773,6 +773,8 @@ function publicSolids(set, arts) {
   };
 }
 
+function publicIcon(d) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
+
 function initPublicPage() {
   var toggle = document.getElementById('nav-toggle');
   var menu = document.getElementById('nav-mobile-menu');
@@ -802,6 +804,22 @@ function initPublicPage() {
     matchMedia('(min-width:1100px)').addEventListener('change', function (e) {
       if (e.matches && menu.classList.contains('p-open')) setMenu(false);
     });
+  }
+  var row = document.querySelector('.p-nav-inner');
+  if (row) {
+    var mark_ = document.createElement('i'), links = [].slice.call(row.querySelectorAll('.p-nav-links a, .p-nav-portal-link'));
+    var here = row.querySelector('[aria-current]');
+    mark_.className = 'p-glide'; mark_.setAttribute('aria-hidden', 'true'); row.prepend(mark_);
+    var place = function (a) {
+      if (!a || !a.offsetWidth) { mark_.style.opacity = 0; return; }
+      var r = a.getBoundingClientRect(), o = row.getBoundingClientRect();
+      mark_.style.opacity = 1; mark_.style.width = r.width + 'px'; mark_.style.transform = 'translateX(' + (r.left - o.left) + 'px)';
+    };
+    links.forEach(function (a) { a.addEventListener('pointerenter', function () { place(a); }); a.addEventListener('focus', function () { place(a); }); });
+    row.addEventListener('pointerleave', function () { place(here); });
+    row.addEventListener('focusout', function () { place(here); });
+    addEventListener('resize', function () { place(here); });
+    document.fonts.ready.then(function () { place(here); });
   }
   var year = document.getElementById('copyright-year');
   if (year) year.textContent = new Date().getFullYear();
@@ -839,9 +857,10 @@ function initPublicPage() {
   var picked = -1, chosenAt = -999;
   /* 0 while the cards arrive, 1 as they leave past the header; nothing is held in place */
   function through() { return clamp((220 - programs.getBoundingClientRect().top) / 300); }
-  var sw = add('div', 'p-switch'); sw.innerHTML = '<i></i><button type="button">Nursery</button><button type="button">Primary</button>';
+  var sw = add('div', 'p-switch'); sw.innerHTML = '<button type="button">Nursery</button><button type="button">Primary</button><i aria-hidden="true"><b><span>Nursery</span><span>Primary</span></b></i>';
+  var thumb = sw.querySelector('i'), words = thumb.firstChild;
   programs.before(sw);
-  var share = 0, target = 0, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
+  var share = 0, target = 0, from = 0, began = null, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
   sides[0].onclick = function () { chosenAt = scrollY; pick(0); }; sides[1].onclick = function () { chosenAt = scrollY; pick(1); };
   var lean = cards.map(function () { return { x: 0, y: 0 }; });
   function photos_() {
@@ -867,7 +886,8 @@ function initPublicPage() {
   });
   function apply() {
     var wideScreen = innerWidth > 800;
-    sw.firstChild.style.transform = 'translateX(' + (target < 0.5 ? 0 : 100) + '%)';
+    thumb.style.transform = 'translateX(' + share * 100 + '%)';
+    words.style.transform = 'translateX(' + share * -50 + '%)';
     cards.forEach(function (c, k) {
       var s = k ? share : 1 - share;
       c.style.flexGrow = wideScreen ? 1 + s * 1.6 : s + 0.001;
@@ -876,21 +896,24 @@ function initPublicPage() {
       descs[k].style.opacity = shown ? 1 : 0;
       descs[k].style.transform = shown || calm ? 'none' : 'translateY(16px)';
       var link = c.querySelector('.p-program-card-link');
-      link.style.cssText = wideScreen ? '' : 'overflow:hidden;padding-block:0;max-height:' + (shown ? 36 : 0) + 'px;opacity:' + (shown ? 1 : 0);
+      link.style.cssText = wideScreen ? '' : 'overflow:hidden;padding-block:0;max-height:' + (shown ? 48 : 0) + 'px;opacity:' + (shown ? 1 : 0);
     });
     photos_();
   }
-  function glide() {
-    share += (target - share) * (calm ? 1 : 0.18);
-    if (Math.abs(target - share) < 0.002) share = target;
+  function glide(t) {
+    began = began === null ? t : began;
+    var k = calm ? 1 : clamp((t - began) / 620), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    share = from + (target - from) * e;
     apply();
-    gliding = share === target ? 0 : requestAnimationFrame(glide);
+    gliding = k < 1 ? requestAnimationFrame(glide) : 0;
   }
   function pick(v) {
-    var m = clamp(v); target = m * m * (3 - 2 * m);   /* follows the scroll, not a switch */
+    var m = clamp(v), was = target; target = m * m * (3 - 2 * m);   /* follows the scroll, not a switch */
     if (innerWidth <= 800 && innerHeight <= 700) target = Math.round(target);   /* short phones have no room to rest half open */
     sides.forEach(function (b, k) { b.setAttribute('aria-pressed', k === (target < 0.5 ? 0 : 1)); });
-    if (!gliding) gliding = requestAnimationFrame(glide);
+    if (target !== was) { from = share; began = null; }
+    if (!gliding && share !== target) gliding = requestAnimationFrame(glide);
+    else if (!gliding) apply();
   }
   cards.forEach(function (c, k) {
     c.addEventListener('click', function (e) { if (!e.target.closest('a')) { chosenAt = scrollY; pick(k); } });
@@ -989,12 +1012,12 @@ function initPublicPage() {
     });
   }
   if (!calm) {
-    var controls = add('div', 'p-book-nav'), prev = add('button', '', controls), count = add('span', '', controls), next = add('button', '', controls);
-    prev.type = next.type = 'button'; prev.textContent = 'Previous'; next.textContent = 'Next';
-    count.setAttribute('aria-live', 'polite');
+    var controls = add('div', 'p-book-nav'), prev = add('button', '', controls), next = add('button', '', controls);
+    prev.type = next.type = 'button'; prev.innerHTML = publicIcon('M19 12H5M11 6l-6 6 6 6'); next.innerHTML = publicIcon('M5 12h14M13 6l6 6-6 6');
+    prev.setAttribute('aria-label', 'Previous comment'); next.setAttribute('aria-label', 'Next comment');
     prev.onclick = function () { deal(page - 1); }; next.onclick = function () { deal(page + 1); };
     track.parentNode.after(controls);
-    turner = { label: function () { count.textContent = (page + 1) + ' of ' + notes.length; prev.disabled = page === 0; next.disabled = page === notes.length - 1; } };
+    turner = { label: function () { prev.disabled = page === 0; next.disabled = page === notes.length - 1; } };
     turner.label();
     new IntersectionObserver(function (x) { inView = x[0].isIntersecting; idle(); }, { rootMargin: '200px 0px' }).observe(track.parentNode);
   }
@@ -1024,7 +1047,7 @@ function initPublicPage() {
   grid.replaceWith(river);
   var pause = add('button', 'p-pause'), paused = calm, boost = 0, way = 1, drag = null, held = false, visible = false;
   pause.type = 'button'; river.after(pause);
-  function label() { pause.textContent = paused ? 'Play photos' : 'Pause photos'; }
+  function label() { pause.innerHTML = publicIcon(paused ? 'M8 5.5v13l10-6.5z' : 'M9 6v12M15 6v12'); pause.setAttribute('aria-label', paused ? 'Play photos' : 'Pause photos'); pause.title = paused ? 'Play photos' : 'Pause photos'; }
   pause.onclick = function () { paused = !paused; label(); }; label();
   river.onpointerdown = function (e) { drag = e.clientX; moved = false; };
   addEventListener('pointermove', function (e) { if (drag === null) return; var d = e.clientX - drag; if (Math.abs(d) > 4) moved = true; if (moved) { drag = e.clientX; rows.forEach(function (r) { r.x -= d; }); } });
@@ -1139,10 +1162,8 @@ function initPublicPage() {
     };
   })();
 
-  var hero = $('.p-hero-bg img'), bar = add('div', 'p-progress', $('#site-nav')), lastY = scrollY;
+  var hero = $('.p-hero-bg img'), lastY = scrollY;
   function scrolled() {
-    var max = document.documentElement.scrollHeight - innerHeight;
-    bar.style.transform = 'scaleX(' + (max ? scrollY / max : 0) + ')';
     if (scrollY !== lastY) way = scrollY > lastY ? 1 : -1;
     pour.scroll(scrollY - lastY);
     boost = Math.min(9, boost + Math.abs(scrollY - lastY) / 30); lastY = scrollY;
@@ -1204,44 +1225,6 @@ function initPublicPage() {
     });
   }
 }
-
-/* page change: the crest fills while the next public page downloads */
-(function () {
-  var pages = /(^\/$|\/(index|about|academics|admissions|school-life|gallery|news|contact|policy)(\.html)?$)/;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !pages.test(location.pathname)) return;
-  var busy = false;
-  function cover() {
-    var o = document.createElement('div');
-    o.setAttribute('role', 'status'); o.setAttribute('aria-label', 'Loading page');
-    o.style.cssText = 'position:fixed;inset:0;z-index:99;background:#0d2c52;display:grid;place-content:center;justify-items:center;gap:24px;color:#fff;font:600 20px/1.8 Georgia,serif;text-align:center';
-    var img = '<img src="IMG_4629.png" alt="" style="grid-area:1/1;width:150px;height:150px;object-fit:contain';
-    o.innerHTML = '<div style="display:grid;background:#fff;border-radius:50%;padding:28px;transition:transform .2s">' + img + ';filter:grayscale(1);opacity:.25">' + img + ';clip-path:inset(100% 0 0 0)"></div><div><div>Academic excellence</div><div>Our duty</div><div>Our right</div></div>';
-    o.onpointermove = function (e) { o.firstChild.style.transform = 'perspective(600px) rotateY(' + (e.clientX / innerWidth - 0.5) * 50 + 'deg) rotateX(' + (0.5 - e.clientY / innerHeight) * 50 + 'deg)'; };
-    document.body.appendChild(o);
-    return o;
-  }
-  addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest('a[href]');
-    if (!a || a.target || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    var url = new URL(a.href);
-    if (url.origin !== location.origin || url.pathname === location.pathname || !pages.test(url.pathname)) return;
-    e.preventDefault(); if (busy) return; busy = true;
-    var o = cover(), at = (e.clientX || innerWidth / 2) + 'px ' + (e.clientY || innerHeight / 2) + 'px';
-    o.animate([{ clipPath: 'circle(0 at ' + at + ')' }, { clipPath: 'circle(150% at ' + at + ')' }], { duration: 500, easing: 'ease-in-out' });
-    var fill = o.querySelectorAll('img')[1].animate([{ clipPath: 'inset(100% 0 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], { duration: 1000, delay: 250, fill: 'forwards' });
-    [].forEach.call(o.lastChild.children, function (w, i) { w.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 300, delay: 300 + i * 250, fill: 'both' }); });
-    var done = false;
-    function go() { if (done) return; done = true; try { sessionStorage.setItem('fahmidArrive', '1'); } catch (x) {} location.href = a.href; }
-    Promise.all([fill.finished, fetch(a.href).then(function (r) { return r.text(); }).catch(function () {})]).then(go);
-    setTimeout(go, 4000);
-  });
-  var arrive; try { arrive = sessionStorage.getItem('fahmidArrive'); sessionStorage.removeItem('fahmidArrive'); } catch (x) {}
-  if (arrive) {
-    var o = cover(); o.querySelectorAll('img')[1].style.clipPath = 'none';
-    o.animate([{ clipPath: 'circle(150% at 50% 50%)' }, { clipPath: 'circle(0 at 50% 50%)' }], { duration: 650, delay: 150, easing: 'ease-in-out', fill: 'forwards' }).finished.then(function () { o.remove(); });
-  }
-})();
 
 /* ===== Paper engine for the homepage: a copy of js/paper.js, held on the left edge ===== */
 /* The receipt as a real sheet of paper, held at its top edge.
