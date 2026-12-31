@@ -655,16 +655,10 @@ function initPublicPage() {
 
   /* programmes: choose a stage, the right one opens */
   var programs = $('.p-program-cards'), cards = all('.p-program-card');
-  var stages = ['Age 2', 'Age 3', 'Age 4', 'Age 5', 'Primary 1', 'Primary 2', 'Primary 3', 'Primary 4', 'Primary 5', 'Primary 6'];
-  var picker = add('label', 'p-picker');
-  picker.innerHTML = '<span>Where is your child now? <output></output></span><input type="range" min="0" max="9" value="1">';
-  programs.before(picker);
-  var range = picker.querySelector('input');
-  range.step = 'any';
   var picked = -1, chosenAt = -999;
-  var school = pinned(programs.closest('section'), 6);
+  var school = pinned(programs.closest('section'), 4);
   var sw = add('div', 'p-switch'); sw.innerHTML = '<i></i><button type="button">Nursery</button><button type="button">Primary</button>';
-  picker.after(sw);
+  programs.before(sw);
   var share = 0, target = 0, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
   sides[0].onclick = function () { chosenAt = scrollY; pick(1); }; sides[1].onclick = function () { chosenAt = scrollY; pick(5); };
   var lean = cards.map(function () { return { x: 0, y: 0 }; });
@@ -711,14 +705,11 @@ function initPublicPage() {
     gliding = share === target ? 0 : requestAnimationFrame(glide);
   }
   function pick(v) {
-    var i = Math.round(v);
-    range.value = v; picker.querySelector('output').textContent = stages[i]; range.setAttribute('aria-valuetext', stages[i]);
     var m = clamp((v - 1.5) / 2.5); target = m * m * (3 - 2 * m);   /* follows the scroll, not a switch */
     if (innerWidth <= 800 && innerHeight <= 700) target = Math.round(target);   /* short phones have no room to rest half open */
     sides.forEach(function (b, k) { b.setAttribute('aria-pressed', k === (target < 0.5 ? 0 : 1)); });
     if (!gliding) gliding = requestAnimationFrame(glide);
   }
-  range.oninput = function () { chosenAt = scrollY; pick(+range.value); };
   cards.forEach(function (c, k) {
     c.addEventListener('click', function (e) { if (!e.target.closest('a')) { chosenAt = scrollY; pick(k ? 4 : 1); } });
     c.addEventListener('focusin', function () { chosenAt = scrollY; pick(k ? 4 : 1); });
@@ -862,14 +853,93 @@ function initPublicPage() {
   box.onkeydown = function (e) { if (e.key === 'Escape') hide(); if (e.key === 'ArrowLeft') show(at - 1); if (e.key === 'ArrowRight') show(at + 1); if (e.key === 'Tab') { e.preventDefault(); shut.focus(); } };
 
   /* one scroll handler drives every section */
+  /* hero: scrolling pours the school blue into the screen; words under the surface bend like words in a glass */
+  var pour = (function () {
+    var box = $('.p-hero'), content = $('.p-hero-content', box), tank = document.createElement('div');
+    tank.className = 'p-pour'; box.before(tank); tank.appendChild(box);
+    var can = add('canvas', 'p-liquid', box), g = can.getContext('2d'), wet = content.cloneNode(true);
+    can.setAttribute('aria-hidden', 'true');
+    wet.classList.add('p-wet'); wet.setAttribute('aria-hidden', 'true');
+    wet.querySelectorAll('a').forEach(function (l) { l.tabIndex = -1; });
+    var h1 = wet.querySelector('h1'), as = document.createElement('div');   /* one h1 on the page */
+    as.className = 'p-wet-title'; as.innerHTML = h1.innerHTML; h1.replaceWith(as); box.appendChild(wet);
+    var nav = 80, W = 0, H = 0, at = 0, level = 0, slosh = 0, raf = 0, seen = true, on = false, cx = 0, cy = 0, wx = 0, wy = 0;
+    var bubbles = []; for (var i = 0; i < 28; i++) bubbles.push({ x: (i * 0.618) % 1, y: (i * 0.377) % 1, r: 1.5 + (i % 5), v: 0.0012 + (i % 7) * 0.0004 });
+    function wave(x, t, shift) { var a = 7 + slosh; return level + shift + Math.sin(x * 0.012 + t * 2 + shift) * a + Math.sin(x * 0.027 - t * 3.1) * a * 0.35; }
+    function body(t, shift, colour) {
+      g.beginPath(); g.moveTo(0, H);
+      for (var x = 0; x <= W + 12; x += 12) g.lineTo(x, wave(x, t, shift));
+      g.lineTo(W, H); g.closePath(); g.fillStyle = colour; g.fill();
+    }
+    function dry() { g.clearRect(0, 0, W, H); wet.style.visibility = 'hidden'; content.style.clipPath = ''; }
+    function draw(now) {
+      raf = 0;
+      if (!on) return;
+      if (at <= 0.001) { dry(); return; }
+      var t = now / 1000;
+      level += ((H + 40) - at * (H + 80) - level) * 0.16; slosh *= 0.94;
+      g.clearRect(0, 0, W, H);
+      body(t + 1.7, -12, 'rgba(58,124,190,.45)');
+      body(t, 0, 'rgba(22,70,127,.9)');
+      g.beginPath();
+      for (var x = 0; x <= W + 12; x += 12) g.lineTo(x, wave(x, t, 0));
+      g.strokeStyle = 'rgba(232,244,250,.85)'; g.lineWidth = 2; g.stroke();
+      g.strokeStyle = 'rgba(232,244,250,.4)'; g.lineWidth = 1;
+      bubbles.forEach(function (b) {
+        b.y -= b.v; if (b.y < 0) b.y += 1;
+        var y = level + 16 + b.y * (H - level);
+        if (y < H) { g.beginPath(); g.arc(b.x * W + Math.sin(t * 2 + b.r * 9) * 5, y, b.r, 0, 7); g.stroke(); }
+      });
+      /* the same surface cuts the dry words above and the wet words below */
+      var dryCut = [], wetCut = [];
+      for (var i = 0; i <= 24; i++) {
+        var px = -40 + (W + 80) * i / 24, py = wave(px, t, 0);
+        dryCut.push((px - cx).toFixed(1) + 'px ' + (py - cy).toFixed(1) + 'px');
+        wetCut.push((px - wx).toFixed(1) + 'px ' + (py - wy).toFixed(1) + 'px');
+      }
+      content.style.clipPath = 'polygon(-40px -200px,' + (W + 40) + 'px -200px,' + dryCut.reverse().join(',') + ')';
+      wet.style.clipPath = 'polygon(' + wetCut.join(',') + ',' + (W + 40) + 'px ' + (H + 40) + 'px,-40px ' + (H + 40) + 'px)';
+      wet.style.transform = 'translate(' + (6 + Math.sin(t * 1.6) * 2).toFixed(2) + 'px,' + (Math.cos(t * 2.1) * 2).toFixed(2) + 'px) scale(1.015)';
+      wet.style.visibility = 'visible';
+      if (seen) raf = requestAnimationFrame(draw);
+    }
+    function wake() { if (!raf && on) raf = requestAnimationFrame(draw); }
+    function measure() {
+      at = on ? clamp(scrollY / ((tank.offsetHeight - box.offsetHeight) * 0.85)) : 0;
+    }
+    new IntersectionObserver(function (x) { seen = x[0].isIntersecting; if (seen) wake(); }).observe(tank);
+    content.addEventListener('focusin', function (e) { if (on && at > 0.1 && e.target.matches(':focus-visible')) scrollTo(0, 0); });
+    return {
+      on: function () { return on; },
+      fit: function () {
+        nav = $('#site-nav').offsetHeight;
+        tank.style.setProperty('--nav', nav + 'px');
+        on = !calm && content.offsetHeight + 120 <= innerHeight - nav;   /* very short screens keep the plain hero */
+        tank.classList.toggle('p-pouring', on);
+        if (!on) { dry(); return; }
+        W = box.clientWidth; H = box.clientHeight;
+        var d = Math.min(devicePixelRatio || 1, 1.5);
+        can.width = W * d; can.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+        content.style.clipPath = '';
+        var b = box.getBoundingClientRect(), c = content.getBoundingClientRect();
+        cx = c.left - b.left; cy = c.top - b.top;
+        wet.style.left = cx + 'px'; wet.style.top = cy + 'px'; wet.style.width = c.width + 'px';
+        wx = cx; wy = cy;
+        measure(); level = (H + 40) - at * (H + 80); wake();
+      },
+      scroll: function (moved) { if (!on) return; slosh = Math.min(16, slosh + Math.abs(moved) * 0.06); measure(); wake(); }
+    };
+  })();
+
   var hero = $('.p-hero-bg img'), bar = add('div', 'p-progress', $('#site-nav')), lastY = scrollY;
   function scrolled() {
     var max = document.documentElement.scrollHeight - innerHeight;
     bar.style.transform = 'scaleX(' + (max ? scrollY / max : 0) + ')';
     if (scrollY !== lastY) way = scrollY > lastY ? 1 : -1;
+    pour.scroll(scrollY - lastY);
     boost = Math.min(9, boost + Math.abs(scrollY - lastY) / 30); lastY = scrollY;
     if (calm) boost = 0;
-    if (!calm && scrollY < innerHeight) hero.style.transform = 'translateY(' + scrollY * 0.3 + 'px)';
+    if (!calm && scrollY < innerHeight) hero.style.transform = pour.on() ? '' : 'translateY(' + scrollY * 0.3 + 'px)';
     all('[data-wipe]').forEach(function (s) { s.style.setProperty('--p', calm ? 1 : clamp((innerHeight - s.getBoundingClientRect().top) / (innerHeight * 0.7))); });
     var line = innerHeight * (innerWidth > 800 ? 0.55 : 0.75), i = 0;
     reasons.forEach(function (r, k) { if (r.getBoundingClientRect().top < line) i = k; });
@@ -879,12 +949,12 @@ function initPublicPage() {
     if (!calm && family.on()) { var f = bookAt(family.progress()); if (Math.abs(f - seen) > 0.001) { seen = f; page = Math.round(f); turnTo(f); } }
     if (Math.abs(scrollY - chosenAt) > 60) chosenAt = -999;   /* a tapped choice holds until the page really moves */
     if (chosenAt === -999 && scrollY !== picked) { picked = scrollY; pick(school.progress() * 9); }
-    $('.p-hero').style.visibility = scrollY > innerHeight * 1.5 ? 'hidden' : '';
+    $('.p-hero').style.visibility = $('.p-pour').getBoundingClientRect().bottom < 0 ? 'hidden' : '';
   }
   [track.closest('section'), river.closest('section'), $('.p-cta-banner')].forEach(function (s, i) { s.setAttribute('data-wipe', ['panel', 'panel', 'circle'][i]); });
   addEventListener('scroll', scrolled, { passive: true });
   var wide = 0;
-  function fit() { wide = innerWidth; school.fit(); family.fit(); size(); apply(); if (!calm) deal(page); scrolled(); }
+  function fit() { wide = innerWidth; pour.fit(); school.fit(); family.fit(); size(); apply(); if (!calm) deal(page); scrolled(); }
   addEventListener('resize', function () { if (innerWidth !== wide) fit(); });
   document.fonts.ready.then(fit); fit();
 
