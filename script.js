@@ -854,29 +854,32 @@ function initPublicPage() {
 
   /* programmes: choose a stage, the right one opens */
   var programs = $('.p-program-cards'), cards = all('.p-program-card');
-  var picked = -1, chosenAt = -999;
+  var scrollChoice = 0;
   /* 0 while the cards arrive, 1 as they leave past the header; nothing is held in place */
   function through() { return clamp((220 - programs.getBoundingClientRect().top) / 300); }
   var sw = add('div', 'p-switch'); sw.innerHTML = '<button type="button">Nursery</button><button type="button">Primary</button><i aria-hidden="true"><b><span>Nursery</span><span>Primary</span></b></i>';
   var thumb = sw.querySelector('i'), words = thumb.firstChild;
   programs.before(sw);
   var share = 0, target = 0, from = 0, began = null, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
-  sides[0].onclick = function () { chosenAt = scrollY; pick(0); }; sides[1].onclick = function () { chosenAt = scrollY; pick(1); };
+  sides[0].onclick = function () { pick(0); }; sides[1].onclick = function () { pick(1); };
   var lean = cards.map(function () { return { x: 0, y: 0 }; });
   function photos_() {
-    var wideScreen = innerWidth > 800, depth = calm ? 0 : through() - 0.5;
+    var wideScreen = innerWidth > 800;
     var w = wideScreen ? (programs.clientWidth - 8) * 2.6 / 3.6 : programs.clientWidth;
     var h = wideScreen ? programs.clientHeight : programs.clientHeight * 0.8;
     cards.forEach(function (c, k) {
       var img = c.querySelector('.p-program-card-bg img'), s = k ? share : 1 - share;
       if (!img) return;
-      img.style.width = w + 48 + 'px'; img.style.height = h + 64 + 'px';
-      var x = calm ? 0 : lean[k].x * 18, y = calm ? 0 : lean[k].y * 14 + depth * 36 + (1 - s) * (k ? 20 : -20);
+      var iw = Math.round(w + 48) + 'px', ih = Math.round(h + 64) + 'px';
+      if (img.style.width !== iw) img.style.width = iw;
+      if (img.style.height !== ih) img.style.height = ih;
+      var x = calm ? 0 : lean[k].x * 18, y = calm ? 0 : lean[k].y * 14 + (1 - s) * (k ? 20 : -20);
       img.style.transform = 'translate3d(calc(-50% + ' + x.toFixed(1) + 'px), calc(-50% + ' + y.toFixed(1) + 'px), 0)';
     });
   }
   cards.forEach(function (c, k) {
     c.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse') return;   /* a finger on the photo is scrolling, not aiming */
       var r = c.getBoundingClientRect();
       lean[k] = { x: 0.5 - (e.clientX - r.left) / r.width, y: 0.5 - (e.clientY - r.top) / r.height }; photos_();
     });
@@ -916,8 +919,8 @@ function initPublicPage() {
     else if (!gliding) apply();
   }
   cards.forEach(function (c, k) {
-    c.addEventListener('click', function (e) { if (!e.target.closest('a')) { chosenAt = scrollY; pick(k); } });
-    c.addEventListener('focusin', function () { chosenAt = scrollY; pick(k); });
+    c.addEventListener('click', function (e) { if (!e.target.closest('a')) { pick(k); } });
+    c.addEventListener('focusin', function () { pick(k); });
   });
 
   /* six reasons: the photo changes with the reason being read */
@@ -1174,9 +1177,9 @@ function initPublicPage() {
     reasons.forEach(function (r, k) { if (r.getBoundingClientRect().top < line) i = k; });
     reason(i);
     reveal();
-    photos_();
-    if (Math.abs(scrollY - chosenAt) > 60) chosenAt = -999;   /* a tapped choice holds until the page really moves */
-    if (chosenAt === -999 && scrollY !== picked) { picked = scrollY; pick(through()); }
+    /* one glide when the section crosses its middle, not a resize on every scroll step; a tapped choice holds until then */
+    var t = through(), next = t > 0.6 ? 1 : t < 0.4 ? 0 : scrollChoice;
+    if (next !== scrollChoice) { scrollChoice = next; pick(next); }
     $('.p-hero').style.visibility = $('.p-pour').getBoundingClientRect().bottom < 0 ? 'hidden' : '';
   }
   /* the testimonials keep the blue panel but skip the scroll-driven wipe, which repaints the book every frame */

@@ -2980,3 +2980,6 @@ body.pub .p-program-card.p-program-card a.p-program-card-link{display:inline-fle
 /* programme cards: the photo shows faintly through the panel; the age line is darkened to stay readable */
 body.pub .p-program-card .p-program-card-content{background:rgba(255,255,255,.84)}
 body.pub .p-program-card span.p-program-card-age{color:#424c57}
+/* programme photos move only with the card glide or a mouse, so no catch-up transition on touch */
+@media(hover:none){body.pub .p-program-card-bg img{transition:none}}
+@media(max-width:800px){body.pub .p-program-card.p-program-card a.p-program-card-link{min-height:0;height:44px}}
