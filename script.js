@@ -640,7 +640,7 @@ function initPublicPage() {
         section.classList.remove('p-pin'); section.style.height = '';
         if (calm) return;
         section.classList.add('p-pin');
-        if (hold.scrollHeight > hold.clientHeight + 2) { section.classList.remove('p-pin'); return; }
+        if (!api.always && hold.scrollHeight > hold.clientHeight + 2) { section.classList.remove('p-pin'); return; }
         section.style.height = hold.offsetHeight + steps * innerHeight * 0.22 + 'px';
       },
       on: function () { return section.classList.contains('p-pin'); },
@@ -663,14 +663,35 @@ function initPublicPage() {
   range.step = 'any';
   var picked = -1;
   var school = pinned(programs.closest('section'), 3);
-  function pick(v) {
-    var i = Math.round(v), w = clamp(v - 3);
-    range.value = v; picker.querySelector('output').textContent = stages[i]; range.setAttribute('aria-valuetext', stages[i]);
+  var sw = add('div', 'p-switch'); sw.innerHTML = '<i></i><button type="button">Nursery</button><button type="button">Primary</button>';
+  picker.after(sw);
+  var share = 0, target = 0, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
+  sides[0].onclick = function () { pick(1); }; sides[1].onclick = function () { pick(5); };
+  function apply() {
+    var wideScreen = innerWidth > 800;
+    sw.firstChild.style.transform = 'translateX(' + share * 100 + '%)';
     cards.forEach(function (c, k) {
-      var share = k ? w : 1 - w;
-      c.classList.toggle('p-open', k === (w < 0.5 ? 0 : 1));
-      c.style.flexGrow = innerWidth > 800 ? 1 + share * 1.6 : '';
+      var s = k ? share : 1 - share;
+      c.style.flexGrow = wideScreen ? 1 + s * 1.6 : s + 0.001;
+      descs[k].style.width = wideScreen ? Math.max(200, (programs.clientWidth - 8) * 2.6 / 3.6 - 48) + 'px' : '';
+      descs[k].style.maxHeight = s * descs[k].scrollHeight + 'px';
+      descs[k].style.opacity = clamp(s * 2 - 0.9);
+      var link = c.querySelector('.p-program-card-link');
+      link.style.cssText = wideScreen ? '' : 'overflow:hidden;padding-block:0;max-height:' + s * 36 + 'px;opacity:' + clamp(s * 2 - 0.9);
     });
+  }
+  function glide() {
+    share += (target - share) * (calm ? 1 : 0.12);
+    if (Math.abs(target - share) < 0.002) share = target;
+    apply();
+    gliding = share === target ? 0 : requestAnimationFrame(glide);
+  }
+  function pick(v) {
+    var i = Math.round(v);
+    range.value = v; picker.querySelector('output').textContent = stages[i]; range.setAttribute('aria-valuetext', stages[i]);
+    target = v < 3.5 ? 0 : 1;
+    sides.forEach(function (b, k) { b.setAttribute('aria-pressed', k === (target < 0.5 ? 0 : 1)); });
+    if (!gliding) gliding = requestAnimationFrame(glide);
   }
   range.oninput = function () { pick(+range.value); };
   cards.forEach(function (c, k) {
@@ -692,34 +713,58 @@ function initPublicPage() {
   }
 
   /* parents: a stack of notes to flick through */
-  /* parents: real sheets of paper (engine copied from paper.js), turned like a book */
-  var track = $('.p-testimonials-track'), notes = all('.p-testimonial-card'), names = add('div', 'p-names'), top = 0;
-  track.after(names);
-  var family = pinned(track.closest('section'), 7);
-  var leaves = notes.map(function (n) { var l = add('div', 'p-leaf', track); l.appendChild(n); return l; });
-  var papers = calm ? [] : leaves.map(function (l, k) {
-    var paper = FahmidPage(l, notes[k], { tear: false, fit: false, bounds: track.parentNode, swipe: function (dx) { if (Math.abs(dx) > 60) deal(top + (dx < 0 ? 1 : -1)); } });
-    paper.el.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch' && paper.needsMotionPermission()) paper.askMotion(); });
-    return paper;
-  });
+  /* parents: a book of real paper pages (engine copied from paper.js) */
+  var track = $('.p-testimonials-track'), notes = all('.p-testimonial-card');
+  var family = pinned(track.closest('section'), 9), leaves = [], papers = [], page = 0;
+  family.always = true;
+  if (!calm) {
+    leaves = notes.map(function (n) { var l = add('div', 'p-leaf', track); l.appendChild(n); return l; });
+    papers = leaves.map(function (l, k) {
+      var paper = FahmidPage(l, notes[k], { tear: false, fit: false, fills: true, bounds: track.parentNode, swipe: function (dx) { if (Math.abs(dx) > 50) deal(page + (dx < 0 ? 1 : -1)); } });
+      paper.el.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch' && paper.needsMotionPermission()) paper.askMotion(); });
+      return paper;
+    });
+    var hint = add('p', 'p-hint'); hint.textContent = 'Scroll or swipe sideways to turn the pages'; track.after(hint);
+    track.tabIndex = 0; track.setAttribute('aria-label', 'Book of parent comments. Use the left and right arrow keys.');
+    track.onkeydown = function (e) { if (e.key === 'ArrowRight') deal(page + 1); if (e.key === 'ArrowLeft') deal(page - 1); };
+  }
+  function size() {
+    if (calm) return;
+    var head = track.closest('.p-hold').querySelector('.p-section-header');
+    var h = Math.max(200, Math.min(500, innerHeight - 80 - (head.offsetHeight || 0) - 130));
+    track.style.height = h + 'px';
+    notes.forEach(function (n, k) {
+      n.style.height = h + 'px';
+      var q = n.querySelector('.p-testimonial-quote'), f = 21;
+      if (q) { q.style.fontSize = f + 'px'; while (f > 11 && n.scrollHeight > h) q.style.fontSize = --f + 'px'; }
+      papers[k].repaint();
+    });
+  }
   function turnTo(f) {
-    top = Math.max(0, Math.min(notes.length - 1, Math.round(f)));
-    all('button', names).forEach(function (b, k) { b.setAttribute('aria-pressed', k === top); });
+    if (calm) return;
+    var last = notes.length - 1, desk = innerWidth > 800;
+    page = Math.max(0, Math.min(last, Math.round(f)));
+    track.style.transform = desk ? 'translateX(' + -50 * (1 - clamp(f)) + '%)' : '';
     papers.forEach(function (paper, k) {
-      var t = clamp(f - k), gone = innerWidth > 800 ? (f - k > 1.6 ? 1 : 0) : clamp((t - 0.6) / 0.35);
+      var t = k === last ? 0 : clamp(f - k);
+      var gone = desk ? clamp(f - k - 1.5) * 2 : clamp((t - 0.7) / 0.3);
+      var flat = !paper.on();
       paper.turn(t * Math.PI * 0.995);
+      leaves[k].style.transform = flat ? 'rotateY(' + -180 * t + 'deg)' : '';
       leaves[k].style.zIndex = t <= 0 ? notes.length - k : t >= 1 ? k + 1 : 20;
-      paper.el.style.opacity = 1 - gone;
-      paper.el.style.pointerEvents = k === top ? 'auto' : 'none';
+      leaves[k].style.opacity = 1 - clamp(gone);
+      paper.el.style.pointerEvents = k === page ? 'auto' : 'none';
     });
   }
   function deal(i) {
     i = Math.max(0, Math.min(notes.length - 1, i));
-    if (family.on()) family.go(i / (notes.length - 1)); else turnTo(i);
+    if (family.on()) family.go(i / (notes.length - 1) * 0.92 + 0.02); else turnTo(i);
   }
-  notes.forEach(function (n, k) {
-    var b = add('button', '', names); b.type = 'button'; b.textContent = n.querySelector('.p-testimonial-name').textContent; b.onclick = function () { deal(k); };
-  });
+  /* each page rests flat for a moment so it can be read */
+  function bookAt(p) {
+    var f = clamp((p - 0.02) / 0.92) * (notes.length - 1), i = Math.floor(f);
+    return i + clamp((f - i - 0.2) / 0.6);
+  }
 
   /* news: the photo follows the cursor */
   var peek = add('img', 'p-peek', document.body); peek.alt = '';
@@ -783,13 +828,13 @@ function initPublicPage() {
     reason(i);
     reveal();
     if (scrollY !== picked) { picked = scrollY; pick(school.progress() * 9); }
-    if (family.on()) turnTo(family.progress() * (notes.length - 1));
+    if (family.on()) turnTo(bookAt(family.progress()));
     $('.p-hero').style.visibility = scrollY > innerHeight * 1.5 ? 'hidden' : '';
   }
   [track.closest('section'), river.closest('section'), $('.p-cta-banner')].forEach(function (s, i) { s.setAttribute('data-wipe', ['panel', 'panel', 'circle'][i]); });
   addEventListener('scroll', scrolled, { passive: true });
   var wide = 0;
-  function fit() { wide = innerWidth; school.fit(); family.fit(); turnTo(family.on() ? family.progress() * (notes.length - 1) : top); scrolled(); }
+  function fit() { wide = innerWidth; school.fit(); family.fit(); size(); apply(); turnTo(family.on() ? bookAt(family.progress()) : page); scrolled(); }
   addEventListener('resize', function () { if (innerWidth !== wide) fit(); });
   document.fonts.ready.then(fit); fit();
 
@@ -797,6 +842,7 @@ function initPublicPage() {
   /* FAHMID spells itself, jumps together, rests, repeats */
   var letters = all('.p-wordmark span'), timer = 0;
   function spell() {
+    if (letters.some(function (l) { return l.getAnimations().length; })) return;
     var up = 'translateY(-' + innerWidth * 0.085 + 'px)';
     letters.forEach(function (l, i) {
       l.animate([{ transform: 'none' }, { transform: up + ' scale(.96,1.06)', color: '#fff', offset: 0.45 }, { transform: up, color: '#fff', offset: 0.6 }, { transform: 'none' }], { duration: 750, delay: i * 420, easing: 'cubic-bezier(.3,.7,.3,1)' });
@@ -1252,7 +1298,7 @@ window.FahmidPage = function (stage, sheet, opts) {
     t += STEP;
     const held = targets(), g2 = STEP * STEP;
     const gx = 0, gy = 0, gz = (tilt.x + tilt.z) * 400;
-    flip += (goal - flip) * .035;
+    flip += (goal - flip) * .07;
     for (let i = 0; i < n; i++) if (i % cols) {
       const a = i * 3, u = rest[a + 1] / (H * S);
       let fx = gx + jolt.x, fy = gy + jolt.y, fz = gz + jolt.z;
