@@ -2765,3 +2765,31 @@ body.pub .p-feature-card{min-height:36svh}
 body.pub .p-news-card{grid-template-columns:1fr 96px;gap:16px}
 body.pub .p-testimonial-card{padding:24px}
 }
+/* homepage, round four */
+body.pub .p-pin .p-hold{position:sticky;top:80px;height:calc(100vh - 80px);height:calc(100svh - 80px);display:flex;flex-direction:column;justify-content:center}
+body.pub .p-section.p-pin{padding:0}
+body.pub .p-pin .p-section-header{margin-bottom:24px}
+body.pub .p-pin .p-program-cards{flex:0 1 520px;min-height:300px;height:auto}
+body.pub .p-testimonials-track{perspective:1200px;transform-style:preserve-3d}
+body.pub .p-testimonial-card{transform-origin:50% 0;transition:none;backface-visibility:hidden}
+body.pub .p-wordmark{margin-top:9vw;cursor:pointer}
+body.pub .p-wordmark span{transform-origin:50% 70%}
+body.pub .p-wordmark span:hover{transform:none}
+@media(max-width:800px){
+body.pub .p-pin .p-section-lead{display:none}
+body.pub .p-pin .p-program-cards{flex-basis:560px;min-height:420px}
+body.pub .p-pin .p-picker{margin-bottom:12px}
+body.pub .p-testimonial-quote{font-size:17px}
+body.pub .p-names{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;margin-top:48px}
+body.pub .p-names button{flex:none}
+}
+@media(prefers-reduced-motion:reduce){body.pub .p-testimonials-track{display:block}body.pub .p-testimonial-card{margin-bottom:16px;cursor:auto}body.pub .p-names{display:none}body.pub .p-word>span{transform:none}body.pub .p-news-card{opacity:1;transform:none}body.pub [data-wipe]{clip-path:none}}
+html:has(body.pub),body.pub{overflow-x:clip}body.pub .p-hold>*{min-width:0}
+@media(max-width:800px){
+body.pub .p-program-card{flex:0 0 76px}
+body.pub .p-program-card.p-open{flex:1 1 0}
+body.pub .p-program-card:not(.p-open) .p-program-card-content{padding:10px 16px}
+body.pub .p-program-card:not(.p-open) .p-program-card-link{display:none}
+body.pub .p-program-card-content{padding:16px;gap:4px}
+body.pub .p-program-card-desc{font-size:16px;line-height:1.5}
+}
