@@ -648,7 +648,7 @@ function initPublicPage() {
         var r = section.getBoundingClientRect();
         return api.on() ? clamp((80 - r.top) / (r.height - hold.offsetHeight)) : clamp((innerHeight * 0.75 - r.top) / (r.height * 0.8));
       },
-      go: function (p) { scrollTo({ top: scrollY + section.getBoundingClientRect().top - 80 + p * (section.offsetHeight - hold.offsetHeight), behavior: 'smooth' }); }
+      go: function (p) { scrollTo({ top: scrollY + section.getBoundingClientRect().top - 80 + p * (section.offsetHeight - hold.offsetHeight), behavior: 'instant' }); }
     };
     return api;
   }
@@ -661,27 +661,51 @@ function initPublicPage() {
   programs.before(picker);
   var range = picker.querySelector('input');
   range.step = 'any';
-  var picked = -1;
-  var school = pinned(programs.closest('section'), 3);
+  var picked = -1, chosenAt = -999;
+  var school = pinned(programs.closest('section'), 6);
   var sw = add('div', 'p-switch'); sw.innerHTML = '<i></i><button type="button">Nursery</button><button type="button">Primary</button>';
   picker.after(sw);
   var share = 0, target = 0, gliding = 0, sides = all('button', sw), descs = all('.p-program-card-desc');
-  sides[0].onclick = function () { pick(1); }; sides[1].onclick = function () { pick(5); };
+  sides[0].onclick = function () { chosenAt = scrollY; pick(1); }; sides[1].onclick = function () { chosenAt = scrollY; pick(5); };
+  var lean = cards.map(function () { return { x: 0, y: 0 }; });
+  function photos_() {
+    var wideScreen = innerWidth > 800, depth = calm ? 0 : clamp(school.progress()) - 0.5;
+    var w = wideScreen ? (programs.clientWidth - 8) * 2.6 / 3.6 : programs.clientWidth;
+    var h = wideScreen ? programs.clientHeight : programs.clientHeight * 0.8;
+    cards.forEach(function (c, k) {
+      var img = c.querySelector('.p-program-card-bg img'), s = k ? share : 1 - share;
+      if (!img) return;
+      img.style.width = w + 48 + 'px'; img.style.height = h + 64 + 'px';
+      var x = calm ? 0 : lean[k].x * 18, y = calm ? 0 : lean[k].y * 14 + depth * 36 + (1 - s) * (k ? 20 : -20);
+      img.style.transform = 'translate3d(calc(-50% + ' + x.toFixed(1) + 'px), calc(-50% + ' + y.toFixed(1) + 'px), 0)';
+    });
+  }
+  cards.forEach(function (c, k) {
+    c.addEventListener('pointermove', function (e) {
+      var r = c.getBoundingClientRect();
+      lean[k] = { x: 0.5 - (e.clientX - r.left) / r.width, y: 0.5 - (e.clientY - r.top) / r.height }; photos_();
+    });
+    ['pointerleave', 'pointercancel', 'pointerup'].forEach(function (n) {
+      c.addEventListener(n, function (e) { if (n === 'pointerleave' || e.pointerType === 'touch') { lean[k] = { x: 0, y: 0 }; photos_(); } });
+    });
+  });
   function apply() {
     var wideScreen = innerWidth > 800;
-    sw.firstChild.style.transform = 'translateX(' + share * 100 + '%)';
+    sw.firstChild.style.transform = 'translateX(' + (target < 0.5 ? 0 : 100) + '%)';
     cards.forEach(function (c, k) {
       var s = k ? share : 1 - share;
       c.style.flexGrow = wideScreen ? 1 + s * 1.6 : s + 0.001;
-      descs[k].style.width = wideScreen ? Math.max(200, (programs.clientWidth - 8) * 2.6 / 3.6 - 48) + 'px' : '';
-      descs[k].style.maxHeight = s * descs[k].scrollHeight + 'px';
-      descs[k].style.opacity = clamp(s * 2 - 0.9);
+      var shown = s > 0.5;   /* the words are either fully there or away, never half cut */
+      descs[k].style.maxHeight = shown ? descs[k].scrollHeight + 'px' : '0px';
+      descs[k].style.opacity = shown ? 1 : 0;
+      descs[k].style.transform = shown || calm ? 'none' : 'translateY(16px)';
       var link = c.querySelector('.p-program-card-link');
-      link.style.cssText = wideScreen ? '' : 'overflow:hidden;padding-block:0;max-height:' + s * 36 + 'px;opacity:' + clamp(s * 2 - 0.9);
+      link.style.cssText = wideScreen ? '' : 'overflow:hidden;padding-block:0;max-height:' + (shown ? 36 : 0) + 'px;opacity:' + (shown ? 1 : 0);
     });
+    photos_();
   }
   function glide() {
-    share += (target - share) * (calm ? 1 : 0.12);
+    share += (target - share) * (calm ? 1 : 0.18);
     if (Math.abs(target - share) < 0.002) share = target;
     apply();
     gliding = share === target ? 0 : requestAnimationFrame(glide);
@@ -689,14 +713,15 @@ function initPublicPage() {
   function pick(v) {
     var i = Math.round(v);
     range.value = v; picker.querySelector('output').textContent = stages[i]; range.setAttribute('aria-valuetext', stages[i]);
-    target = v < 3.5 ? 0 : 1;
+    var m = clamp((v - 1.5) / 2.5); target = m * m * (3 - 2 * m);   /* follows the scroll, not a switch */
+    if (innerWidth <= 800 && innerHeight <= 700) target = Math.round(target);   /* short phones have no room to rest half open */
     sides.forEach(function (b, k) { b.setAttribute('aria-pressed', k === (target < 0.5 ? 0 : 1)); });
     if (!gliding) gliding = requestAnimationFrame(glide);
   }
-  range.oninput = function () { pick(+range.value); };
+  range.oninput = function () { chosenAt = scrollY; pick(+range.value); };
   cards.forEach(function (c, k) {
-    c.addEventListener('click', function (e) { if (!e.target.closest('a')) pick(k ? 4 : 1); });
-    c.addEventListener('focusin', function () { pick(k ? 4 : 1); });
+    c.addEventListener('click', function (e) { if (!e.target.closest('a')) { chosenAt = scrollY; pick(k ? 4 : 1); } });
+    c.addEventListener('focusin', function () { chosenAt = scrollY; pick(k ? 4 : 1); });
   });
 
   /* six reasons: the photo changes with the reason being read */
@@ -715,22 +740,43 @@ function initPublicPage() {
   /* parents: a stack of notes to flick through */
   /* parents: a book of real paper pages (engine copied from paper.js) */
   var track = $('.p-testimonials-track'), notes = all('.p-testimonial-card');
-  var family = pinned(track.closest('section'), 9), leaves = [], papers = [], page = 0;
+  var family = pinned(track.closest('section'), 9), seen = 0, leaves = [], papers = [], page = 0;
   family.always = true;
   if (!calm) {
     leaves = notes.map(function (n) { var l = add('div', 'p-leaf', track); l.appendChild(n); return l; });
     papers = leaves.map(function (l, k) {
-      var paper = FahmidPage(l, notes[k], { tear: false, fit: false, fills: true, bounds: track.parentNode, swipe: function (dx) { if (Math.abs(dx) > 50) deal(page + (dx < 0 ? 1 : -1)); } });
+      var paper = FahmidPage(l, notes[k], { tear: false, fit: false, fills: true, bounds: track.parentNode });
       paper.el.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch' && paper.needsMotionPermission()) paper.askMotion(); });
       return paper;
     });
-    var hint = add('p', 'p-hint'); hint.textContent = 'Scroll or swipe sideways to turn the pages'; track.after(hint);
+    var drg = null, last = notes.length - 1;
+    var where = function (e) { return Math.max(0, Math.min(last, page - Math.max(-1, Math.min(1, (e.clientX - drg.x) / (track.offsetWidth * 0.9))))); };
+    track.parentNode.addEventListener('pointerdown', function (e) { if (e.isPrimary && e.button <= 0) drg = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, on: false }; });
+    addEventListener('pointermove', function (e) {
+      if (!drg || e.pointerId !== drg.id) return;
+      if (!drg.on) {
+        var dx = Math.abs(e.clientX - drg.x), dy = Math.abs(e.clientY - drg.y);
+        if (Math.max(dx, dy) < 8) return;
+        if (dx <= dy * 1.2) { drg = null; return; }   /* up or down: the page scrolls */
+        drg.on = true;
+      }
+      turnTo(where(e));
+    });
+    var release = function (e) {
+      if (!drg || e.pointerId !== drg.id) return;
+      if (!drg.on) { drg = null; return; }   /* a tap, or an up and down scroll */
+      var dx = e.clientX - drg.x, flick = Math.abs(dx) > 30 && Math.abs(dx) / (e.timeStamp - drg.t) > 0.4;
+      var go = e.type === 'pointerup' && (flick || Math.abs(dx) > track.offsetWidth * 0.22);
+      drg = null;
+      deal(go ? page + (dx < 0 ? 1 : -1) : page);
+    };
+    addEventListener('pointerup', release); addEventListener('pointercancel', release);
     track.tabIndex = 0; track.setAttribute('aria-label', 'Book of parent comments. Use the left and right arrow keys.');
     track.onkeydown = function (e) { if (e.key === 'ArrowRight') deal(page + 1); if (e.key === 'ArrowLeft') deal(page - 1); };
   }
   function size() {
     if (calm) return;
-    var head = track.closest('.p-hold').querySelector('.p-section-header');
+    var head = track.closest('section').querySelector('.p-section-header');
     var h = Math.max(200, Math.min(500, innerHeight - 80 - (head.offsetHeight || 0) - 130));
     track.style.height = h + 'px';
     notes.forEach(function (n, k) {
@@ -743,7 +789,6 @@ function initPublicPage() {
   function turnTo(f) {
     if (calm) return;
     var last = notes.length - 1, desk = innerWidth > 800;
-    page = Math.max(0, Math.min(last, Math.round(f)));
     track.style.transform = desk ? 'translateX(' + -50 * (1 - clamp(f)) + '%)' : '';
     papers.forEach(function (paper, k) {
       var t = k === last ? 0 : clamp(f - k);
@@ -756,14 +801,17 @@ function initPublicPage() {
       paper.el.style.pointerEvents = k === page ? 'auto' : 'none';
     });
   }
-  function deal(i) {
-    i = Math.max(0, Math.min(notes.length - 1, i));
-    if (family.on()) family.go(i / (notes.length - 1) * 0.92 + 0.02); else turnTo(i);
-  }
   /* each page rests flat for a moment so it can be read */
   function bookAt(p) {
     var f = clamp((p - 0.02) / 0.92) * (notes.length - 1), i = Math.floor(f);
     return i + clamp((f - i - 0.2) / 0.6);
+  }
+  function deal(i) {
+    i = Math.max(0, Math.min(notes.length - 1, i));
+    page = i; turnTo(i);
+    /* while the book is held on screen, move the scroll to match so it does not turn back */
+    var r = track.closest('section').getBoundingClientRect();
+    if (family.on() && r.top <= 81 && r.bottom >= innerHeight - 1) { seen = i; family.go(i / (notes.length - 1) * 0.92 + 0.02); }
   }
 
   /* news: the photo follows the cursor */
@@ -827,14 +875,16 @@ function initPublicPage() {
     reasons.forEach(function (r, k) { if (r.getBoundingClientRect().top < line) i = k; });
     reason(i);
     reveal();
-    if (scrollY !== picked) { picked = scrollY; pick(school.progress() * 9); }
-    if (family.on()) turnTo(bookAt(family.progress()));
+    photos_();
+    if (!calm && family.on()) { var f = bookAt(family.progress()); if (Math.abs(f - seen) > 0.001) { seen = f; page = Math.round(f); turnTo(f); } }
+    if (Math.abs(scrollY - chosenAt) > 60) chosenAt = -999;   /* a tapped choice holds until the page really moves */
+    if (chosenAt === -999 && scrollY !== picked) { picked = scrollY; pick(school.progress() * 9); }
     $('.p-hero').style.visibility = scrollY > innerHeight * 1.5 ? 'hidden' : '';
   }
   [track.closest('section'), river.closest('section'), $('.p-cta-banner')].forEach(function (s, i) { s.setAttribute('data-wipe', ['panel', 'panel', 'circle'][i]); });
   addEventListener('scroll', scrolled, { passive: true });
   var wide = 0;
-  function fit() { wide = innerWidth; school.fit(); family.fit(); size(); apply(); turnTo(family.on() ? bookAt(family.progress()) : page); scrolled(); }
+  function fit() { wide = innerWidth; school.fit(); family.fit(); size(); apply(); if (!calm) deal(page); scrolled(); }
   addEventListener('resize', function () { if (innerWidth !== wide) fit(); });
   document.fonts.ready.then(fit); fit();
 
@@ -1209,8 +1259,12 @@ window.FahmidPage = function (stage, sheet, opts) {
     return best;
   }
 
+  let wait = null;
   function down(e) {
     if (e.button > 0) return;
+    if (e.pointerType === 'touch') wait = e; else grab(e);
+  }
+  function grab(e) {
     const p = local(e), i = hit(p, e.pointerType === 'touch' ? 24 : 14);
     if (i < 0) return;
     e.preventDefault();
@@ -1226,6 +1280,12 @@ window.FahmidPage = function (stage, sheet, opts) {
     canvas.style.cursor = 'grabbing'; wake();
   }
   function move(e) {
+    if (wait && e.pointerId === wait.pointerId) {
+      const dx = Math.abs(e.clientX - wait.clientX), dy = Math.abs(e.clientY - wait.clientY);
+      if (Math.max(dx, dy) < 8) return;
+      if (dx > dy * 1.2) grab(wait);
+      wait = null;
+    }
     const p = local(e), g = grabs.get(e.pointerId);
     if (g) {
       g.x = p.x; g.y = p.y;
@@ -1239,10 +1299,13 @@ window.FahmidPage = function (stage, sheet, opts) {
     }
   }
   function up(e) {
+    if (wait && e.pointerId === wait.pointerId) {
+      if (e.type === 'pointerup') { const p = local(e); poke(p.x, p.y); wake(); }
+      wait = null;
+    }
     const g = grabs.get(e.pointerId);
     if (!g) return;
     grabs.delete(e.pointerId);
-    if (opts.swipe && g.moved && e.type === 'pointerup') opts.swipe(g.x - g.start.x);
     if (!grabs.size && g.moved) recover = 1;      // ease it open so no fold stays caught
     if (e.type === 'pointerup' && !g.moved && e.timeStamp - g.start.t < 280) poke(g.start.x, g.start.y);
     canvas.style.cursor = ''; wake();
@@ -1298,7 +1361,8 @@ window.FahmidPage = function (stage, sheet, opts) {
     t += STEP;
     const held = targets(), g2 = STEP * STEP;
     const gx = 0, gy = 0, gz = (tilt.x + tilt.z) * 400;
-    flip += (goal - flip) * .07;
+    flip += (goal - flip) * .14;
+    if (goal === 0 && flip < .5 && recover > .05 && !grabs.size) for (let j = 0; j < n * 3; j++) { pos[j] += (rest[j] - pos[j]) * .05 * recover; prev[j] += (rest[j] - prev[j]) * .05 * recover; }
     for (let i = 0; i < n; i++) if (i % cols) {
       const a = i * 3, u = rest[a + 1] / (H * S);
       let fx = gx + jolt.x, fy = gy + jolt.y, fz = gz + jolt.z;
@@ -1313,7 +1377,7 @@ window.FahmidPage = function (stage, sheet, opts) {
         pos[a + k] += v + (k === 0 ? fx : k === 1 ? fy : fz) * g2;
       }
       /* paper remembers its flat shape, so it opens out again when let go */
-      const fr = rest[a] / (W * S), k = held.length ? .0006 : .004 + .012 * (1 - fr);
+      const fr = rest[a] / (W * S), k = held.length ? .0006 : .004 + .012 * (1 - fr) + recover * .06;
       pos[a] += (rest[a] * Math.cos(flip) - pos[a]) * k;
       pos[a + 1] += (rest[a + 1] - pos[a + 1]) * .02;
       pos[a + 2] += (rest[a] * Math.sin(flip) - pos[a + 2]) * k;
@@ -1444,7 +1508,7 @@ window.FahmidPage = function (stage, sheet, opts) {
 
   return {
     el: canvas,
-    turn(v) { if (v !== goal) { goal = v; wake(); } },
+    turn(v) { if (v !== goal) { if (v < goal) recover = 1; goal = v; wake(); } },   /* turning back: open out any fold */
     available: () => !!gl && !!prog,
     on: () => live,
     move(yes) { live = yes && !!prog; wind = live ? 1 : 0; if (live) build(); else showFlat(); },

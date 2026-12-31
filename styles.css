@@ -2822,7 +2822,6 @@ body.pub .p-switch [aria-pressed=true]{color:#fff}
 body.pub .p-testimonials-track{width:min(420px,42%);margin:0 0 0 50%;perspective:1600px}
 body.pub .p-leaf{transform-origin:0 50%;backface-visibility:hidden}
 body.pub .p-leaf>.p-testimonial-card{overflow:hidden;padding:32px;cursor:grab}
-body.pub .p-hint{margin:40px auto 0;color:#cfd9e6;font-size:15px;text-align:center}
 @media(max-width:800px){
 body.pub .p-program-card,body.pub .p-program-card.p-open{flex-basis:96px}
 body.pub .p-testimonials-track{width:calc(100% - 40px);margin:0 20px}
@@ -2838,3 +2837,52 @@ body.pub .p-program-card h3{font-size:20px}
 body.pub .p-program-card .p-program-card-desc{font-size:15px;line-height:1.45}
 body.pub .p-pin .p-switch{display:none}
 }
+/* parents: swipe sideways to turn, up and down still scrolls */
+body.pub .p-testimonials-marquee,body.pub .p-leaf,body.pub .p-leaf>.p-testimonial-card,body.pub .paper3d{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+/* homepage type scale and rhythm (8px steps) */
+body.pub :is(h1,h2,h3){text-wrap:balance}
+body.pub p{text-wrap:pretty}
+body.pub .p-section-heading,body.pub .p-cta-banner h2{font-size:clamp(30px,3.4vw,40px);line-height:1.18;letter-spacing:-.01em;margin:0}
+body.pub .p-section-lead{font-size:18px;line-height:1.6;max-width:60ch;margin-top:16px;margin-bottom:0}
+body.pub .p-section-header{margin-bottom:48px}
+body.pub .p-section-header .p-btn{margin:0}
+body.pub .p-feature-card h3{line-height:1.2;margin:0 0 12px}
+body.pub .p-feature-card p{line-height:1.65;max-width:58ch;margin:0}
+body.pub .p-feature-card.p-active{opacity:1}
+body.pub .p-feature-card{opacity:.6}
+body.pub .p-testimonial-quote{font-weight:400;line-height:1.6;margin:0 0 24px}
+body.pub .p-testimonial-name{font-size:16px;font-weight:600;line-height:1.4}
+body.pub .p-testimonial-role{font-size:15px;line-height:1.4}
+body.pub .p-news-card-title{font-size:22px;line-height:1.25;margin:4px 0 8px}
+body.pub .p-news-card-excerpt{line-height:1.6;margin:0 0 8px}
+@media(max-width:800px){
+body.pub .p-hero h1{font-size:clamp(38px,11vw,48px);line-height:1.1}
+body.pub .p-hero-lead{font-size:18px;line-height:1.55}
+body.pub .p-section-header{margin-bottom:32px}
+body.pub .p-section-lead{font-size:17px;margin-top:12px}
+body.pub .p-feature-card{min-height:30svh}
+body.pub .p-feature-card h3{font-size:24px}
+body.pub .p-news-card-title{font-size:20px}
+}
+/* programmes: cards fill the held screen, closed card shows both lines */
+body.pub .p-pin .p-program-cards{height:clamp(300px,calc(100svh - 500px),520px)}
+@media(max-width:800px){
+body.pub .p-pin .p-program-cards{height:clamp(340px,calc(100svh - 300px),540px)}
+body.pub .p-program-card,body.pub .p-program-card.p-open{flex-basis:84px}
+}
+/* programmes: photo and caption move as separate layers */
+body.pub .p-program-card{touch-action:pan-y;user-select:none;-webkit-user-select:none}
+body.pub .p-program-card-bg{overflow:hidden}
+body.pub .p-program-card-bg img{position:absolute;left:50%;top:50%;max-width:none;transition:transform .45s cubic-bezier(.2,.7,.2,1)}
+body.pub .p-program-card .p-program-card-content{inset:auto 8px 8px;border-radius:4px;background:rgba(9,31,59,.68);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+@media(max-width:800px){body.pub .p-program-card,body.pub .p-program-card.p-open{flex-basis:96px}}
+@media(prefers-reduced-motion:reduce){body.pub .p-program-card-bg img{transition:none}}
+@media(max-width:800px) and (max-height:700px){
+body.pub .p-program-card .p-program-card-desc{font-size:14px;line-height:1.4}
+body.pub .p-program-card .p-program-card-content{padding:8px 12px}
+body.pub .p-program-card,body.pub .p-program-card.p-open{flex-basis:84px}
+}
+body.pub .p-program-card .p-program-card-desc{transition:max-height .45s cubic-bezier(.2,.7,.2,1),opacity .35s,transform .45s cubic-bezier(.2,.7,.2,1)}
+body.pub .p-program-card-link{transition:max-height .45s,opacity .35s}
+body.pub .p-switch i{transition:transform .35s cubic-bezier(.2,.7,.2,1)}
+@media(prefers-reduced-motion:reduce){body.pub .p-program-card .p-program-card-desc,body.pub .p-program-card-link,body.pub .p-switch i{transition:none}}
