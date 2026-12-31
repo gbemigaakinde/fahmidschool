@@ -828,7 +828,34 @@ function publicSlides() {
   schedule();
 }
 
+function initAbout() {
+  document.querySelectorAll('[data-pick]').forEach(function (box) {
+    var tabs = [].slice.call(box.querySelectorAll('[role=tab]')), panes = box.querySelectorAll('.ab-pane'), road = box.querySelector('.ab-road');
+    function show(n) {
+      tabs.forEach(function (t, i) { t.setAttribute('aria-selected', i === n); t.tabIndex = i === n ? 0 : -1; });
+      panes.forEach(function (p, i) { p.hidden = i !== n; });
+      if (road) road.style.setProperty('--i', n);
+    }
+    tabs.forEach(function (t, i) {
+      t.onclick = function () { show(i); };
+      t.onkeydown = function (e) {
+        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (d) { var n = (i + d + tabs.length) % tabs.length; show(n); tabs[n].focus(); }
+      };
+    });
+    show(0);
+  });
+  var tilt = document.querySelector('.ab-tilt');
+  if (tilt && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    tilt.parentNode.parentNode.addEventListener('pointermove', function (e) {
+      tilt.style.setProperty('--ry', (e.clientX / innerWidth - .5) * 18 + 'deg');
+      tilt.style.setProperty('--rx', (.5 - e.clientY / innerHeight) * 12 + 'deg');
+    });
+  }
+}
+
 function initPublicPage() {
+  initAbout();
   var toggle = document.getElementById('nav-toggle');
   var menu = document.getElementById('nav-mobile-menu');
   var shade = document.getElementById('nav-overlay');
