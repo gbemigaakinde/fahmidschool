@@ -2793,3 +2793,19 @@ body.pub .p-program-card:not(.p-open) .p-program-card-link{display:none}
 body.pub .p-program-card-content{padding:16px;gap:4px}
 body.pub .p-program-card-desc{font-size:16px;line-height:1.5}
 }
+/* homepage, round five: fast programmes and paper pages */
+body.pub .p-program-card{transition:flex-basis .25s}
+body.pub .p-testimonials-marquee{width:100%;position:relative}
+body.pub .p-testimonials-track{width:min(460px,46%);margin:0 0 0 50%;perspective:none;transform-style:flat}
+body.pub .p-leaf{grid-area:1/1;position:relative}
+body.pub .p-leaf>.p-testimonial-card{height:100%;transform:none;opacity:1;box-shadow:none;border-radius:0;background:#fffdf8}
+body.pub .p-leaf.is-live>.p-testimonial-card{clip-path:inset(100%)}
+body.pub .paper3d{position:absolute}
+body.pub .p-names{margin:80px auto 0;width:min(1160px,100% - 48px)}
+@media(max-width:800px){
+body.pub .p-testimonials-track{width:calc(100% - 40px);margin:0 20px}
+body.pub .p-names{display:grid;grid-template-columns:repeat(3,1fr);overflow:visible;gap:0 8px;margin-top:48px}
+body.pub .p-names button{padding:0;font-size:15px;min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){body.pub .p-testimonials-track{width:min(640px,100% - 48px);margin:0 auto}}
+@media(max-width:800px){body.pub .p-names{grid-template-columns:repeat(2,1fr)}}
