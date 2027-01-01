@@ -250,7 +250,19 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
 .fw-btn,.fw-option-btn,.fw-send-btn,.go a{box-shadow:0 5px 0 #07182f;transition:translate .1s,box-shadow .1s}.fw-btn:active,.fw-send-btn:active,.go a:active{translate:0 5px;box-shadow:0 0 0 #07182f}
 .cards details{box-shadow:0 5px 0 #d8cfb6,0 16px 20px #0004}
 .a-gate:after{content:"";position:absolute;inset:0;pointer-events:none;border-inline:18px solid #a4553a;box-shadow:inset 10px 0 0 #7d3d28,inset -10px 0 0 #7d3d28}
-</style><style>.a-gate .in{position:relative;z-index:2}.lockers [open] summary,.lockers [open] summary:hover{transform:rotateY(-92deg);width:22px}.lockers [open] p{padding:20px 16px 16px 42px!important}</style></head>
+</style><style>.a-gate .in{position:relative;z-index:2}.lockers [open] summary,.lockers [open] summary:hover{transform:rotateY(-92deg);width:22px}.lockers [open] p{padding:20px 16px 16px 42px!important}</style><style>
+main section,main .card{overflow:clip!important}
+@supports(animation-timeline:view()){@media(prefers-reduced-motion:no-preference){
+@keyframes slant{from{clip-path:polygon(0 130px,100% 0,100% 100%,0 100%)}to{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}}
+@keyframes slant2{from{clip-path:polygon(0 0,100% 130px,100% 100%,0 100%)}to{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}}
+@keyframes widen{from{clip-path:inset(0 9% 0 9% round 48px)}to{clip-path:inset(0 0 0 0 round 0px)}}
+@keyframes arch{from{clip-path:ellipse(75% 88% at 50% 100%)}to{clip-path:ellipse(150% 150% at 50% 100%)}}
+@keyframes left{from{translate:-70px 0;opacity:0}}@keyframes right{from{translate:70px 0;opacity:0}}
+@keyframes rise{from{translate:0 80px;scale:.9;opacity:.15}}@keyframes pop{from{scale:.55;opacity:0}}
+.a-chart{animation:slant linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.a-desk{animation:widen linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.a-faq{animation:slant2 linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.a-gate{animation:arch linear both;animation-timeline:view();animation-range:entry 0px entry 320px}
+.a h2{animation:left linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.a-chart .w>p{animation:right linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.chart{animation:left linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.two>div:last-child{animation:right linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.a-desk .section-header{animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}#admissions-wizard{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.a-faq p a{animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.a-gate .in{animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}
+}}
+</style></head>
 <body class="pub">
 <a class="p-skip-link" href="#main">Skip to main content</a>
 <header class="p-site-nav" id="site-nav" role="banner">

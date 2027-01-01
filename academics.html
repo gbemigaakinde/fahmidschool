@@ -80,7 +80,19 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
 .bell button:before{content:"";position:absolute;inset:0 12px 20px;border-radius:60px 60px 8px 8px;background:radial-gradient(circle at 30% 25%,#fff3b0,#e0a92e 40%,#8a5a10)}
 .bell button:after{content:"";position:absolute;left:0;right:0;bottom:8px;height:20px;border-radius:50%;background:linear-gradient(90deg,#8a5a10,#ffe08a 35%,#8a5a10);box-shadow:0 14px 0 -2px #0000}
 @keyframes sway{0%,100%{rotate:5deg}50%{rotate:-5deg}}
-</style><style>.a-gate .in{position:relative;z-index:2}.lockers [open] summary,.lockers [open] summary:hover{transform:rotateY(-92deg);width:22px}.lockers [open] p{padding:20px 16px 16px 42px!important}</style><style>@media(max-width:760px){.lockers{grid-template-columns:1fr!important}.lockers details{min-height:190px!important}}</style></head>
+</style><style>.a-gate .in{position:relative;z-index:2}.lockers [open] summary,.lockers [open] summary:hover{transform:rotateY(-92deg);width:22px}.lockers [open] p{padding:20px 16px 16px 42px!important}</style><style>@media(max-width:760px){.lockers{grid-template-columns:1fr!important}.lockers details{min-height:190px!important}}</style><style>
+main section,main .card{overflow:clip!important}
+@supports(animation-timeline:view()){@media(prefers-reduced-motion:no-preference){
+@keyframes slant{from{clip-path:polygon(0 130px,100% 0,100% 100%,0 100%)}to{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}}
+@keyframes slant2{from{clip-path:polygon(0 0,100% 130px,100% 100%,0 100%)}to{clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}}
+@keyframes widen{from{clip-path:inset(0 9% 0 9% round 48px)}to{clip-path:inset(0 0 0 0 round 0px)}}
+@keyframes arch{from{clip-path:ellipse(75% 88% at 50% 100%)}to{clip-path:ellipse(150% 150% at 50% 100%)}}
+@keyframes left{from{translate:-70px 0;opacity:0}}@keyframes right{from{translate:70px 0;opacity:0}}
+@keyframes rise{from{translate:0 80px;scale:.9;opacity:.15}}@keyframes pop{from{scale:.55;opacity:0}}
+.lock{animation:slant linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.board{animation:widen linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.book{animation:slant2 linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.dusk{animation:arch linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.report{animation:slant linear both;animation-timeline:view();animation-range:entry 0px entry 320px}.bell{animation:widen linear both;animation-timeline:view();animation-range:entry 0px entry 320px}
+.b h2{animation:left linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.found .two p{animation:left linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.b .w>p{animation:right linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.lockers details:nth-child(odd){animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.lockers details:nth-child(even){animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.blocks label:nth-child(odd){animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.blocks label:nth-child(even){animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.ex{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.clock{animation:pop linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.dusk dt,.dusk dd{animation:right linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.card{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.row>div{animation:left linear both;animation-timeline:view();animation-range:entry 0% cover 28%}.bell>div{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}
+}}
+</style></head>
 <body class="pub">
 <a class="p-skip-link" href="#main">Skip to main content</a>
 <header class="p-site-nav" id="site-nav" role="banner">
