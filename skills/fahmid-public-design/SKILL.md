@@ -23,7 +23,7 @@ Premium, professional, specific to this school. No page may look plain, and no p
 
 # Every page is its own design
 - Share colours, fonts, header, drawer and footer. Do NOT reuse the home page's section designs (pour, paper book, programme cards, photo reel) on other pages.
-- Each section behaves like something that fits its content. About uses: a folded letter, a signboard that is renamed, flash cards, a pinned note and door signs, a chalkboard, a certificate stamp, a tear-off slip. Other pages need their own.
+- Each section behaves like something that fits its content. About uses: a folded letter with a hopping 3D pupil, a signboard that is renamed, value cards that swing open, a pinned note joined to cards by ropes, 3D rooms that build on scroll, a company registration card. Other pages need their own.
 - Interaction must serve the purpose (choose, compare, reveal, turn, find), work by touch, mouse and keyboard, and never hide information needed to act.
 
 # Look
