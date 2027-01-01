@@ -828,11 +828,75 @@ function publicSlides() {
   schedule();
 }
 
-/* About page: signboard, flash cards, chalkboard and stamp */
-function publicAbout() {
-  var all = function (q) { return [].slice.call(document.querySelectorAll(q)); }, one = function (q) { return document.querySelector(q); };
+/* A tiny pupil, ray-marched in its own small canvas, that hops along the mission and vision words */
+function publicDoll(host) {
+  var c = document.createElement('canvas'), gl = c.getContext('webgl');
+  if (!gl) return;
+  var spans = [];
+  [].forEach.call(host.querySelectorAll('.p-sheet p'), function (p) {
+    p.innerHTML = p.textContent.trim().split(/\s+/).map(function (w) { return '<span>' + w + '</span>'; }).join(' ');
+    spans = spans.concat([].slice.call(p.children));
+  });
+  var pr = gl.createProgram();
+  function sh(t, s) { var x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); gl.attachShader(pr, x); }
+  sh(gl.VERTEX_SHADER, 'attribute vec2 a;varying vec2 v;void main(){v=a;gl_Position=vec4(a,0.,1.);}');
+  sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec2 v;uniform float yaw,air;' +
+    'float cap(vec3 p,vec3 a,vec3 b,float r){vec3 d=p-a,e=b-a;return length(d-e*clamp(dot(d,e)/dot(e,e),0.,1.))-r;}' +
+    'vec2 m(vec2 a,vec2 b){return a.x<b.x?a:b;}' +
+    'vec2 map(vec3 p){float c=cos(yaw),s=sin(yaw);p.xz=mat2(c,-s,s,c)*p.xz;vec3 q=vec3(abs(p.x),p.y,p.z);' +
+    'vec2 r=vec2(length(p-vec3(0,.42,0))-.3,1.);' +
+    'r=m(r,vec2(max(length(p-vec3(0,.45,-.02))-.36,-(length(p-vec3(0,.39,.34))-.26)),2.));' +
+    'r=m(r,vec2(cap(p,vec3(0,.16,-.03),vec3(0,.02,-.03),.27),2.));' +
+    'float h=clamp((.12-p.y)/.55,0.,1.);r=m(r,vec2(max(length(p.xz)-(.18+.18*h),abs(p.y+.17)-.29),3.));' +
+    'r=m(r,vec2(cap(q,vec3(.2,.02,0),vec3(.4,-.22+air*.5,.02),.07),3.));' +
+    'r=m(r,vec2(cap(q,vec3(.13,-.45,0),vec3(.14,-.75+air*.18,air*.12),.08),4.));' +
+    'r=m(r,vec2(length(q-vec3(.1,.44,.29))-.04,4.));return r;}' +
+    'void main(){vec3 o=vec3(v.x*.72,v.y*.92,2.),d=vec3(0,0,-1);float t=0.;vec2 h;for(int i=0;i<44;i++){h=map(o+d*t);if(h.x<.004||t>4.)break;t+=h.x*.9;}' +
+    'if(h.x>.02){gl_FragColor=vec4(0);return;}vec3 p=o+d*t;vec2 e=vec2(.004,0);vec3 n=normalize(vec3(map(p+e.xyy).x-map(p-e.xyy).x,map(p+e.yxy).x-map(p-e.yxy).x,map(p+e.yyx).x-map(p-e.yyx).x));' +
+    'vec3 k=h.y<1.5?vec3(.55,.34,.22):h.y<2.5?vec3(.97,.97,.95):h.y<3.5?vec3(.09,.27,.5):vec3(.08,.08,.1);float l=max(dot(n,normalize(vec3(-.5,.6,.7))),0.);gl_FragColor=vec4(k*(.5+.62*l),1.);}');
+  gl.linkProgram(pr);
+  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
+  gl.useProgram(pr); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  var a = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+  var uy = gl.getUniformLocation(pr, 'yaw'), ua = gl.getUniformLocation(pr, 'air');
+  c.className = 'p-doll'; c.setAttribute('aria-hidden', 'true'); c.width = 88; c.height = 112; gl.viewport(0, 0, 88, 112);
+  host.appendChild(c);
+  var at = 0, hop = null, land = 0, yaw = 0, frame = 0, n = spans.length;
+  function goal() {
+    var top = spans[0].getBoundingClientRect().top, end = spans[n - 1].getBoundingClientRect().bottom;
+    return Math.round(Math.max(0, Math.min(1, (innerHeight * 0.6 - top) / Math.max(1, end - top))) * (n - 1));
+  }
+  function spot(i) { var r = spans[i].getBoundingClientRect(), o = host.getBoundingClientRect(); return { x: r.left - o.left + r.width / 2, y: r.top - o.top + r.height * 0.22 }; }
+  function tick(now) {
+    var want = goal();
+    if (!hop && want !== at) {   /* one word at a time; a fast scroll becomes one long leap */
+      var far = Math.abs(want - at) > 3;
+      hop = { from: at, to: far ? want : at + (want > at ? 1 : -1), t: now, d: far ? 420 : 190 };
+      spans[at].classList.remove('p-on');
+    }
+    var k = hop ? Math.min(1, (now - hop.t) / hop.d) : 0, a0 = spot(hop ? hop.from : at), b = hop ? spot(hop.to) : a0;
+    var x = a0.x + (b.x - a0.x) * k, rise = Math.sin(Math.PI * k), y = a0.y + (b.y - a0.y) * k - rise * (16 + Math.min(70, Math.abs(b.y - a0.y) * 0.3 + Math.abs(b.x - a0.x) * 0.08));
+    var face = hop ? Math.max(-0.9, Math.min(0.9, (b.x - a0.x) / 60)) : 0;
+    yaw += (face - yaw) * 0.18;
+    if (hop && k === 1) { at = hop.to; hop = null; land = now; }
+    if (!hop) spans[at].classList.add('p-on');
+    var squash = Math.max(0, 1 - (now - land) / 160) * 0.18;
+    c.style.transform = 'translate(' + (x - 16) + 'px,' + (y - 37) + 'px) scale(' + (1 + squash) + ',' + (1 - squash) + ')';
+    c.style.transformOrigin = '50% 100%';
+    gl.uniform1f(uy, yaw); gl.uniform1f(ua, rise); gl.drawArrays(gl.TRIANGLES, 0, 3);
+    frame = requestAnimationFrame(tick);
+  }
+  new IntersectionObserver(function (e) { cancelAnimationFrame(frame); if (e[0].isIntersecting) frame = requestAnimationFrame(tick); }).observe(host);
+}
 
-  /* the signboard takes the name the school had in the chapter being read */
+/* About page: signboard, values, roped leadership cards, rooms and registration card */
+function publicAbout() {
+  var all = function (q, r) { return [].slice.call((r || document).querySelectorAll(q)); }, one = function (q) { return document.querySelector(q); };
+  var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var clamp = function (v) { return Math.max(0, Math.min(1, v)); };
+  if (!calm) publicDoll(one('.p-letter'));
+
   var board = one('.p-sign-board'), past = one('.p-sign-old'), chapters = all('.p-chapters li'), shown = 0;
   function rename(n) {
     if (n === shown) return;
@@ -845,36 +909,94 @@ function publicAbout() {
     chapters.forEach(function (c, k) { c.classList.toggle('p-now', k === n); });
   }
   chapters[0].classList.add('p-now');
-  var reading = new IntersectionObserver(function (x) { x.forEach(function (e) { if (e.isIntersecting) rename(chapters.indexOf(e.target)); }); }, { rootMargin: '-55% 0px -40% 0px' });
-  chapters.forEach(function (c) { reading.observe(c); });
 
-  /* flash cards: the top card goes to the back */
-  var deck = one('.p-deck'), start = null, moving = false;
-  function next(side) {
-    if (moving) return;
-    moving = true;
-    var top = deck.firstElementChild;
-    top.style.transform = 'translateX(' + side * 110 + '%) rotate(' + side * 14 + 'deg)';
-    setTimeout(function () { deck.appendChild(top); top.style.transform = ''; moving = false; }, 380);
+  /* rooms: little buildings made of boxes; they rise and turn with the page */
+  function box(room, x, y, z, w, d, h, col) {
+    var g = document.createElement('i');
+    g.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + d + 'px;transform:translateZ(' + z + 'px)';
+    [[0, 0, w, d, 'translateZ(' + h + 'px)', 1.08], [0, d, w, h, 'rotateX(90deg)', 0.9], [0, 0, w, h, 'rotateX(90deg)', 0.8], [w, 0, h, d, 'rotateY(-90deg)', 0.72], [0, 0, h, d, 'rotateY(-90deg)', 0.85]].forEach(function (f) {
+      var s = document.createElement('b');
+      s.style.cssText = 'left:' + f[0] + 'px;top:' + f[1] + 'px;width:' + f[2] + 'px;height:' + f[3] + 'px;transform:' + f[4] + ';--c:' + col + ';filter:brightness(' + f[5] + ')';
+      g.appendChild(s);
+    });
+    room.appendChild(g);
   }
-  one('.p-next').onclick = function () { next(1); };
-  deck.addEventListener('pointerdown', function (e) { start = e.clientX; });
-  deck.addEventListener('pointercancel', function () { start = null; });
-  deck.addEventListener('pointerup', function (e) { if (start !== null) next(e.clientX - start < -20 ? -1 : 1); start = null; });
+  var isos = all('.p-iso');
+  isos.forEach(function (el, k) {
+    box(el, 0, 0, -12, 300, 300, 12, ['#d9b07c', '#9c6b43', '#6fae62', '#c9c3b5'][k]);
+    if (k < 2) { box(el, 0, 0, 0, 300, 10, 120, '#e8f0f7'); box(el, 0, 10, 0, 10, 290, 120, '#cfdceb'); }
+    var i, j;
+    if (k === 0) { box(el, 70, 10, 45, 160, 6, 60, '#1f4437'); for (i = 0; i < 2; i++) for (j = 0; j < 3; j++) { box(el, 45 + j * 85, 100 + i * 90, 0, 55, 34, 30, '#a9764a'); box(el, 60 + j * 85, 145 + i * 90, 0, 24, 22, 18, '#16467f'); } }
+    if (k === 1) { for (i = 0; i < 3; i++) { box(el, 30 + i * 90, 12, 0, 70, 26, 100, '#7a4a2a'); for (j = 0; j < 12; j++) box(el, 34 + i * 90 + (j % 4) * 16, 36, 10 + Math.floor(j / 4) * 30, 12, 8, 22, ['#b81f2d', '#16467f', '#d9a32a', '#2f9a6c'][(i + j) % 4]); } box(el, 90, 140, 0, 130, 70, 28, '#a9764a'); box(el, 105, 230, 0, 40, 40, 16, '#b81f2d'); box(el, 175, 230, 0, 40, 40, 16, '#16467f'); }
+    if (k === 2) { box(el, 50, 50, 0, 60, 60, 80, '#b81f2d'); for (i = 0; i < 8; i++) box(el, 110 + i * 18, 65, 0, 20, 30, 74 - i * 9, '#f2c14e'); box(el, 60, 220, 0, 10, 10, 90, '#16467f'); box(el, 200, 220, 0, 10, 10, 90, '#16467f'); box(el, 60, 220, 90, 150, 10, 8, '#16467f'); box(el, 120, 220, 30, 34, 10, 5, '#b81f2d'); box(el, 240, 180, 0, 32, 32, 32, '#d9a32a'); }
+    if (k === 3) { for (i = 0; i < 15; i++) { if (i < 5 || i > 9) box(el, 8 + i * 20, 270, 0, 6, 6, 60, '#0d2c52'); box(el, 8, 8 + i * 18, 0, 6, 6, 60, '#0d2c52'); } box(el, 100, 262, 0, 16, 22, 92, '#b81f2d'); box(el, 196, 262, 0, 16, 22, 92, '#b81f2d'); box(el, 118, 272, 6, 76, 5, 60, '#16467f'); box(el, 70, 60, 0, 170, 110, 80, '#f2ede2'); box(el, 62, 52, 80, 186, 126, 14, '#b81f2d'); box(el, 225, 225, 0, 45, 45, 60, '#e8f4fa'); }
+  });
 
-  var tabs = all('.p-tabs button'), panes = all('.p-pane');
-  function open(n) {
-    tabs.forEach(function (t, k) { t.setAttribute('aria-selected', k === n); t.tabIndex = k === n ? 0 : -1; panes[k].classList.toggle('p-on', k === n); });
+  /* one scroll pass drives the sign, the value cards and the rooms; it reads positions, so any speed lands right */
+  var vals = all('.p-vals li'), queued = 0;
+  function scrolled() {
+    queued = 0;
+    var h = innerHeight, now = 0;
+    chapters.forEach(function (c, k) { if (c.getBoundingClientRect().top < h * 0.55) now = k; });
+    rename(now);
+    if (calm) return;
+    var end = scrollY + h >= document.documentElement.scrollHeight - 2;
+    vals.forEach(function (li) { li.style.setProperty('--r', end ? 1 : clamp((h * 0.94 - li.getBoundingClientRect().top) / (h * 0.32)).toFixed(3)); });
+    isos.forEach(function (el) {
+      var r = el.parentNode.getBoundingClientRect();
+      el.style.setProperty('--s', (clamp((h - r.top) / (h + r.height)) - 0.5).toFixed(3));
+      var up = clamp((h - r.top) / (r.height * 0.9));
+      all('i', el).forEach(function (b, n) { if (n) b.style.scale = '1 1 ' + Math.max(0.02, up).toFixed(2); });
+    });
   }
-  tabs.forEach(function (t, k) {
-    t.onclick = function () { open(k); };
-    t.onkeydown = function (e) { var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { var n = (k + d + tabs.length) % tabs.length; open(n); tabs[n].focus(); } };
-  });
-  open(0);
+  function queue() { if (!queued) queued = requestAnimationFrame(scrolled); }
+  addEventListener('scroll', queue, { passive: true }); addEventListener('resize', queue); scrolled();
 
-  all('.p-chalk, .p-cert').forEach(function (el) {
-    new IntersectionObserver(function (x, o) { if (x[0].isIntersecting) { el.classList.add('p-seen'); o.disconnect(); } }, { threshold: 0.4 }).observe(el);
+  /* ropes join the cards; cursor, finger and phone tilt all push them the same way */
+  var wall = one('.p-board'), svg = one('.p-ropes'), cards = [one('.p-note')].concat(all('.p-door')), regcard = one('.p-regcard');
+  var aim = { x: 0, y: 0 }, pos = cards.map(function () { return { x: 0, y: 0, vx: 0, vy: 0 }; }), frame = 0, live = false;
+  var ropes = [0, 1].map(function () {
+    return [['#0006', 15, ''], ['#5e4020', 12, ''], ['#c3955c', 8, ''], ['#f1d5a2', 7, '2 9'], ['#7b5530', 7, '1 10']].map(function (s) {
+      var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('stroke', s[0]); p.setAttribute('stroke-width', s[1]); if (s[2]) p.setAttribute('stroke-dasharray', s[2]);
+      svg.appendChild(p); return p;
+    });
   });
+  function draw() {
+    var o = wall.getBoundingClientRect(), r = cards.map(function (c) { var q = c.getBoundingClientRect(); return { x: q.left - o.left, y: q.top - o.top, w: q.width, h: q.height }; });
+    var narrow = innerWidth <= 900;
+    ropes.forEach(function (set, k) {
+      var from = narrow ? r[k] : r[0], to = r[k + 1];
+      var ax = from.x + from.w * (narrow ? 0.5 : (k ? 0.75 : 0.25)), ay = from.y + from.h - 10, bx = to.x + to.w / 2, by = to.y + 10;
+      var sag = (by - ay) * 0.55, sway = pos[k + 1].vx * 9;
+      var d = 'M' + ax + ' ' + ay + 'C' + (ax + sway) + ' ' + (ay + sag) + ' ' + (bx + sway) + ' ' + (by - sag) + ' ' + bx + ' ' + by;
+      set.forEach(function (p, n) { p.setAttribute('d', d); if (!n) p.setAttribute('transform', 'translate(6 8)'); });
+    });
+  }
+  function swing() {
+    cards.forEach(function (c, k) {
+      var p = pos[k], depth = k ? 22 : 12;
+      p.vx = (p.vx + (aim.x * depth - p.x) * 0.05) * 0.88; p.vy = (p.vy + (aim.y * depth * 0.7 - p.y) * 0.05) * 0.88;
+      p.x += p.vx; p.y += p.vy;
+      c.style.transform = 'translate(' + p.x.toFixed(2) + 'px,' + p.y.toFixed(2) + 'px) rotate(' + ((k ? p.x * 0.12 : -1.5 + p.x * 0.2)).toFixed(2) + 'deg)';
+    });
+    draw();
+    if (live) frame = requestAnimationFrame(swing);
+  }
+  function point(x, y) {
+    if (calm) return;
+    aim.x = Math.max(-1, Math.min(1, x)); aim.y = Math.max(-1, Math.min(1, y));
+    regcard.style.setProperty('--tx', aim.x.toFixed(2)); regcard.style.setProperty('--ty', aim.y.toFixed(2));
+  }
+  var fromXY = function (x, y) { point(x / innerWidth * 2 - 1, y / innerHeight * 2 - 1); };
+  addEventListener('pointermove', function (e) { fromXY(e.clientX, e.clientY); }, { passive: true });
+  ['touchstart', 'touchmove'].forEach(function (t) { addEventListener(t, function (e) { fromXY(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true }); });
+  var rest = null;
+  function tilt(e) { if (e.gamma === null) return; if (!rest) rest = { g: e.gamma, b: e.beta }; point((e.gamma - rest.g) / 22, (e.beta - rest.b) / 22); }
+  addEventListener('deviceorientation', tilt);
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) wall.addEventListener('click', function () { DeviceOrientationEvent.requestPermission().catch(function () {}); }, { once: true });
+  if (calm) { draw(); addEventListener('resize', draw); document.fonts.ready.then(draw); return; }
+  new IntersectionObserver(function (e) { live = e[0].isIntersecting; cancelAnimationFrame(frame); if (live) swing(); }).observe(wall);
 }
 
 function initPublicPage() {
