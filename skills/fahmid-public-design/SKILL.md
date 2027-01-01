@@ -1,43 +1,41 @@
 ---
 name: fahmid-public-design
-description: Design rules for Fahmid School PUBLIC pages (home, about, academics, admissions, school life, gallery, news, contact, policy). Read before any layout, style, motion, transition or copy change to them, and before removing AI-looking design. Never for portal or staff pages.
+description: Mandatory design rules for every Fahmid School PUBLIC page (home, about, academics, admissions, school life, gallery, news, contact, policy). Read fully before any layout, style, motion, copy or redesign work on them, including removing AI-looking design. Never for portal or staff pages.
 ---
-# The standard
-Premium, professional, calm. Every element must look chosen for this school. index.html is the reference: copy its decisions before inventing new ones. If something could sit on any template site, redo it.
+# Standard
+Premium, professional, specific to this school. No page may look plain, and no page may look AI-generated or like a template. This applies to every agent, including Claude.
 
-# Scope
-- Public pages only. Use styles.css (rules under body.pub, classes prefixed p-) and script.js (initPublicPage). No new code files. Private pages must look and behave exactly as before.
-- Change only what was asked or what is broken. Do not restructure working sections.
+# Shared by every public page (copy exactly from index.html)
+- Header, side drawer and footer (including the FAHMID wordmark). Same markup, same classes.
+- Current page: a span with class p-here and aria-current="page" (not a link) in the footer links and in the drawer, shown as a paper slip with a turned corner. The desktop top nav keeps its gliding highlight. No explanatory text.
 
-# Colour
-Blue #16467f (brand, controls), deep #0d2c52 (headings, dark bands), crest red #b81f2d (the apply action only), sky #e8f4fa, tint #e9f0f8 (hover and selection), ink #1d242c, grey #56606b, line #d9dee4, white.
+# Hero (all pages except home)
+- Keep each page's current hero text and structure: breadcrumb, heading, one line.
+- Pictures and animation are those of the sign-in page on a phone, on phones AND desktop: its six photographs, grayscale, faint (0.24 phone, about 0.42 desktop), 6s hold, 1.8s cross-fade, focus 50% 30%.
+- On desktop the photographs sit in a 4:3 frame on the right that fades into the background, so faces are never sliced. Use .p-phero and .p-slides and publicSlides().
 
-# Type and layout
-- Source Serif 4 headings, Source Sans 3 text. H1 40-60px (hero may go to 88px), H2 30-40px, H3 22px, body 17px/1.6, line under 68 characters, sentence case.
-- 8px steps. Sections 96px desktop, 64px mobile. Width 1160px, gutter 24px. Radius 4px. Controls at least 44px. Side drawer below 1100px.
-- Text needs a clear order: title, supporting detail, body, action. Never set all of them in one colour and weight.
-- Actions must look like buttons. One primary action per area.
+# Before designing any page (in this order)
+1. Research on the web, for that page's purpose: layouts, effects, section transitions, motion, scroll events, paper effects and the types of each. Do not design from memory.
+2. State the decision for each section: the idea, why it suits the content, the interaction.
+3. Unslop: go through the existing page section by section, list every AI or template sign, remove it.
+4. Rearchitect each section. Do not restyle the old structure.
+5. Build, screenshot at 1440 and 390, test every interaction.
+
+# Every page is its own design
+- Share colours, fonts, header, drawer and footer. Do NOT reuse the home page's section designs (pour, paper book, programme cards, photo reel) on other pages.
+- Each section behaves like something that fits its content. About uses: a folded letter, a signboard that is renamed, flash cards, a pinned note and door signs, a chalkboard, a certificate stamp, a tear-off slip. Other pages need their own.
+- Interaction must serve the purpose (choose, compare, reveal, turn, find), work by touch, mouse and keyboard, and never hide information needed to act.
+
+# Look
+- Blue #16467f, deep #0d2c52, crest red #b81f2d (apply action, small marks), sky #e8f4fa, ink #1d242c, grey #56606b. Materials (paper, chalkboard green, wood frame) are welcome when they belong to the object.
+- Source Serif 4 headings, Source Sans 3 text. Body 17px or more, radius 4px, controls 48px, width 1160px.
 
 # Motion
-Motion explains a change. It is never decoration.
-- Easing: cubic-bezier(.65,0,.15,1) for things that travel, cubic-bezier(.2,.7,.2,1) for things that arrive. Hover 200-300ms, selection 450-650ms, page change about 800ms.
-- Selection glides: one indicator moves between options (nav highlight, stage selector). Do not fade one out and another in. Things that move together share one timeline.
-- Page change: native view transition, the old page turns like a book leaf. No loader screens, logos, slogans or artificial delay. Each public page opts in with the small style tag in its head.
-- Scroll: never pin or hijack it. Sections scroll normally.
-- Performance: animate transform, opacity and clip-path. Stop canvases and loops that are off screen. Lazy load images below the fold, serve sized WebP with srcset.
-- Signature pieces already in use (keep, do not multiply): hero pour with 3D objects, paper testimonial book, drifting photo reel, footer wordmark.
-- Always honour prefers-reduced-motion.
+- Scroll-linked effects use CSS view timelines with a finished static state as fallback. Never pin or hijack scroll.
+- Animate transform, opacity, clip-path. No loader screens or artificial delay. Honour prefers-reduced-motion.
 
-# Controls
-Carousel and media controls are line icons (1.75 stroke) in 48px square buttons with aria-label and title. No "1 of 5" counters or "Pause photos" text buttons. Actions such as Apply keep words.
+# AI signs to remove
+Rows of identical icon cards, icons in circles, eyebrow labels, short divider bars, side stripes, gradient text or glows, glass blur, pill badges, everything centred, the same block rhythm repeated, pages of plain text with rules between, count-ups, fade-up on every block, letter avatars, arrows on links, em dashes, vague slogans, invented facts, names or figures.
 
-# Signs of AI or template design: avoid, and remove on sight
-- Eyebrow labels, tracked all-caps, one coloured or italic word in a headline.
-- Accent bars, side stripes, underlines that grow under nav links or buttons. (Underlines on links inside body text are correct and stay.)
-- Gradient washes, glows, blobs, glass blur, pill badges, emoji, decorative icons, star rows, letter avatars.
-- Rows of identical rounded cards with soft shadows for plain text.
-- Fade-and-slide on every block, hover lift on every card, buttons that chase the cursor in new work, loader screens.
-- Arrows appended to text links, em dashes and filler copy, slogans, invented facts or figures.
-
-# Before finishing
-Screenshot with headless Chromium at 1440 and 390. Check: no sideways scroll, no broken images, no console errors, menu works, hover and selected states, keyboard focus visible, reduced motion. State plainly what was not tested.
+# Finish
+Report what was tested and what was not. Change only the pages asked for.
