@@ -1167,6 +1167,94 @@ function publicAbout() {
   new IntersectionObserver(function (e) { live = e[0].isIntersecting; cancelAnimationFrame(frame); frame = 0; if (live) swing(); }).observe(wall);
 }
 
+/* Contact page: copy buttons, the letter form, live office hours and the map */
+function publicContact() {
+  var one = function (q) { return document.querySelector(q); }, all = function (q) { return [].slice.call(document.querySelectorAll(q)); };
+
+  function copy(text, done) {
+    var fail = function () { done(false); };
+    if (!navigator.clipboard) return fail();
+    navigator.clipboard.writeText(text).then(function () { done(true); }, fail);
+  }
+  all('[data-copy]').forEach(function (b) {
+    var label = b.textContent, timer;
+    b.addEventListener('click', function () {
+      copy(b.dataset.copy, function (ok) {
+        b.textContent = ok ? 'Copied' : 'Could not copy';
+        one('.p-copied').textContent = ok ? 'Copied ' + b.dataset.copy : '';
+        clearTimeout(timer); timer = setTimeout(function () { b.textContent = label; }, 2200);
+      });
+    });
+  });
+  /* a tapped strip tears downwards, then hangs back in place; the link itself is never delayed */
+  all('.p-tear').forEach(function (a) {
+    a.addEventListener('click', function () { a.classList.remove('p-torn'); void a.offsetWidth; a.classList.add('p-torn'); });
+    a.addEventListener('animationend', function () { a.classList.remove('p-torn'); });
+  });
+
+  var form = one('.p-paper'), posted = one('.p-posted'), wrong = one('.p-wrong'), message = '';
+  function check() {
+    var bad = [];
+    ['name', 'email', 'message'].forEach(function (n) {
+      var el = form.elements[n], ok = el.value.trim() !== '' && el.checkValidity();
+      el.setAttribute('aria-invalid', !ok);
+      if (!ok) bad.push({ el: el, say: { name: 'your name', email: 'a valid email address', message: 'your message' }[n] });
+    });
+    var chosen = form.querySelector('[name=topic]:checked'), topics = form.querySelector('.p-topics');
+    topics.classList.toggle('p-missing', !chosen);
+    if (!chosen) bad.splice(bad.length && bad[bad.length - 1].el.name === 'message' ? bad.length - 1 : bad.length, 0, { el: form.querySelector('[name=topic]'), say: 'what it is about' });
+    wrong.textContent = bad.length ? 'Please add ' + bad.map(function (b) { return b.say; }).join(', ').replace(/, ([^,]*)$/, ' and $1') + '.' : '';
+    if (bad.length) bad[0].el.focus();
+    return !bad.length;
+  }
+  function send(via) {
+    if (!check()) return;
+    var v = function (n) { return form.elements[n].value.trim(); };
+    var topic = form.querySelector('[name=topic]:checked').dataset.label;
+    message = ['New enquiry from the Fahmid School website', '', 'Name: ' + v('name'), 'Phone: ' + (v('phone') || 'Not provided'), 'Email: ' + v('email'), 'Subject: ' + topic, '', 'Message:', v('message')].join('\n');
+    var text = encodeURIComponent(message), app;
+    if (via === 'whatsapp') { app = 'WhatsApp'; window.open('https://wa.me/2348061427297?text=' + text, '_blank', 'noopener'); }
+    else if (via === 'email') { app = 'your email app'; location.href = 'mailto:fahmidschool@gmail.com?subject=' + encodeURIComponent('Website enquiry: ' + topic) + '&body=' + text; }
+    else { app = 'your messages app'; location.href = 'sms:+2348061427297' + (/iPad|iPhone|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + text; }
+    posted.style.minHeight = form.offsetHeight + 'px';
+    form.hidden = true; posted.hidden = false;
+    one('.p-posted-note').textContent = 'Your message is not sent yet. Press send in ' + app + '. If nothing opened, copy the message and send it to 0806 142 7297 or fahmidschool@gmail.com.';
+    var h = posted.querySelector('h3'); h.focus({ preventScroll: true }); posted.scrollIntoView({ block: 'nearest' });
+  }
+  form.addEventListener('submit', function (e) { e.preventDefault(); send('email'); });
+  all('.p-paper [data-via]').forEach(function (b) { if (b.type === 'button') b.addEventListener('click', function () { send(b.dataset.via); }); });
+  form.addEventListener('input', function (e) {
+    e.target.removeAttribute('aria-invalid');
+    if (e.target.name === 'topic') form.querySelector('.p-topics').classList.remove('p-missing');
+  });
+  one('[data-back]').addEventListener('click', function () { posted.hidden = true; form.hidden = false; form.elements.message.focus(); });
+  var again = one('[data-copy-message]');
+  again.addEventListener('click', function () { copy(message, function (ok) { again.textContent = ok ? 'Copied' : 'Could not copy'; setTimeout(function () { again.textContent = 'Copy the message'; }, 2200); }); });
+
+  /* office hours, always read in Lagos time whatever the visitor's clock says */
+  function hours() {
+    var part = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach(function (p) { part[p.type] = p.value; });
+    var day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(part.weekday), mins = part.hour * 60 + +part.minute, week = day > 0 && day < 6;
+    /* public holidays with a fixed date; Eid and Easter move, so the note under the table covers them */
+    var holiday = ['1/1', '1/5', '12/6', '1/10', '25/12', '26/12'].indexOf(+part.day + '/' + +part.month) > -1;
+    var say = holiday ? 'Today is a public holiday. Please call before you come.'
+      : week && mins >= 480 && mins < 960 ? 'Within office hours now, until 4:00 PM.'
+      : week && mins < 480 ? 'Closed now. Opens at 8:00 AM today.'
+      : day === 6 ? 'Saturday visits are by appointment.'
+      : 'Closed now. Opens ' + (day >= 1 && day <= 4 ? 'tomorrow' : 'on Monday') + ' at 8:00 AM.';
+    one('.p-open-now').textContent = say;
+    all('.p-board-hours tr').forEach(function (r) { r.classList.toggle('p-today', +r.dataset.day === day); });
+  }
+  hours(); setInterval(hours, 60000);
+
+  /* the map only takes over the finger or wheel after it is tapped */
+  var shield = one('.p-shield'), map = one('.p-map');
+  shield.addEventListener('click', function () { shield.hidden = true; one('.p-map iframe').focus(); });
+  map.addEventListener('pointerleave', function () { shield.hidden = false; });
+  new IntersectionObserver(function (e) { if (!e[0].isIntersecting) shield.hidden = false; }).observe(map);
+}
+
 function initPublicPage() {
   var toggle = document.getElementById('nav-toggle');
   var menu = document.getElementById('nav-mobile-menu');
@@ -1222,7 +1310,7 @@ function initPublicPage() {
   var mouse = matchMedia('(pointer: fine)').matches;
   function add(tag, cls, parent) { var e = document.createElement(tag); e.className = cls; if (parent) parent.appendChild(e); return e; }
   function clamp(v) { return Math.max(0, Math.min(1, v)); }
-  if (!$('.p-hero')) { publicSlides(); publicWordmark(); publicAbout(); return; }
+  if (!$('.p-hero')) { publicSlides(); publicWordmark(); if ($('.p-letter')) publicAbout(); if ($('.p-notice')) publicContact(); return; }
 
   /* headlines rise word by word */
   all('main h2:not(.p-deep h2)').forEach(function (h) {
