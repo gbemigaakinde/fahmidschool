@@ -828,34 +828,56 @@ function publicSlides() {
   schedule();
 }
 
-function initAbout() {
-  document.querySelectorAll('[data-pick]').forEach(function (box) {
-    var tabs = [].slice.call(box.querySelectorAll('[role=tab]')), panes = box.querySelectorAll('.ab-pane'), road = box.querySelector('.ab-road');
-    function show(n) {
-      tabs.forEach(function (t, i) { t.setAttribute('aria-selected', i === n); t.tabIndex = i === n ? 0 : -1; });
-      panes.forEach(function (p, i) { p.hidden = i !== n; });
-      if (road) road.style.setProperty('--i', n);
-    }
-    tabs.forEach(function (t, i) {
-      t.onclick = function () { show(i); };
-      t.onkeydown = function (e) {
-        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-        if (d) { var n = (i + d + tabs.length) % tabs.length; show(n); tabs[n].focus(); }
-      };
-    });
-    show(0);
-  });
-  var tilt = document.querySelector('.ab-tilt');
-  if (tilt && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    tilt.parentNode.parentNode.addEventListener('pointermove', function (e) {
-      tilt.style.setProperty('--ry', (e.clientX / innerWidth - .5) * 18 + 'deg');
-      tilt.style.setProperty('--rx', (.5 - e.clientY / innerHeight) * 12 + 'deg');
-    });
+/* About page: signboard, flash cards, chalkboard and stamp */
+function publicAbout() {
+  var all = function (q) { return [].slice.call(document.querySelectorAll(q)); }, one = function (q) { return document.querySelector(q); };
+
+  /* the signboard takes the name the school had in the chapter being read */
+  var board = one('.p-sign-board'), past = one('.p-sign-old'), chapters = all('.p-chapters li'), shown = 0;
+  function rename(n) {
+    if (n === shown) return;
+    shown = n;
+    var name = chapters[n].dataset.name, earlier = [];
+    chapters.slice(1, n).forEach(function (c) { var o = c.dataset.name; if (o !== name && earlier.indexOf(o) < 0) earlier.push(o); });
+    if (n === chapters.length - 1) earlier.push('Fahmid Kiddies Academy');
+    board.innerHTML = '<span>' + name + '</span>';
+    past.innerHTML = earlier.map(function (e) { return '<li>' + e + '</li>'; }).join('');
+    chapters.forEach(function (c, k) { c.classList.toggle('p-now', k === n); });
   }
+  chapters[0].classList.add('p-now');
+  var reading = new IntersectionObserver(function (x) { x.forEach(function (e) { if (e.isIntersecting) rename(chapters.indexOf(e.target)); }); }, { rootMargin: '-55% 0px -40% 0px' });
+  chapters.forEach(function (c) { reading.observe(c); });
+
+  /* flash cards: the top card goes to the back */
+  var deck = one('.p-deck'), start = null, moving = false;
+  function next(side) {
+    if (moving) return;
+    moving = true;
+    var top = deck.firstElementChild;
+    top.style.transform = 'translateX(' + side * 110 + '%) rotate(' + side * 14 + 'deg)';
+    setTimeout(function () { deck.appendChild(top); top.style.transform = ''; moving = false; }, 380);
+  }
+  one('.p-next').onclick = function () { next(1); };
+  deck.addEventListener('pointerdown', function (e) { start = e.clientX; });
+  deck.addEventListener('pointercancel', function () { start = null; });
+  deck.addEventListener('pointerup', function (e) { if (start !== null) next(e.clientX - start < -20 ? -1 : 1); start = null; });
+
+  var tabs = all('.p-tabs button'), panes = all('.p-pane');
+  function open(n) {
+    tabs.forEach(function (t, k) { t.setAttribute('aria-selected', k === n); t.tabIndex = k === n ? 0 : -1; panes[k].classList.toggle('p-on', k === n); });
+  }
+  tabs.forEach(function (t, k) {
+    t.onclick = function () { open(k); };
+    t.onkeydown = function (e) { var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { var n = (k + d + tabs.length) % tabs.length; open(n); tabs[n].focus(); } };
+  });
+  open(0);
+
+  all('.p-chalk, .p-cert').forEach(function (el) {
+    new IntersectionObserver(function (x, o) { if (x[0].isIntersecting) { el.classList.add('p-seen'); o.disconnect(); } }, { threshold: 0.4 }).observe(el);
+  });
 }
 
 function initPublicPage() {
-  initAbout();
   var toggle = document.getElementById('nav-toggle');
   var menu = document.getElementById('nav-mobile-menu');
   var shade = document.getElementById('nav-overlay');
@@ -910,7 +932,7 @@ function initPublicPage() {
   var mouse = matchMedia('(pointer: fine)').matches;
   function add(tag, cls, parent) { var e = document.createElement(tag); e.className = cls; if (parent) parent.appendChild(e); return e; }
   function clamp(v) { return Math.max(0, Math.min(1, v)); }
-  if (!$('.p-hero')) { publicSlides(); publicWordmark(); return; }
+  if (!$('.p-hero')) { publicSlides(); publicWordmark(); publicAbout(); return; }
 
   /* headlines rise word by word */
   all('main h2:not(.p-deep h2)').forEach(function (h) {
