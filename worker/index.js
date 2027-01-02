@@ -35,6 +35,7 @@ import { handleResultCheck, handleAdmissionLogin } from './result-check.js';
 import { handleStorage, archiveHelpers } from './storage.js';
 import { handleAnnouncements, runAnnouncementCron, runQueue } from './announcements.js';
 import { handleEmail } from './email/index.js';
+import { handlePasskey, sweepPasskeyChallenges } from './passkeys.js';
 
 const MAX_PAYMENT = 100000000;      // N100 million, a typing mistake guard
 const MAX_CHAIN = 15;               // never walk back more than 15 terms
@@ -86,6 +87,7 @@ export class AnnouncementScheduler {
 export default {
   // Cron job (see "triggers" in wrangler.jsonc): once a day at 7:00 AM Nigerian time.
   async scheduled(event, env, ctx) {
+    ctx.waitUntil(sweepPasskeyChallenges(env));
     ctx.waitUntil(runAnnouncementCron(env, announceDeps())
       .catch(e => console.error('Announcement cron error:', e && e.stack ? e.stack : e)));
   },
@@ -142,6 +144,11 @@ export default {
 
       if (path.indexOf('/announcements/') === 0 || path.indexOf('/push/') === 0) {
         return reply(200, await handleAnnouncements(env, request, body, announceDeps(), path, ctx));
+      }
+
+      // Face ID / fingerprint sign-in for teachers and admins (code is in worker/passkeys.js).
+      if (path.indexOf('/passkey/') === 0) {
+        return await handlePasskey(request, path, env, body, headers, { verifyIdToken });
       }
 
       if (path.indexOf('/email/') === 0) {
