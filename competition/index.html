@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+    <script src="/js/actions.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Fahmid Nursery &amp; Primary School – Inter-Class Mathematics Competition</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -53,7 +54,7 @@
         <span id="idle-ticker">Sharpening minds · Celebrating excellence</span>
         &nbsp;<span class="blink-bar">|</span>
       </div>
-      <button class="btn-primary idle-start" onclick="App.startCompetition()">
+      <button class="btn-primary idle-start" data-on-click="App.startCompetition">
         <i class="fas fa-play-circle"></i> Begin Competition
       </button>
     </div>
@@ -72,7 +73,7 @@
   <div id="screen-setup" class="screen">
     <div class="setup-wrap">
       <div class="setup-header">
-        <button class="btn-ghost btn-sm" onclick="App.goIdle()"><i class="fas fa-arrow-left"></i> Back</button>
+        <button class="btn-ghost btn-sm" data-on-click="App.goIdle"><i class="fas fa-arrow-left"></i> Back</button>
         <h2 class="setup-title">Competition Setup</h2>
         <div></div>
       </div>
@@ -88,7 +89,7 @@
         </div>
 
         <div class="setup-actions">
-          <button class="btn-primary" onclick="App.beginGroupStage()">
+          <button class="btn-primary" data-on-click="App.beginGroupStage">
             <i class="fas fa-flag-checkered"></i> Start Group Stage
           </button>
         </div>
@@ -107,7 +108,7 @@
         <!-- Bracket SVG inserted by JS -->
       </div>
       <div class="bracket-actions">
-        <button class="btn-primary" id="bracket-proceed-btn" onclick="App.proceedFromBracket()">
+        <button class="btn-primary" id="bracket-proceed-btn" data-on-click="App.proceedFromBracket">
           <i class="fas fa-chevron-right"></i> Proceed to Next Round
         </button>
       </div>
@@ -130,7 +131,7 @@
       <div class="ready-instruction" id="ready-instruction">Get ready — your question is coming up!</div>
       <div class="ready-q-info" id="ready-q-info" style="font-size:13px;color:var(--grey-lt);font-family:var(--ff-mono)"></div>
       <div class="ready-countdown" id="ready-countdown">10</div>
-      <button class="btn-ghost btn-sm" onclick="ReadyScreen.skip()">
+      <button class="btn-ghost btn-sm" data-on-click="ReadyScreen.skip">
         <i class="fas fa-forward"></i> Ready — Show Question
       </button>
     </div>
@@ -208,7 +209,7 @@
       </div>
 
       <!-- Undo button — visible 5 seconds after any answer -->
-      <button id="undo-answer-btn" onclick="Match.undoLastAnswer()">
+      <button id="undo-answer-btn" data-on-click="Match.undoLastAnswer">
         <i class="fas fa-rotate-left"></i> Undo Answer
       </button>
 
@@ -263,7 +264,7 @@
         <div class="tb-question" id="tb-question-text">—</div>
         <div class="tb-input-row">
           <input type="text" id="tb-answer-input" class="tb-input" placeholder="Type your answer…" autocomplete="off">
-          <button class="btn-primary" onclick="App.submitTBAnswer()">
+          <button class="btn-primary" data-on-click="App.submitTBAnswer">
             <i class="fas fa-paper-plane"></i> Submit
           </button>
         </div>
@@ -286,7 +287,7 @@
       <div class="break-progress-track">
         <div class="break-progress-fill" id="break-progress-fill"></div>
       </div>
-      <button id="skip-break-btn" onclick="BreakCtrl.skip()">
+      <button id="skip-break-btn" data-on-click="BreakCtrl.skip">
         <i class="fas fa-forward-step"></i> Skip Break
       </button>
     </div>
@@ -313,7 +314,7 @@
           <div class="rsc-score" id="rsc-score-right">0</div>
         </div>
       </div>
-      <button class="btn-primary result-next-btn" id="result-next-btn" onclick="App.advanceAfterResult()">
+      <button class="btn-primary result-next-btn" id="result-next-btn" data-on-click="App.advanceAfterResult">
         <i class="fas fa-arrow-right"></i> Continue
       </button>
     </div>
@@ -337,7 +338,7 @@
       <div class="champ-name" id="champ-name">—</div>
       <div class="champ-class" id="champ-class">Primary —</div>
       <div class="champ-confetti" id="champ-confetti"></div>
-      <button class="btn-ghost champ-restart" onclick="App.restart()">
+      <button class="btn-ghost champ-restart" data-on-click="App.restart">
         <i class="fas fa-rotate-right"></i> New Competition
       </button>
     </div>
