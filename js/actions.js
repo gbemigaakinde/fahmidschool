@@ -138,7 +138,9 @@
 
   /** Arguments as an HTML-safe attribute value. */
   window.actArgs = function () {
-    return JSON.stringify(Array.prototype.slice.call(arguments))
+    // A missing value becomes an empty string, not the word "null".
+    var args = Array.prototype.map.call(arguments, function (a) { return a == null ? '' : a; });
+    return JSON.stringify(args)
       .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
       .replace(/</g, '&lt;').replace(/>/g, '&gt;');
   };
