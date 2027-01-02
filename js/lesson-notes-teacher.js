@@ -91,7 +91,7 @@ function _lnRenderShell(container) {
 
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--space-md); margin-bottom:var(--space-lg);">
         <h2 style="margin:0; font-size:var(--text-xl);">My Lesson Notes</h2>
-        <button class="btn btn-primary" onclick="lnOpenNewForm()" id="ln-new-btn">
+        <button class="btn btn-primary" data-on-click="lnOpenNewForm" id="ln-new-btn">
           + New Lesson Note
         </button>
       </div>
@@ -100,14 +100,14 @@ function _lnRenderShell(container) {
       <div class="form-row form-row-2" style="margin-bottom:var(--space-md);">
         <div class="form-group" style="margin-bottom:0;">
           <label for="ln-filter-term" style="font-size:var(--text-sm);">Filter by Term</label>
-          <select id="ln-filter-term" onchange="lnApplyFilters()">
+          <select id="ln-filter-term" data-on-change="lnApplyFilters">
             <option value="">All Terms</option>
             ${LN_TERMS.map(t => `<option value="${t}">${t}</option>`).join('')}
           </select>
         </div>
         <div class="form-group" style="margin-bottom:0;">
           <label for="ln-filter-status" style="font-size:var(--text-sm);">Filter by Status</label>
-          <select id="ln-filter-status" onchange="lnApplyFilters()">
+          <select id="ln-filter-status" data-on-change="lnApplyFilters">
             <option value="">All Statuses</option>
             <option value="draft">Draft</option>
             <option value="pending">Pending Approval</option>
@@ -256,7 +256,7 @@ async function _lnLoadNotesList() {
   } catch (err) {
     console.error('Error loading lesson notes:', err);
     listEl.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load lesson notes', desc: 'Check your connection and try again.',
-      action: { label: 'Try again', onclick: 'loadLessonNotesSection()' } });
+      action: { label: 'Try again', act: 'loadLessonNotesSection' } });
   }
 }
 
@@ -268,8 +268,8 @@ function _lnRenderNoteCards(notes, container) {
   if (notes.length === 0) {
     TeacherKit.paginate([], { key: 'notes' });
     container.innerHTML = TeacherKit.empty(_ln_allNotes.length
-      ? { art: 'search', title: 'No matching notes', desc: 'No lesson note matches these filters.', action: { label: 'Clear filters', onclick: 'lnClearFilters()' } }
-      : { art: 'notes', title: 'No lesson notes yet', desc: 'Write your first weekly note and submit it for approval.', action: { label: 'New lesson note', onclick: 'lnOpenNewForm()' } });
+      ? { art: 'search', title: 'No matching notes', desc: 'No lesson note matches these filters.', action: { label: 'Clear filters', act: 'lnClearFilters' } }
+      : { art: 'notes', title: 'No lesson notes yet', desc: 'Write your first weekly note and submit it for approval.', action: { label: 'New lesson note', act: 'lnOpenNewForm' } });
     return;
   }
 
@@ -296,9 +296,9 @@ function _lnRenderNoteCards(notes, container) {
 
     const actionButtons = `
       <div style="display:flex; gap:var(--space-sm); flex-wrap:wrap; margin-top:var(--space-md);">
-        ${canEdit   ? `<button class="btn btn-secondary btn-sm" onclick="lnOpenEditForm('${note.id}')">${_lnIcon('pencil')} Edit</button>` : ''}
-        ${canSubmit ? `<button class="btn btn-primary btn-sm"   onclick="lnSubmitNote('${note.id}')">${_lnIcon('send')} Submit</button>` : ''}
-        ${canPrint  ? `<button class="btn btn-sm" style="background:var(--color-gray-100); color:var(--color-gray-700);" onclick="lnPrintNote('${note.id}')">${_lnIcon('printer')} Print</button>` : ''}
+        ${canEdit   ? `<button class="btn btn-secondary btn-sm" data-on-click="lnOpenEditForm" data-args="${actArgs(note.id)}">${_lnIcon('pencil')} Edit</button>` : ''}
+        ${canSubmit ? `<button class="btn btn-primary btn-sm"   data-on-click="lnSubmitNote" data-args="${actArgs(note.id)}">${_lnIcon('send')} Submit</button>` : ''}
+        ${canPrint  ? `<button class="btn btn-sm" style="background:var(--color-gray-100); color:var(--color-gray-700);" data-on-click="lnPrintNote" data-args="${actArgs(note.id)}">${_lnIcon('printer')} Print</button>` : ''}
       </div>`;
 
     return `
@@ -537,7 +537,7 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
         <h2 style="margin:0; font-size:var(--text-xl); display:flex; align-items:center; gap:.5rem;">
           ${isNew ? _lnIcon('file-pen-line') + ' New Lesson Note' : _lnIcon('pencil') + ' Edit Lesson Note'}
         </h2>
-        <button class="btn btn-secondary btn-sm" onclick="lnCloseForm()">
+        <button class="btn btn-secondary btn-sm" data-on-click="lnCloseForm">
           ${_lnIcon('x')} Close
         </button>
       </div>
@@ -586,11 +586,11 @@ async function _lnRenderForm(container, existingData, defaultTerm) {
 
       <div style="display:flex; gap:var(--space-md); flex-wrap:wrap; margin-top:var(--space-xl); 
                   padding-top:var(--space-xl); border-top:1px solid var(--color-gray-200);">
-        <button class="btn btn-primary" id="ln-save-btn" onclick="lnSaveNote()">
+        <button class="btn btn-primary" id="ln-save-btn" data-on-click="lnSaveNote">
           ${_lnIcon('save')} Save Draft
         </button>
         <button class="btn" style="background:var(--color-gray-100); color:var(--color-gray-700);" 
-                onclick="lnCloseForm()">
+                data-on-click="lnCloseForm">
           Cancel
         </button>
       </div>
@@ -1215,7 +1215,7 @@ function _lnScrollToForm() {
 
 /* ============================================================
    GLOBAL EXPORTS
-   All functions called from HTML onclick="" must be on window.
+   All functions named in data-on-* attributes must be on window and listed in js/actions.js.
 ============================================================ */
 
 window.loadLessonNotesSection = loadLessonNotesSection;

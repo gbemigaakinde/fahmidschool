@@ -302,8 +302,8 @@ function buildCalendarSectionHTML() {
         </p>
       </div>
       <div class="section-actions">
-        <button type="button" class="btn btn-secondary" onclick="window.bringOverLastSessionCalendar(this)">Copy last session</button>
-        <button type="button" class="btn btn-secondary" onclick="window.exportCalendarCSV()">Export CSV</button>
+        <button type="button" class="btn btn-secondary" data-on-click="bringOverLastSessionCalendar" data-args='["$this"]'>Copy last session</button>
+        <button type="button" class="btn btn-secondary" data-on-click="exportCalendarCSV">Export CSV</button>
       </div>
     </div>
 
@@ -320,10 +320,10 @@ function buildCalendarSectionHTML() {
           <fieldset class="cx-types" role="radiogroup">
             <legend>Type <span class="required">*</span></legend>
             <div class="cx-type-row">
-              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="public_holiday" onclick="window.selectCalendarType('public_holiday')">Public holiday</button>
-              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="mid_term_break" onclick="window.selectCalendarType('mid_term_break')">Mid-term break</button>
-              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="special_break" onclick="window.selectCalendarType('special_break')">Special closure</button>
-              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="exam_period" onclick="window.selectCalendarType('exam_period')">Exam day</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="public_holiday" data-on-click="selectCalendarType" data-args='["public_holiday"]'>Public holiday</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="mid_term_break" data-on-click="selectCalendarType" data-args='["mid_term_break"]'>Mid-term break</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="special_break" data-on-click="selectCalendarType" data-args='["special_break"]'>Special closure</button>
+              <button type="button" class="cx-type" role="radio" aria-checked="false" data-type="exam_period" data-on-click="selectCalendarType" data-args='["exam_period"]'>Exam day</button>
             </div>
           </fieldset>
           <input type="hidden" id="cal-type" value="">
@@ -340,7 +340,7 @@ function buildCalendarSectionHTML() {
           </div>
 
           <label class="cx-range">
-            <input type="checkbox" id="cal-use-range" onchange="window.toggleCalendarRange()">
+            <input type="checkbox" id="cal-use-range" data-on-change="toggleCalendarRange">
             <span>This runs over several days, such as a break week</span>
           </label>
 
@@ -355,7 +355,7 @@ function buildCalendarSectionHTML() {
 
         <div class="cx-panel-foot">
           <span class="cx-save-to">Saves to <strong id="cal-session-display">—</strong> · <strong id="cal-term-display">—</strong></span>
-          <button id="cal-save-btn" type="button" class="btn" onclick="window.saveCalendarEntry()">Save entry</button>
+          <button id="cal-save-btn" type="button" class="btn" data-on-click="saveCalendarEntry">Save entry</button>
         </div>
       </section>
 
@@ -363,8 +363,8 @@ function buildCalendarSectionHTML() {
         <div class="cx-panel-head">
           <h3 class="cx-month-title" id="cx-month-title" aria-live="polite"></h3>
           <div class="cx-nav">
-            <button type="button" aria-label="Previous month" onclick="window.shiftCalendarMonth(-1)">${_CAL_ICON_PREV}</button>
-            <button type="button" aria-label="Next month" onclick="window.shiftCalendarMonth(1)">${_CAL_ICON_NEXT}</button>
+            <button type="button" aria-label="Previous month" data-on-click="shiftCalendarMonth" data-args='[-1]'>${_CAL_ICON_PREV}</button>
+            <button type="button" aria-label="Next month" data-on-click="shiftCalendarMonth" data-args='[1]'>${_CAL_ICON_NEXT}</button>
           </div>
         </div>
         <div class="cx-grid" id="cx-grid"></div>
@@ -653,7 +653,7 @@ async function _loadCalendarTable() {
     } else {
       list.innerHTML = `<div class="cx-error">
         Could not load the calendar: ${_escapeHTML(error.message)}
-        <br><button type="button" class="btn btn-secondary btn-small" onclick="window.loadSchoolCalendarSection()">Try again</button>
+        <br><button type="button" class="btn btn-secondary btn-small" data-on-click="loadSchoolCalendarSection">Try again</button>
       </div>`;
     }
   }
@@ -730,7 +730,7 @@ function _renderCalendarFilters() {
 
   box.innerHTML = chips.map(c => `
     <button type="button" class="cx-filter" aria-pressed="${_calFilter === c.value}"
-            onclick="window.applyCalendarFilter('${c.value}')">
+            data-on-click="applyCalendarFilter" data-args="${actArgs(c.value)}">
       ${c.label} <b>${c.count}</b>
     </button>
   `).join('');
@@ -772,7 +772,7 @@ function _renderMonthGrid() {
 
     html += `<button type="button" class="${cls.join(' ')}" data-date="${iso}"` +
             (entry ? ` data-type="${entry.type}" title="${_escapeHTML(entry.description || '')}"` : '') +
-            ` aria-label="${_escapeHTML(label)}" onclick="window.pickCalendarDay('${iso}')">${d}</button>`;
+            ` aria-label="${_escapeHTML(label)}" data-on-click="pickCalendarDay" data-args="${actArgs(iso)}">${d}</button>`;
   }
 
   grid.innerHTML = html;
@@ -836,10 +836,10 @@ function _renderCalendarList() {
           </div>
           <span class="cx-chips">
             <span class="type-chip">${_escapeHTML(typeInfo.label)}</span>
-            ${entry.checkDate ? `<button type="button" class="cx-check" onclick="window.openCalendarDay('${_escapeHTML(entry.id)}')">Confirm date</button>` : ''}
+            ${entry.checkDate ? `<button type="button" class="cx-check" data-on-click="openCalendarDay" data-args="${actArgs(entry.id)}">Confirm date</button>` : ''}
           </span>
           <button type="button" class="cx-remove" aria-label="Remove ${_escapeHTML(entry.date)} from the calendar"
-                  onclick="window.deleteCalendarEntry('${_escapeHTML(entry.id)}', '${_escapeHTML(entry.date)}')">${_CAL_ICON_REMOVE}</button>
+                  data-on-click="deleteCalendarEntry" data-args="${actArgs(entry.id, entry.date)}">${_CAL_ICON_REMOVE}</button>
         </li>`;
     }).join('');
 

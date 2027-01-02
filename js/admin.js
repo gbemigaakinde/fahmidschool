@@ -655,7 +655,7 @@ async function loadAuditLog() {
           id="audit-search" 
           placeholder="Search by email, action, or collection..." 
           style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);"
-          oninput="filterAuditLog()">
+          data-on-input="filterAuditLog">
         <p id="audit-search-count" style="margin-top: var(--space-xs); font-size: var(--text-sm); color: var(--color-gray-600);"></p>
       </div>
       
@@ -676,7 +676,7 @@ async function loadAuditLog() {
       
       <button 
         class="btn btn-secondary" 
-        onclick="downloadAuditLog()" 
+        data-on-click="downloadAuditLog" 
         style="margin-top:var(--space-lg);">
         Download Full Audit Log (CSV)
       </button>
@@ -693,7 +693,7 @@ async function loadAuditLog() {
       tone: 'error', art: 'alert',
       title: 'Could not load the audit log',
       desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
-      action: { label: 'Try again', onclick: 'loadAuditLog()' }
+      action: { label: 'Try again', act: 'loadAuditLog' }
     });
     window.showToast?.('Failed to load audit log', 'danger');
   }
@@ -731,7 +731,7 @@ function renderAuditLogTable(logsData) {
       <td data-label="Collection">${log.collection || '-'}</td>
       <td data-label="Performed By">${log.performedByEmail || 'Unknown'}</td>
       <td data-label="Details">
-        <button class="btn-small btn-secondary" onclick="viewAuditDetails('${log.id}')">
+        <button class="btn-small btn-secondary" data-on-click="viewAuditDetails" data-args="${actArgs(log.id)}">
           View Details
         </button>
       </td>
@@ -870,7 +870,7 @@ async function viewAuditDetails(logId) {
           <div style="font-size:12px; color:var(--color-gray-600); word-break:break-all;">${log.userAgent || 'Unknown'}</div>
         </div>
         
-        <button class="btn btn-primary" onclick="this.closest('[style*=position]').remove()">Close</button>
+        <button class="btn btn-primary" data-on-click="removeFixedOverlay">Close</button>
       </div>
     `;
     
@@ -1142,7 +1142,7 @@ async function loadPromotionRequests() {
     tbody.removeAttribute('aria-busy');
     AdminUI.showError(tbody, {
       title: 'Could not load promotion requests',
-      action: { label: 'Try again', onclick: 'loadPromotionRequests()', secondary: true }
+      action: { label: 'Try again', act: 'loadPromotionRequests', secondary: true }
     });
   }
 }
@@ -1219,14 +1219,14 @@ function renderPromotionRequests(keepPage) {
       <td data-label="Hold" class="cell-center">${data.heldBackPupils?.length || 0}</td>
       <td data-label="Status">${badges[data.status] ? `<span class="status-${badgeClass}">${badges[data.status]}</span>` : ''}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-secondary" onclick="viewPromotionDetails('${docId}')">
+        <button class="btn-small btn-secondary" data-on-click="viewPromotionDetails" data-args="${actArgs(docId)}">
           View Details
         </button>
         ${data.status === 'pending' ? `
-          <button class="btn-small btn-success" onclick="quickApprovePromotion('${docId}')">
+          <button class="btn-small btn-success" data-on-click="quickApprovePromotion" data-args="${actArgs(docId)}">
             Approve
           </button>
-          <button class="btn-small btn-danger" onclick="quickRejectPromotion('${docId}')">
+          <button class="btn-small btn-danger" data-on-click="quickRejectPromotion" data-args="${actArgs(docId)}">
             Reject
           </button>
         ` : ''}
@@ -1327,7 +1327,7 @@ async function viewPromotionDetails(promotionId) {
                    class="${cls}"
                    data-pupil-id="${esc(pupil.id)}"
                    ${checked ? 'checked' : ''}
-                   onchange="handlePromotionOverride()">
+                   data-on-change="handlePromotionOverride">
             <span>${esc(pupil.name)}</span>
           </label>
         `).join('');
@@ -1378,7 +1378,7 @@ async function viewPromotionDetails(promotionId) {
               <option value="">-- Select Class --</option>
             </select>
           </div>
-          <button class="btn btn-secondary override-add" onclick="addManualOverride()">Add override</button>
+          <button class="btn btn-secondary override-add" data-on-click="addManualOverride">Add override</button>
         </div>
         <div id="manual-overrides-list"></div>
       </div>
@@ -1509,7 +1509,7 @@ function renderManualOverrides() {
     div.className = 'override-item';
     div.innerHTML = `
       <span>${window.AdminUI.esc(override.pupilName)} <span class="override-arrow" aria-hidden="true">→</span> ${window.AdminUI.esc(override.className)}</span>
-      <button class="btn-small btn-danger" onclick="removeManualOverride(${index})">Remove</button>
+      <button class="btn-small btn-danger" data-on-click="removeManualOverride" data-args="${actArgs(index)}">Remove</button>
     `;
     container.appendChild(div);
   });
@@ -2254,11 +2254,11 @@ function _ensureTabBar() {
 
   controls.innerHTML = `
     <button type="button" role="tab" id="tab-btn-pending" class="tab-btn is-active"
-      aria-selected="true" onclick="switchResultApprovalsTab('pending')">
+      aria-selected="true" data-on-click="switchResultApprovalsTab" data-args='["pending"]'>
       Pending approvals
     </button>
     <button type="button" role="tab" id="tab-btn-approved" class="tab-btn"
-      aria-selected="false" onclick="switchResultApprovalsTab('approved')">
+      aria-selected="false" data-on-click="switchResultApprovalsTab" data-args='["approved"]'>
       Approved results
     </button>
   `;
@@ -2416,7 +2416,7 @@ async function _loadPendingResults() {
     tbody.removeAttribute('aria-busy');
     AdminUI.showError(tbody, {
       title: 'Could not load approvals',
-      action: { label: 'Try again', onclick: 'loadResultApprovals()', secondary: true }
+      action: { label: 'Try again', act: 'loadResultApprovals', secondary: true }
     });
     window.showToast?.('Failed to load result approvals', 'danger');
   }
@@ -2452,13 +2452,13 @@ function _ensureBulkBar() {
   bulkBar.className = 'ra-bulk';
   bulkBar.innerHTML = `
     <label class="ra-bulk-all">
-      <input type="checkbox" id="select-all-results" onchange="toggleAllResultsSelection(this)">
+      <input type="checkbox" id="select-all-results" data-on-change="toggleAllResultsSelection" data-args='["$this"]'>
       <span id="select-all-results-label">Select All</span>
     </label>
     <button type="button" id="approve-selected-results-btn" class="btn btn-success" disabled
-      onclick="approveAllPendingResults()">✓ Approve Selected</button>
+      data-on-click="approveAllPendingResults">✓ Approve Selected</button>
     <button type="button" id="approve-all-results-btn" class="btn btn-primary"
-      onclick="approveAllPendingResults(true)">✓ Approve All Pending</button>
+      data-on-click="approveAllPendingResults" data-args='[true]'>✓ Approve All Pending</button>
   `;
   table.parentElement.insertBefore(bulkBar, table);
   return bulkBar;
@@ -2496,7 +2496,7 @@ function _buildPendingResultRow({ id, data, pupilCount }) {
     <td data-label="Select" style="text-align:center;">
       <input type="checkbox" class="result-submission-checkbox" aria-label="Select"
              data-submission-id="${raEsc(id)}" ${_resultSelection.has(id) ? 'checked' : ''}
-             onchange="onResultCheckboxChange(this)">
+             data-on-change="onResultCheckboxChange" data-args='["$this"]'>
     </td>
     <td data-label="Teacher">${raEsc(data.teacherName || 'Unknown')}</td>
     <td data-label="Class">${raEsc(data.className || '-')}</td>
@@ -2552,7 +2552,7 @@ async function _loadApprovedResults(everything = !!raQuery()) {
     if (request !== _approvedRequest) return;
     console.error('Error loading approved results:', error);
     host.innerHTML = '<p class="section-loading">Could not load approved results. ' +
-      '<button type="button" class="btn-small btn-secondary" onclick="loadResultApprovals()">Try again</button></p>';
+      '<button type="button" class="btn-small btn-secondary" data-on-click="loadResultApprovals">Try again</button></p>';
     window.showToast?.('Failed to load approved results', 'danger');
   }
 }
@@ -3900,7 +3900,7 @@ async function loadPupilResults() {
                 <p style="font-size: var(--text-lg); font-weight: 600;">${errorMessage}</p>
                 <p style="margin-bottom: var(--space-lg);">${errorDetails}</p>
                 ${showRetry ? `
-                    <button class="btn btn-primary" onclick="loadPupilResults()" style="margin-top: var(--space-lg);">
+                    <button class="btn btn-primary" data-on-click="loadPupilResults" style="margin-top: var(--space-lg);">
                         Retry
                     </button>
                 ` : ''}
@@ -4318,7 +4318,7 @@ async function fetchPupilSessionResults(pupilId, session) {
       content.innerHTML = `
         <div class="vr-panel vr-error">
           <p><strong>Could not load the comparison.</strong> ${esc(error.message)}</p>
-          <button type="button" class="btn btn-secondary" onclick="loadSessionComparison()">Try again</button>
+          <button type="button" class="btn btn-secondary" data-on-click="loadSessionComparison">Try again</button>
         </div>`;
     }
   }
@@ -4597,7 +4597,7 @@ function feeTermBlock(data, term, entry, currentTerm) {
     <section class="fee-term${entry ? '' : ' fee-term--empty'}${term === currentTerm ? ' fee-term--current' : ''}">
       <header class="fee-term-head">
         <h4>${term}${term === currentTerm ? ' <span class="fee-term-tag">Now</span>' : ''}</h4>
-        <button class="btn btn-small btn-secondary" onclick="editFeeStructure('${data.id}', '${term}')"
+        <button class="btn btn-small btn-secondary" data-on-click="editFeeStructure" data-args="${actArgs(data.id, term)}"
                 aria-label="${entry ? 'Edit' : 'Set'} ${term} fee for ${AdminUI.esc(data.className)}">${entry ? 'Edit' : 'Set fee'}</button>
       </header>
       ${entry
@@ -4683,7 +4683,7 @@ async function loadFeeStructures(preloaded = {}) {
               <p>Each term's fee repeats every session until you change it</p>
             </div>
             <div class="fee-card-actions">
-              <button class="btn btn-small btn-danger" onclick="deleteFeeStructure('${data.id}', '${AdminUI.esc(data.className)}')">Delete</button>
+              <button class="btn btn-small btn-danger" data-on-click="deleteFeeStructure" data-args="${actArgs(data.id, data.className)}">Delete</button>
             </div>
           </div>
 
@@ -4703,7 +4703,7 @@ async function loadFeeStructures(preloaded = {}) {
     AdminUI.clearPagination(container);
     AdminUI.showError(container, {
       title: 'Could not load fee structures',
-      action: { label: 'Try again', onclick: 'loadFeeStructures()', secondary: true }
+      action: { label: 'Try again', act: 'loadFeeStructures', secondary: true }
     });
   }
 }
@@ -5113,7 +5113,7 @@ async function loadPupilPaymentStatus() {
       <div style="padding:var(--space-lg); text-align:center; color:var(--color-danger);">
         <p style="font-weight:600;">Error Loading Payment Status</p>
         <p style="font-size:var(--text-sm);">${error.message}</p>
-        <button class="btn btn-secondary" onclick="loadPupilPaymentStatus()" style="margin-top:var(--space-md);">
+        <button class="btn btn-secondary" data-on-click="loadPupilPaymentStatus" style="margin-top:var(--space-md);">
           Retry
         </button>
       </div>
@@ -5207,8 +5207,8 @@ async function loadPaymentHistory(pupilId, session, term) {
             </dl>
             ${txn.reversed && txn.reversalReason ? `<p class="pay-txn-reason">Reason: ${AdminUI.esc(txn.reversalReason)}</p>` : ''}
             <div class="pay-txn-actions">
-              <button class="btn-small btn-secondary" onclick="printReceipt('${txn.receiptNo}')"><i data-lucide="printer" aria-hidden="true"></i>Print Receipt</button>
-              ${txn.reversed ? '' : `<button class="btn-small pay-cancel" onclick="cancelPayment('${txn.receiptNo}', this)">Cancel Payment</button>`}
+              <button class="btn-small btn-secondary" data-on-click="printReceipt" data-args="${actArgs(txn.receiptNo)}"><i data-lucide="printer" aria-hidden="true"></i>Print Receipt</button>
+              ${txn.reversed ? '' : `<button class="btn-small pay-cancel" data-on-click="cancelPayment" data-args="${actArgs(txn.receiptNo, "$this")}">Cancel Payment</button>`}
             </div>
           </article>`;
       },
@@ -5224,7 +5224,7 @@ async function loadPaymentHistory(pupilId, session, term) {
       title: 'Could not load payment history',
       action: {
         label: 'Try again', secondary: true,
-        onclick: `loadPaymentHistory('${pupilId}', '${session}', '${term}')`
+        act: 'loadPaymentHistory', args: [pupilId, session, term]
       }
     });
   }
@@ -5650,7 +5650,7 @@ async function loadOutstandingFeesReport() {
     AdminUI.showError(tbody, {
       title: 'Could not load outstanding fees',
       desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
-      action: { label: 'Try again', onclick: 'loadOutstandingFeesReport()', secondary: true }
+      action: { label: 'Try again', act: 'loadOutstandingFeesReport', secondary: true }
     });
     setFigures(['outstanding-count', 'outstanding-total', 'outstanding-arrears'], '—');
   }
@@ -7250,7 +7250,7 @@ async function loadSessionHistory() {
     console.error('Error loading session history:', error);
     AdminUI.showError(tbody, {
       title: 'Could not load session history',
-      action: { label: 'Try again', onclick: 'loadSessionHistory()', secondary: true }
+      action: { label: 'Try again', act: 'loadSessionHistory', secondary: true }
     });
     window.showToast?.('Failed to load session history', 'danger');
   }
@@ -7348,7 +7348,7 @@ async function loadAlumni() {
     window.showToast?.('Failed to load alumni list', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load alumni',
-      action: { label: 'Try again', onclick: 'loadAlumni()', secondary: true }
+      action: { label: 'Try again', act: 'loadAlumni', secondary: true }
     });
   }
 }
@@ -7384,7 +7384,7 @@ function renderAlumniTable(alumniData, keepPage) {
       <td data-label="Graduation Session">${alumEsc(alum.graduationSession || '-')}</td>
       <td data-label="Graduation Date">${alumDate(alum.graduationDate) || '-'}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-secondary" onclick="deleteAlumni('${alum.id}')">Restore</button>
+        <button class="btn-small btn-secondary" data-on-click="deleteAlumni" data-args="${actArgs(alum.id)}">Restore</button>
       </td>
     `;
     // The whole row opens the record; the Restore button keeps doing its own job
@@ -8551,7 +8551,7 @@ async function loadTeachers() {
     window.showToast?.('Failed to load teachers list. Check connection and try again.', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load teachers',
-      action: { label: 'Try again', onclick: 'loadTeachers()', secondary: true }
+      action: { label: 'Try again', act: 'loadTeachers', secondary: true }
     });
   }
 }
@@ -8603,14 +8603,14 @@ function renderTeachersTable(teachersData, keepPage) {
       <td data-label="Direct Publish" style="text-align:center;">
         <button
           style="${toggleStyle}"
-          onclick="toggleDirectPublish('${teacher.id}', ${canDirectPublish})"
+          data-on-click="toggleDirectPublish" data-args="${actArgs(teacher.id, canDirectPublish)}"
           title="${canDirectPublish ? 'Click to disable direct publishing of results' : 'Click to allow direct publishing of results without approval'}">
           ${toggleLabel}
         </button>
       </td>
       <td data-label="Actions">
-        <button class="btn-small btn-primary" onclick="editTeacher('${teacher.id}')">Edit</button>
-        <button class="btn-small btn-danger" onclick="deleteItem('teachers', '${teacher.id}')">Delete</button>
+        <button class="btn-small btn-primary" data-on-click="editTeacher" data-args="${actArgs(teacher.id)}">Edit</button>
+        <button class="btn-small btn-danger" data-on-click="deleteItem" data-args="${actArgs("teachers", teacher.id)}">Delete</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -9277,7 +9277,7 @@ async function loadPupils() {
     window.showToast?.('Failed to load pupils list. Check connection and try again.', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load pupils',
-      action: { label: 'Try again', onclick: 'loadPupils()', secondary: true }
+      action: { label: 'Try again', act: 'loadPupils', secondary: true }
     });
   }
 }
@@ -9321,8 +9321,8 @@ function renderPupilsTable(pupilsData, keepPage) {
       <td data-label="Parent Name">${pupil.parentName || '-'}</td>
       <td data-label="Parent Contact">${pupil.contact || '-'}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-primary" onclick="editPupil('${pupil.id}')">Edit</button>
-        <button class="btn-small btn-danger" onclick="deleteItem('pupils', '${pupil.id}')">Delete</button>
+        <button class="btn-small btn-primary" data-on-click="editPupil" data-args="${actArgs(pupil.id)}">Edit</button>
+        <button class="btn-small btn-danger" data-on-click="deleteItem" data-args="${actArgs("pupils", pupil.id)}">Delete</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -10168,10 +10168,10 @@ function showClasses(keepPage) {
       <td data-label="Pupil Count">${classPupilCounts.get(classItem.id) ?? '…'}</td>
       <td data-label="Subjects">${subjectList}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-primary" onclick="openSubjectAssignmentModal('${classItem.id}', '${classItem.name}')">
+        <button class="btn-small btn-primary" data-on-click="openSubjectAssignmentModal" data-args="${actArgs(classItem.id, classItem.name)}">
           Assign Subjects
         </button>
-        <button class="btn-small btn-danger" onclick="deleteItem('classes', '${classItem.id}')">Delete</button>
+        <button class="btn-small btn-danger" data-on-click="deleteItem" data-args="${actArgs("classes", classItem.id)}">Delete</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -10198,7 +10198,7 @@ async function loadClasses() {
     window.showToast?.('Failed to load classes list. Check connection and try again.', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load classes',
-      action: { label: 'Try again', onclick: 'loadClasses()', secondary: true }
+      action: { label: 'Try again', act: 'loadClasses', secondary: true }
     });
   }
 }
@@ -10265,7 +10265,7 @@ function showSubjects(keepPage) {
     tr.innerHTML = `
       <td data-label="Subject Name">${subject.name}</td>
       <td data-label="Actions">
-        <button class="btn-small btn-danger" onclick="deleteItem('subjects', '${subject.id}')">Delete</button>
+        <button class="btn-small btn-danger" data-on-click="deleteItem" data-args="${actArgs("subjects", subject.id)}">Delete</button>
       </td>
     `;
     tbodyEl.appendChild(tr);
@@ -10289,7 +10289,7 @@ async function loadSubjects() {
     window.showToast?.('Failed to load subjects list. Check connection and try again.', 'danger');
     AdminUI.showError(tbody, {
       title: 'Could not load subjects',
-      action: { label: 'Try again', onclick: 'loadSubjects()', secondary: true }
+      action: { label: 'Try again', act: 'loadSubjects', secondary: true }
     });
   }
 }
@@ -10496,7 +10496,7 @@ function showTeacherAssignments() {
       art: 'link',
       title: 'No classes to assign yet',
       desc: 'Create a class first, then come back here to give it a teacher.',
-      action: { label: 'Go to Classes', onclick: "window.showSection('classes')", secondary: true }
+      action: { label: 'Go to Classes', act: 'showSection', args: ['classes'], secondary: true }
     });
     return;
   }
@@ -10511,7 +10511,7 @@ function showTeacherAssignments() {
       <td data-label="Class">${cls.name}</td>
       <td data-label="Assigned Teacher">${assignedTeacher ? assignedTeacher.name : '<em>None assigned</em>'}</td>
       <td data-label="Actions">
-        ${cls.teacherId ? `<button class="btn-small btn-danger" onclick="unassignTeacher('${cls.id}')">Remove Assignment</button>` : ''}
+        ${cls.teacherId ? `<button class="btn-small btn-danger" data-on-click="unassignTeacher" data-args="${actArgs(cls.id)}">Remove Assignment</button>` : ''}
       </td>
     `;
     tbody.appendChild(tr);
@@ -10533,7 +10533,7 @@ async function loadTeacherAssignments() {
     );
     AdminUI.showError(tbody, {
       title: 'Could not load assignments',
-      action: { label: 'Try again', onclick: 'loadTeacherAssignments()', secondary: true }
+      action: { label: 'Try again', act: 'loadTeacherAssignments', secondary: true }
     });
   }
 }
@@ -11131,7 +11131,7 @@ async function loadAdminAnnouncements(options) {
               ${getExpiryHTML(ann)}
             </div>
           </div>
-          <button class="btn btn-small btn-danger" onclick="deleteItem('announcements', '${ann.id}')">Delete</button>
+          <button class="btn btn-small btn-danger" data-on-click="deleteItem" data-args="${actArgs("announcements", ann.id)}">Delete</button>
         </div>
         <p class="ann-item-body">${escapeAnn(ann.content)}</p>
       `;
@@ -11172,7 +11172,7 @@ async function loadAdminAnnouncements(options) {
     console.error('Error loading announcements:', error);
     AdminUI.showError(list, {
       title: 'Could not load announcements',
-      action: { label: 'Try again', onclick: 'loadAdminAnnouncements()', secondary: true }
+      action: { label: 'Try again', act: 'loadAdminAnnouncements', secondary: true }
     });
   }
 }
@@ -11853,7 +11853,7 @@ async function loadClassHierarchyUI() {
         <div class="hx-error">
           <p><strong>Could not load classes</strong></p>
           <p>${error.message}</p>
-          <button class="btn" onclick="window.refreshHierarchyUI()">
+          <button class="btn" data-on-click="refreshHierarchyUI">
             Try again
           </button>
         </div>
@@ -11873,7 +11873,7 @@ function renderEmptyHierarchyUI() {
     art: 'classes',
     title: 'No classes yet',
     desc: 'Create your classes in the <strong>Classes</strong> section first, then come back to put them in progression order.',
-    action: { label: 'Go to Classes', onclick: "window.showSection('classes')" }
+    action: { label: 'Go to Classes', act: 'showSection', args: ['classes'] }
   });
 }
 
@@ -11911,10 +11911,10 @@ function renderHierarchyUI(orderedClasses) {
         </div>
         <p>Drag a class, or use its arrows, to change its place. The last class is the graduation class.</p>
         <div class="hx-actions">
-          <button class="btn" onclick="window.saveHierarchyOrder()">
+          <button class="btn" data-on-click="saveHierarchyOrder">
             Save progression order
           </button>
-          <button class="btn btn-secondary" onclick="window.refreshHierarchyUI()">
+          <button class="btn btn-secondary" data-on-click="refreshHierarchyUI">
             Refresh from Classes
           </button>
         </div>

@@ -1263,7 +1263,7 @@ async function loadResultsTable() {
   } catch (err) {
     console.error('Error loading results table:', err);
     window.handleError?.(err, 'Failed to load results');
-    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load results', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadResultsTable()' } });
+    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load results', desc: 'Check your connection and try again.', action: { label: 'Try again', act: 'loadResultsTable' } });
     if (saveBtn) saveBtn.hidden = true;
   }
   
@@ -2451,7 +2451,7 @@ async function loadBulkTraitsTable() {
         </div>
       </div>
 
-      <button class="btn btn-primary" onclick="saveBulkTraitsAndSkills()"
+      <button class="btn btn-primary" data-on-click="saveBulkTraitsAndSkills"
               style="width:100%; margin-top: var(--tp-space-4);"${loading ? ' disabled tabindex="-1"' : ''}>
         <i data-lucide="save" aria-hidden="true"></i> Save All Traits &amp; Skills
       </button>
@@ -2527,7 +2527,7 @@ async function loadBulkTraitsTable() {
 
   } catch (error) {
     console.error('Error loading bulk traits table:', error);
-    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load traits and skills', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadBulkTraitsTable()' } });
+    container.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load traits and skills', desc: 'Check your connection and try again.', action: { label: 'Try again', act: 'loadBulkTraitsTable' } });
   }
 }
 

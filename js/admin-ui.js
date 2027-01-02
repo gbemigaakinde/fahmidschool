@@ -16,7 +16,7 @@
      art     one of AdminUI.arts (names below)
      desc    HTML string. Escape any dynamic value with AdminUI.esc().
      tone    'success' | 'error'
-     action  { label, onclick, secondary }   (onclick is a JS string)
+     action  { label, act, args, secondary }   (act is a name listed in js/actions.js)
 
    paginate config: { target, items, pageSize, render, empty, colspan,
                       label, keepPage, afterRender }
@@ -162,7 +162,8 @@
     if (o.desc) h += '<p class="es-desc">' + o.desc + '</p>';
     if (o.action && o.action.label) {
       h += '<div class="es-actions"><button type="button" class="btn' + (o.action.secondary ? ' btn-secondary' : '') + '"' +
-        (o.action.onclick ? ' onclick="' + esc(o.action.onclick) + '"' : '') + '>' + esc(o.action.label) + '</button></div>';
+        (o.action.act ? ' data-on-click="' + esc(o.action.act) + '"' : '') +
+        (o.action.args ? ' data-args="' + window.actArgs.apply(null, o.action.args) + '"' : '') + '>' + esc(o.action.label) + '</button></div>';
     }
     return h + '</div>';
   }

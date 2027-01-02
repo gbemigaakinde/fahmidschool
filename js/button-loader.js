@@ -1,7 +1,7 @@
 /**
  * FAHMID NURSERY & PRIMARY SCHOOL
  * Global Button Loading State Manager — button-loader.js
- * @version 2.1.0
+ * @version 3.0.0
  */
 
 'use strict';
@@ -230,16 +230,6 @@ const ACTION_REGISTRY = {
 };
 
 /* ═══════════════════════════════════════════════════════════════
-   ONCLICK PATTERN EXTRACTOR
-   Reads onclick="fnName(args)" and returns just "fnName"
-═══════════════════════════════════════════════════════════════ */
-function extractOnclickFn(btn) {
-    const attr = btn.getAttribute('onclick') || '';
-    const match = attr.match(/^\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(/);
-    return match ? match[1] : null;
-}
-
-/* ═══════════════════════════════════════════════════════════════
    CORE INTERCEPTOR
    Called for every button click in the portal.
 ═══════════════════════════════════════════════════════════════ */
@@ -250,7 +240,7 @@ async function interceptButtonClick(e) {
     if (btn.dataset.blSkip === 'true') return;    // opt-out: data-bl-skip="true"
 
     // Determine which async function this button calls
-    const action = btn.dataset.action || extractOnclickFn(btn);
+    const action = btn.dataset.action || btn.dataset.onClick;
     if (!action) return;
 
     const fnName = ACTION_REGISTRY[action] || action;
@@ -263,21 +253,12 @@ async function interceptButtonClick(e) {
     const isAsync = fn.constructor?.name === 'AsyncFunction';
     if (!isAsync) return;
 
-    // Stop the onclick from firing natively — we'll call it ourselves
+    // Stop js/actions.js from running it a second time. We call it ourselves.
     e.preventDefault();
     e.stopImmediatePropagation();
 
-    // Parse arguments from onclick attribute: fnName(arg1, arg2)
-    let fnArgs = [];
-    try {
-        const attr = btn.getAttribute('onclick') || '';
-        const argsMatch = attr.match(/\(([^)]*)\)/);
-        if (argsMatch && argsMatch[1].trim()) {
-            // Use Function to safely evaluate the argument list
-            // eslint-disable-next-line no-new-func
-            fnArgs = Function(`"use strict"; return [${argsMatch[1]}]`)();
-        }
-    } catch (_) { fnArgs = []; }
+    // Read the arguments before applyLoading() changes the button
+    const fnArgs = window.FahmidActions.argsFor(btn, e);
 
     const restore = applyLoading(btn);
 
@@ -289,41 +270,6 @@ async function interceptButtonClick(e) {
     } finally {
         restore();
     }
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   MUTATION OBSERVER
-   Watches for dynamically rendered buttons (from JS sections)
-   and patches onclick= buttons that render after page load,
-   converting them to use data-action so the interceptor works.
-═══════════════════════════════════════════════════════════════ */
-function patchButtonsInNode(root) {
-    const buttons = root.querySelectorAll ? root.querySelectorAll('button, input[type="submit"]') : [];
-    buttons.forEach(btn => {
-        if (btn.dataset.blPatched) return;
-        btn.dataset.blPatched = 'true';
-
-        const fn = extractOnclickFn(btn);
-        if (!fn) return;
-
-        const registeredName = ACTION_REGISTRY[fn] || fn;
-        if (typeof window[registeredName] === 'function') {
-            // Tag it so the interceptor knows to handle it
-            btn.dataset.action = fn;
-        }
-    });
-}
-
-function startMutationObserver() {
-    const observer = new MutationObserver(mutations => {
-        mutations.forEach(m => {
-            m.addedNodes.forEach(node => {
-                if (node.nodeType !== 1) return;
-                patchButtonsInNode(node);
-            });
-        });
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -380,12 +326,6 @@ function init() {
 
     // Global delegated click handler — single listener for the entire portal
     document.body.addEventListener('click', interceptButtonClick, true);  // capture phase
-
-    // Patch buttons already in the DOM at load time
-    patchButtonsInNode(document.body);
-
-    // Watch for buttons added later (section loads, modals, etc.)
-    startMutationObserver();
 }
 
 if (document.readyState === 'loading') {

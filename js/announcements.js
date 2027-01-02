@@ -470,7 +470,7 @@
     if (store('sessionStorage', ASKED_KEY)) return;
     function onTap(e) {
       // Not while logging out or leaving the page.
-      if (e.target.closest && e.target.closest('[onclick*="logout"], [id*="logout"], a[href]:not([href^="#"])')) return;
+      if (e.target.closest && e.target.closest('[data-on-click="logout"], [id*="logout"], a[href]:not([href^="#"])')) return;
       if (e.target.closest && e.target.closest('[data-act^="push-"]')) { document.removeEventListener('click', onTap, true); return; }
       document.removeEventListener('click', onTap, true);
       store('sessionStorage', ASKED_KEY, '1');

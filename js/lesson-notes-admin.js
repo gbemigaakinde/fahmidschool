@@ -118,7 +118,7 @@ window.loadLessonNotesAdminSection = async function () {
 
         <div style="flex:1; min-width:160px;">
           <label style="display:block; font-size:var(--text-sm); font-weight:600; margin-bottom:4px;">Status</label>
-          <select id="ln-filter-status" onchange="lnAdminApplyFilters()"
+          <select id="ln-filter-status" data-on-change="lnAdminApplyFilters"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Statuses</option>
             <option value="pending">Pending</option>
@@ -130,7 +130,7 @@ window.loadLessonNotesAdminSection = async function () {
 
         <div style="flex:1; min-width:160px;">
           <label style="display:block; font-size:var(--text-sm); font-weight:600; margin-bottom:4px;">Term</label>
-          <select id="ln-filter-term" onchange="lnAdminApplyFilters()"
+          <select id="ln-filter-term" data-on-change="lnAdminApplyFilters"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Terms</option>
           </select>
@@ -138,7 +138,7 @@ window.loadLessonNotesAdminSection = async function () {
 
         <div style="flex:1; min-width:160px;">
           <label style="display:block; font-size:var(--text-sm); font-weight:600; margin-bottom:4px;">Class</label>
-          <select id="ln-filter-class" onchange="lnAdminApplyFilters()"
+          <select id="ln-filter-class" data-on-change="lnAdminApplyFilters"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Classes</option>
           </select>
@@ -146,14 +146,14 @@ window.loadLessonNotesAdminSection = async function () {
 
         <div style="flex:1; min-width:160px;">
           <label style="display:block; font-size:var(--text-sm); font-weight:600; margin-bottom:4px;">Teacher</label>
-          <select id="ln-filter-teacher" onchange="lnAdminApplyFilters()"
+          <select id="ln-filter-teacher" data-on-change="lnAdminApplyFilters"
             style="width:100%; padding:var(--space-sm); border:1px solid var(--color-gray-300); border-radius:var(--radius-sm);">
             <option value="">All Teachers</option>
           </select>
         </div>
 
         <div style="display:flex; align-items:flex-end;">
-          <button class="btn btn-secondary" onclick="lnAdminClearFilters()"
+          <button class="btn btn-secondary" data-on-click="lnAdminClearFilters"
             style="font-size:var(--text-sm); white-space:nowrap;">
             ✕ Clear Filters
           </button>
@@ -200,7 +200,7 @@ window.loadLessonNotesAdminSection = async function () {
       tone: 'error', art: 'alert',
       title: 'Could not load lesson notes',
       desc: AdminUI.esc(error.message || 'Please check your connection and try again.'),
-      action: { label: 'Try again', onclick: 'loadLessonNotesAdminSection()' }
+      action: { label: 'Try again', act: 'loadLessonNotesAdminSection' }
     });
     window.showToast?.('Failed to load lesson notes', 'danger');
   }
@@ -306,20 +306,20 @@ function _lnAdminBuildRow(note) {
     <td data-label="Updated">${updatedAt}</td>
     <td data-label="Actions">
       <button class="btn-small btn-secondary"
-        onclick="lnAdminViewNote('${note.id}')">
+        data-on-click="lnAdminViewNote" data-args="${actArgs(note.id)}">
         View
       </button>
       <button class="btn-small btn-secondary"
-        onclick="lnAdminPrintNote('${note.id}')">
+        data-on-click="lnAdminPrintNote" data-args="${actArgs(note.id)}">
         Print
       </button>
       ${isPending ? `
         <button class="btn-small btn-success"
-          onclick="lnAdminApproveNote('${note.id}')">
+          data-on-click="lnAdminApproveNote" data-args="${actArgs(note.id)}">
           Approve
         </button>
         <button class="btn-small btn-danger"
-          onclick="lnAdminRejectNote('${note.id}')">
+          data-on-click="lnAdminRejectNote" data-args="${actArgs(note.id)}">
           Reject
         </button>
       ` : ''}
@@ -452,7 +452,6 @@ window.lnAdminViewNote = async function (docId) {
       </div>
     ` : '';
 
-    const closeSelf = 'this.closest(\'.modal\').remove()';
 
     const { modal } = _lnOpenModal(`
       <div class="ln-head">
@@ -478,14 +477,14 @@ window.lnAdminViewNote = async function (docId) {
       </p>
 
       <div class="modal-actions">
-        <button class="btn btn-secondary" onclick="lnAdminPrintNote('${docId}')">Print</button>
+        <button class="btn btn-secondary" data-on-click="lnAdminPrintNote" data-args="${actArgs(docId)}">Print</button>
         ${d.status === 'pending' ? `
           <button class="btn btn-success"
-            onclick="${closeSelf}; lnAdminApproveNote('${docId}')">Approve</button>
+            data-on-click="lnAdminApproveFromModal" data-args="${actArgs(docId)}">Approve</button>
           <button class="btn btn-danger"
-            onclick="${closeSelf}; lnAdminRejectNote('${docId}')">Reject</button>
+            data-on-click="lnAdminRejectFromModal" data-args="${actArgs(docId)}">Reject</button>
         ` : ''}
-        <button class="btn btn-secondary" onclick="this.closest('.modal').querySelector('.modal-close').click()">Close</button>
+        <button class="btn btn-secondary" data-on-click="closeModal">Close</button>
       </div>
     `);
     modal.setAttribute('aria-label', 'Lesson note details');

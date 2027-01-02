@@ -147,7 +147,7 @@
         AdminUI.emptyState({
           tone: 'error', art: 'alert', title: 'Could not load timetables',
           desc: esc(err && err.message || 'Please check your connection.'),
-          action: { label: 'Try again', onclick: 'window.loadTimetableSection()', secondary: true }
+          action: { label: 'Try again', act: 'loadTimetableSection', secondary: true }
         });
       return;
     }
@@ -156,7 +156,7 @@
       mount.innerHTML = AdminUI.emptyState({
         art: 'classes', title: 'No classes yet',
         desc: 'Add your classes under Academic Setup first. Then come back here to build their timetables.',
-        action: { label: 'Go to Classes', onclick: "showSection('classes')" }
+        action: { label: 'Go to Classes', act: 'showSection', args: ['classes'] }
       });
       return;
     }
@@ -182,7 +182,7 @@
       '<p>Firestore blocked the timetable collections. In the Firebase console open <strong>Firestore Database, Rules</strong> and add these two blocks ' +
       'next to your other rules, then press Publish. Pupils and teachers can read; only admins can change.</p>' +
       '<pre class="ttm-code">match /weeklyTimetable/{id} {\n  allow read: if request.auth != null;\n  allow write: if get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == \'admin\';\n}\nmatch /weeklyTimetable_custom/{id} {\n  allow read: if request.auth != null;\n  allow write: if get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == \'admin\';\n}</pre>' +
-      '<button type="button" class="btn" onclick="window.loadTimetableSection()">I have added them, try again</button></div>';
+      '<button type="button" class="btn" data-on-click="loadTimetableSection">I have added them, try again</button></div>';
   }
 
   /* ═══════════════ render ═══════════════ */

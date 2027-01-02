@@ -928,7 +928,7 @@ async function loadFeeBalance() {
             <div class="pf-card pf-error" role="alert">
                 <h2 id="fees-heading">Your fees could not be loaded</h2>
                 <p>Check your internet connection, then try again.</p>
-                <button type="button" class="pf-btn" onclick="loadFeeBalance()">Try again</button>
+                <button type="button" class="pf-btn" data-on-click="loadFeeBalance">Try again</button>
             </div>`;
         icons();
     }
@@ -1052,7 +1052,7 @@ async function loadAllPaymentHistory(pupilId) {
 
     } catch (error) {
         console.error('Unable to load payment history:', error);
-        done(`<div class="pf-empty" role="alert"><p><strong>Payment history could not be loaded</strong>Check your connection.</p><button type="button" class="pf-btn" onclick="loadFeeBalance()">Try again</button></div>`);
+        done(`<div class="pf-empty" role="alert"><p><strong>Payment history could not be loaded</strong>Check your connection.</p><button type="button" class="pf-btn" data-on-click="loadFeeBalance">Try again</button></div>`);
     }
 }
 

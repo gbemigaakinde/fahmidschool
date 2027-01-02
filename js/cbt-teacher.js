@@ -84,8 +84,8 @@ function renderCbtListView(container) {
                 <h3 style="font-family:'Plus Jakarta Sans',sans-serif;font-size:1.1rem;font-weight:800;color:#0f172a;margin:0 0 2px;">My Tests &amp; Exams</h3>
                 <p style="font-size:13px;color:#64748b;margin:0;">Create and manage online objective tests for your class.</p>
             </div>
-            <button type="button" class="res-back" onclick="cbtRefreshList()"><i data-lucide="refresh-cw"></i> Refresh</button>
-            <button class="btn tp-btn-primary" onclick="showCbtCreateForm()">
+            <button type="button" class="res-back" data-on-click="cbtRefreshList"><i data-lucide="refresh-cw"></i> Refresh</button>
+            <button class="btn tp-btn-primary" data-on-click="showCbtCreateForm">
                 <i data-lucide="plus" style="width:16px;height:16px;"></i>
                 Create New Test
             </button>
@@ -423,7 +423,7 @@ async function loadCbtTests(container) {
 
         if (!snap.length) {
             listEl.innerHTML = TeacherKit.empty({ art: 'notes', title: 'No tests yet', desc: 'Set your first online test for your class.',
-                action: { label: 'Create New Test', onclick: 'showCbtCreateForm()' } });
+                action: { label: 'Create New Test', act: 'showCbtCreateForm' } });
             return;
         }
 
@@ -519,7 +519,7 @@ async function loadCbtTests(container) {
 
     } catch (err) {
         console.error('Error loading CBT tests:', err);
-        if (listEl) listEl.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load tests', desc: 'Check your connection and try again.', action: { label: 'Try again', onclick: 'loadCbtSection()' } });
+        if (listEl) listEl.innerHTML = TeacherKit.empty({ art: 'alert', tone: 'error', title: 'Could not load tests', desc: 'Check your connection and try again.', action: { label: 'Try again', act: 'loadCbtSection' } });
     }
 }
 
@@ -845,7 +845,7 @@ async function showCbtCreateForm(testId = null) {
     container.innerHTML = `
     <div id="cbt-builder" class="cb">
         <header class="cb-top">
-            <button type="button" class="cb-btn cb-btn--ghost" onclick="loadCbtSection()"><i data-lucide="arrow-left"></i> Back</button>
+            <button type="button" class="cb-btn cb-btn--ghost" data-on-click="loadCbtSection"><i data-lucide="arrow-left"></i> Back</button>
             <h3>${testId ? 'Edit test' : 'Create new test'}</h3>
         </header>
 
@@ -889,14 +889,14 @@ async function showCbtCreateForm(testId = null) {
                     <h4 class="cb-card__title">Materials <span class="cb-hint">optional</span></h4>
                     <p class="cb-hint">A passage, poem, dialogue, table, picture or diagram. Add it once, then attach it to any question.</p>
                 </div>
-                <button type="button" class="cb-btn cb-btn--soft" onclick="addCbtPassage()"><i data-lucide="plus"></i> Add material</button>
+                <button type="button" class="cb-btn cb-btn--soft" data-on-click="addCbtPassage"><i data-lucide="plus"></i> Add material</button>
             </div>
             <div id="cbt-passages-container" class="cb-list"></div>
         </div>
 
         <div class="cb-questions-head">
             <h4>Questions</h4>
-            <button type="button" class="cb-btn cb-btn--ghost" onclick="cbtClearAllQuestions()" id="cbt-clear-q-btn" style="display:none;">Clear all</button>
+            <button type="button" class="cb-btn cb-btn--ghost" data-on-click="cbtClearAllQuestions" id="cbt-clear-q-btn" style="display:none;">Clear all</button>
         </div>
         ${sectionHtml('a', 'cbt-questions-container', '<span class="cb-only-theory">Section A: </span>Objective questions', 'Multiple choice. Tap a letter to mark the correct answer.', 'Add question')}
         ${sectionHtml('b', 'cbt-theory-container', 'Section B: Theory questions', 'Written answers. Adding one splits the test into Section A and Section B.', 'Add theory question')}
@@ -904,9 +904,9 @@ async function showCbtCreateForm(testId = null) {
 
         <footer class="cb-actions">
             <span class="cb-summary" id="cb-summary"></span>
-            <button type="button" class="cb-btn cb-btn--ghost" onclick="loadCbtSection()">Cancel</button>
-            <button type="button" class="cb-btn cb-btn--outline" onclick="saveCbtTest(false)"><i data-lucide="save"></i> Save draft</button>
-            <button type="button" class="cb-btn cb-btn--primary" onclick="saveCbtTest(true)"><i data-lucide="send"></i> Save and publish</button>
+            <button type="button" class="cb-btn cb-btn--ghost" data-on-click="loadCbtSection">Cancel</button>
+            <button type="button" class="cb-btn cb-btn--outline" data-on-click="saveCbtTest" data-args='[false]'><i data-lucide="save"></i> Save draft</button>
+            <button type="button" class="cb-btn cb-btn--primary" data-on-click="saveCbtTest" data-args='[true]'><i data-lucide="send"></i> Save and publish</button>
         </footer>
     </div>
     `;
@@ -1208,21 +1208,21 @@ function addCbtPassage(existing = null) {
     div.innerHTML = `
         <div class="cb-item__head">
             <span class="cbt-p-num cb-item__num">Material</span><span class="cb-spacer"></span>
-            <button type="button" class="cb-icon" title="Remove material" aria-label="Remove material" onclick="removeCbtPassage('${id}')"><i data-lucide="trash-2"></i></button>
+            <button type="button" class="cb-icon" title="Remove material" aria-label="Remove material" data-on-click="removeCbtPassage" data-args="${actArgs(id)}"><i data-lucide="trash-2"></i></button>
         </div>
         <div class="cb-grid">
             <div class="cb-field"><label>Kind</label>
-                <select class="cbt-p-type" onchange="cbtPassageTypeChanged(this)">${cbtOptsHtml(CBT_PASSAGE_TYPES, type)}</select></div>
+                <select class="cbt-p-type" data-on-change="cbtPassageTypeChanged" data-args='["$this"]'>${cbtOptsHtml(CBT_PASSAGE_TYPES, type)}</select></div>
             <div class="cb-field"><label>Title</label>
                 <input type="text" class="cbt-p-title" placeholder="${escHtml(CBT_PASSAGE_EXAMPLES[type]?.[0] || '')}" value="${escHtml(existing?.title || '')}"></div>
             <div class="cb-field cb-wide cbt-p-imgrow" style="${type === 'image' ? '' : 'display:none;'}">
                 <label class="cb-drop">
-                    <input type="file" accept="image/jpeg,image/png,image/webp" onchange="cbtUploadImage(this)">
+                    <input type="file" accept="image/jpeg,image/png,image/webp" data-on-change="cbtUploadImage" data-args='["$this"]'>
                     <img alt="Selected picture" hidden>
                     <span class="cb-drop__text"><i data-lucide="image-up"></i><strong>Upload picture</strong><em>Tap to choose, or drop it here</em></span>
                 </label>
                 <details class="cb-link"><summary class="fold">Use a web link instead <i data-lucide="chevron-down" aria-hidden="true"></i></summary>
-                    <input type="url" class="cbt-p-img" placeholder="https://…" value="${escHtml(existing?.imageUrl || '')}" oninput="cbtShowPreview(this.closest('.cbt-passage-builder'))"></details>
+                    <input type="url" class="cbt-p-img" placeholder="https://…" value="${escHtml(existing?.imageUrl || '')}" data-on-input="cbtPreviewFrom"></details>
             </div>
             <div class="cb-field cb-wide"><label class="cbt-p-textlabel">${type === 'image' ? 'Caption or note (optional)' : 'Text'}</label>
                 <textarea class="cbt-p-text" rows="${type === 'image' ? 2 : 6}" placeholder="${escHtml(CBT_PASSAGE_EXAMPLES[type]?.[1] || '')}">${escHtml(existing?.text || '')}</textarea>
@@ -1402,7 +1402,7 @@ function addCbtQuestion(existing = null) {
     const typeControl = isMcq
         ? `<input type="hidden" id="cbt-q${n}-type" value="mcq">`
         : `<div class="cb-field"><label for="cbt-q${n}-type">Answer style</label>
-             <select id="cbt-q${n}-type" onchange="cbtSwitchQType(${n})">${cbtOptsHtml(CBT_QUESTION_TYPES.filter(t => t[0] !== 'mcq'), qType)}</select></div>`;
+             <select id="cbt-q${n}-type" data-on-change="cbtSwitchQType" data-args="${actArgs(n)}">${cbtOptsHtml(CBT_QUESTION_TYPES.filter(t => t[0] !== 'mcq'), qType)}</select></div>`;
 
     div.innerHTML = `
         <div class="cb-item__head">
@@ -1410,7 +1410,7 @@ function addCbtQuestion(existing = null) {
             <span class="cbt-question-builder__num cb-item__num">Question ${n}</span>
             <span class="cb-preview"></span><span class="cb-spacer"></span>
             <span class="cb-done">Complete</span>
-            <button type="button" class="cb-icon" onclick="removeCbtQuestion(${n})" title="Remove question" aria-label="Remove question"><i data-lucide="trash-2"></i></button>
+            <button type="button" class="cb-icon" data-on-click="removeCbtQuestion" data-args="${actArgs(n)}" title="Remove question" aria-label="Remove question"><i data-lucide="trash-2"></i></button>
         </div>
         <div class="cb-item__body">
             <div class="cb-grid">
@@ -1432,14 +1432,14 @@ function addCbtQuestion(existing = null) {
 
                 <div class="cbt-qpanel cb-field cb-wide" data-for="gap">
                     <label for="cbt-q${n}-gap">Sentence with gaps</label>
-                    <textarea id="cbt-q${n}-gap" rows="3" oninput="cbtUpdateGapCount(${n})" placeholder="The [[cat]] sat on the [[mat|rug]].">${escHtml(m.gapSource || '')}</textarea>
+                    <textarea id="cbt-q${n}-gap" rows="3" data-on-input="cbtUpdateGapCount" data-args="${actArgs(n)}" placeholder="The [[cat]] sat on the [[mat|rug]].">${escHtml(m.gapSource || '')}</textarea>
                     <span class="cb-hint" id="cbt-q${n}-gapcount"></span>
                     <label for="cbt-q${n}-bank">Word bank (optional, separate with commas)</label>
                     <input type="text" id="cbt-q${n}-bank" placeholder="cat, mat, dog, rug" value="${escHtml(m.wordBank || '')}"></div>
 
                 <div class="cbt-qpanel cb-wide" data-for="parts">
                     <div id="cbt-q${n}-parts"></div>
-                    <button type="button" class="cb-btn cb-btn--soft" onclick="cbtAddPart(${n})"><i data-lucide="plus"></i> Add part</button></div>
+                    <button type="button" class="cb-btn cb-btn--soft" data-on-click="cbtAddPart" data-args="${actArgs(n)}"><i data-lucide="plus"></i> Add part</button></div>
             </div>
             <div class="cb-item__foot">
                 <div class="cbt-marks-row cb-marks" id="cbt-q${n}-marksrow">
@@ -1613,7 +1613,7 @@ function cbtAddPart(n, pt = {}, silent) {
                 <input type="text" class="cbt-part-acc" placeholder="Accepted answers, comma separated (optional)" value="${escHtml(pt.accepted || '')}">
             </div>
         </div>
-        <button type="button" class="cbt-part-del" title="Remove part" onclick="this.closest('.cbt-part-row').remove();cbtRelabelParts(${n});cbtScheduleAutosave();"><i data-lucide="x" aria-hidden="true"></i></button>`;
+        <button type="button" class="cbt-part-del" title="Remove part" data-on-click="cbtRemovePart" data-args="${actArgs(n)}"><i data-lucide="x" aria-hidden="true"></i></button>`;
     host.appendChild(row);
     cbtRelabelParts(n);
     if (!silent) cbtScheduleAutosave();
@@ -2011,14 +2011,14 @@ async function viewCbtResults(testId, testTitle) {
 
     container.innerHTML = `
         <div class="res-head">
-            <button type="button" onclick="loadCbtSection()" class="res-back res-head__back">
+            <button type="button" data-on-click="loadCbtSection" class="res-back res-head__back">
                 <i data-lucide="arrow-left"></i> Back
             </button>
             <div class="res-head__title">
                 <h3>${escHtml(testTitle)}</h3>
                 <p>Open a pupil to read and mark their answers.</p>
             </div>
-            <button type="button" class="res-back res-head__refresh" onclick="cbtRefreshResults()"><i data-lucide="refresh-cw"></i> Refresh</button>
+            <button type="button" class="res-back res-head__refresh" data-on-click="cbtRefreshResults"><i data-lucide="refresh-cw"></i> Refresh</button>
         </div>
         <div id="cbt-results-content">${cbtResultsSkeleton(testId)}</div>
         <div id="cbt-resit-panel"></div>
