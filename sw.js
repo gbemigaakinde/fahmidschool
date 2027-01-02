@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.44.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.45.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
