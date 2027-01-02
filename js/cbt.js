@@ -362,6 +362,17 @@ function scheduleProgressSave() {
     progressSaveTimer = setTimeout(saveProgressNow, 800);
 }
 
+// Answers keyed by question, with the original option letters: the form the server marks.
+function answersById() {
+    const out = {};
+    questions.forEach((q, i) => {
+        if (!hasAnswer(i)) return;
+        const a = answers[i];
+        out[q.id] = q.type === 'theory' ? a : ((q._map && q._map[a]) || a);
+    });
+    return out;
+}
+
 async function saveProgressNow() {
     if (!currentAttemptRef || submitted) return;
     writeBackup();
@@ -369,6 +380,7 @@ async function saveProgressNow() {
     try {
         await currentAttemptRef.update({
             answers,
+            byId: answersById(),
             flaggedIndexes: Array.from(flagged),
             currentQ,
             tabSwitchCount,
@@ -1025,12 +1037,7 @@ async function submitTest() {
 
     // Answers go to the school server, which marks them. MCQ letters are translated back
     // to the original letters first (the pupil saw a shuffled order).
-    const payloadAnswers = {};
-    questions.forEach((q, i) => {
-        if (!hasAnswer(i)) return;
-        const a = answers[i];
-        payloadAnswers[q.id] = q.type === 'theory' ? a : ((q._map && q._map[a]) || a);
-    });
+    const payloadAnswers = answersById();
     const flaggedIds = Array.from(flagged).map(i => questions[i] && questions[i].id).filter(Boolean);
 
     let res = null;
@@ -1077,10 +1084,14 @@ async function submitTest() {
             questionText: q.questionText,
             optionA: q.optionA ?? null, optionB: q.optionB ?? null,
             optionC: q.optionC ?? null, optionD: q.optionD ?? null,
-            correctAnswer: correctShown, pupilAnswer: answers[i] || null,
+            correctAnswer: correctShown,
+            // A late hand-in is marked from the server's saved copy, so show what was actually marked
+            pupilAnswer: res.late ? (Object.keys(q._map || {}).find(l => q._map[l] === r.pupilAnswer) || null) : (answers[i] || null),
             isCorrect: !!r.isCorrect, flagged: flagged.has(i)
         };
     });
+
+    if (res.late) window.showToast?.('Time was up, so only the answers saved before the deadline were marked.', 'warning', 8000);
 
     showResultScreen({
         correct: res.correct, wrong: res.wrong, skipped: res.skipped,
