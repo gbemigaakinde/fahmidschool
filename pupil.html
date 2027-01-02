@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="browser-check.js?v=20261130"></script>
-<script>/* Back button: reload, so the server checks access again. */addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });</script>
+    <script src="/js/actions.js?v=20270103"></script>
+<script src="browser-check.js?v=20270103"></script>
+<script src="/js/pages/reload-on-back.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Pupil Portal — Fahmid Nursery &amp; Primary School</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+<script src="/js/pages/fonts-pupil.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
@@ -741,7 +742,7 @@ button.btn-small.btn-secondary:disabled {
 
 <body class="pp-body">
 <!-- First, so the letters button shows at once -->
-<script src="js/announcements.js?v=20270221"></script>
+<script src="js/announcements.js?v=20270103"></script>
 
 <!-- ═══════════════════════════════════════
      TOP NAVIGATION STRIP
@@ -781,7 +782,7 @@ button.btn-small.btn-secondary:disabled {
   </a>
 </nav>
 
-    <button class="pp-btn-logout" onclick="logout()" aria-label="Log out of pupil portal">
+    <button class="pp-btn-logout" data-on-click="logout" aria-label="Log out of pupil portal">
       <i data-lucide="log-out" aria-hidden="true"></i>
       <span>Logout</span>
     </button>
@@ -816,11 +817,11 @@ button.btn-small.btn-secondary:disabled {
     </div>
 
     <div class="pp-hero__actions">
-     <button class="pp-action-btn pp-action-btn--outline" onclick="openPrintReport()">
+     <button class="pp-action-btn pp-action-btn--outline" data-on-click="openPrintReport">
      <i data-lucide="printer" aria-hidden="true"></i>
         Print Report
      </button>
-      <button class="pp-action-btn pp-action-btn--solid" onclick="scrollToSection('pp-fees')">
+      <button class="pp-action-btn pp-action-btn--solid" data-on-click="scrollToSection" data-args='["pp-fees"]'>
         <i data-lucide="credit-card" aria-hidden="true"></i>
         Fee Balance
       </button>
@@ -1004,7 +1005,7 @@ button.btn-small.btn-secondary:disabled {
     </div>
 
     <div class="pp-card__footer">
-<button class="pp-btn pp-btn--primary" onclick="openPrintReport()">
+<button class="pp-btn pp-btn--primary" data-on-click="openPrintReport">
   <i data-lucide="printer" aria-hidden="true"></i>
   View &amp; Print Report Card
 </button>
@@ -1060,497 +1061,17 @@ button.btn-small.btn-secondary:disabled {
 <script src="js/archive-client.js?v=20261221"></script>
 <script src="js/timetable-core.js?v=20270404"></script>
 <script src="js/timetable-portal.js?v=20270404"></script>
-<script src="js/pupil.js?v=20270702"></script>
+<script src="js/pupil.js?v=20270103"></script>
 
-<script>
-/* ──────────────────────────────────────────────────────────────
-   PAGE INITIALISATION — UI/structural only, no business logic
-────────────────────────────────────────────────────────────── */
-document.getElementById('copyright-year').textContent = new Date().getFullYear();
-
-document.addEventListener('DOMContentLoaded', () => {
-  lucide.createIcons();
-
-  // Avatar initials
-  const nameEl   = document.getElementById('pupil-name-display');
-  const avatarEl = document.getElementById('pp-avatar-initials');
-  const avatarObs = new MutationObserver(() => {
-    const name = nameEl?.textContent?.trim();
-    if (name && name !== 'Loading…' && name !== '-') {
-      const initials = name.split(' ').slice(0, 2).map(w => w[0]).join('').toUpperCase();
-      avatarEl.innerHTML = `<span>${initials}</span>`;
-      avatarEl.classList.add('pp-avatar--loaded');
-      avatarObs.disconnect();
-    }
-  });
-  if (nameEl) avatarObs.observe(nameEl, { childList: true, characterData: true, subtree: true });
-
-  // Active nav syncing
-  const topLinks = document.querySelectorAll('.pp-nav-link');
-  const btmLinks = document.querySelectorAll('.pp-bottom-nav__link');
-
-  function setActive(id) {
-    topLinks.forEach(l => l.classList.remove('pp-nav-link--active'));
-    const t = document.querySelector(`.pp-nav-link[href="#${id}"]`);
-    if (t) t.classList.add('pp-nav-link--active');
-    btmLinks.forEach(l => l.classList.remove('pp-bottom-nav__link--active'));
-    const b = document.querySelector(`.pp-bottom-nav__link[href="#${id}"]`);
-    if (b) b.classList.add('pp-bottom-nav__link--active');
-  }
-
-  // Track which section is currently most visible
-  const visibilityMap = {};
-
-  const observer = new IntersectionObserver(entries => {
-    entries.forEach(e => {
-      visibilityMap[e.target.id] = e.intersectionRatio;
-    });
-
-    // Pick the section with the highest intersection ratio
-    let bestId = null;
-    let bestRatio = 0;
-    for (const [id, ratio] of Object.entries(visibilityMap)) {
-      if (ratio > bestRatio) {
-        bestRatio = ratio;
-        bestId = id;
-      }
-    }
-
-    if (bestId && bestRatio > 0) {
-      setActive(bestId);
-    }
-  }, {
-    threshold: [0, 0.1, 0.25, 0.5, 0.75, 1.0]
-  });
-
-  // Register the three always-present sections
-  ['pp-profile', 'pp-tests', 'pp-results'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) {
-      visibilityMap[id] = 0;
-      observer.observe(el);
-    }
-  });
-
-  setActive('pp-profile');
-
-  // Watch for fees section becoming visible (pupil.js sets display:block on it)
-  const feesEl = document.getElementById('pp-fees');
-  if (feesEl) {
-    const feesDisplayObs = new MutationObserver(() => {
-      if (feesEl.style.display !== 'none' && feesEl.style.display !== '') {
-        if (!visibilityMap.hasOwnProperty('pp-fees')) {
-          visibilityMap['pp-fees'] = 0;
-          observer.observe(feesEl);
-        }
-        feesDisplayObs.disconnect();
-      }
-    });
-    feesDisplayObs.observe(feesEl, { attributes: true, attributeFilter: ['style'] });
-  }
-
-  // Expose for scrollToSection to register fees section once shown
-  window.__ppRegisterFeesObserver = el => {
-    if (!visibilityMap.hasOwnProperty(el.id)) {
-      visibilityMap[el.id] = 0;
-      observer.observe(el);
-    }
-  };
-});
-
-
-/* ── Scroll helper ───────────────────────────────────────────── */
-function scrollToSection(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.style.display = 'block';
-  if (window.__ppRegisterFeesObserver) window.__ppRegisterFeesObserver(el);
-  requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  window.showToast?.('Viewing fee balance', 'info', 2000);
-}
-window.scrollToFees    = () => scrollToSection('fee-balance-section');
-window.scrollToSection = scrollToSection;
-
-/* ── Session-aware print navigation ─────────────────────────── */
-function openPrintReport() {
-  const select = document.getElementById('pupil-session-select');
-  const selected = select ? select.value : 'current';
-  const url = selected && selected !== 'current'
-    ? `print-results.html?session=${encodeURIComponent(selected)}`
-    : 'print-results.html';
-  window.location.href = url;
-}
-window.openPrintReport = openPrintReport;
-
-/* ── getElementById proxy ────────────────────────────────────── */
-(function () {
-  var _native = document.getElementById.bind(document);
-  document.getElementById = function (id) {
-    if (id === 'fee-balance-section') return _native('pp-fees') || _native(id);
-    return _native(id);
-  };
-}());
-</script>
+<script src="/js/pages/pupil-init.js?v=20270103"></script>
 
 <script src="session-cache.js?v=20261231"></script>
-<script src="js/button-loader.js?v=20270508"></script>
+<script src="js/button-loader.js?v=20270103"></script>
 <script src="js/pupil-ui-patch.js?v=20261129"></script>
 
-<script>
-/* ── Pupil Tests Loader (with Load More) ─────────────────────── */
-const CBT_TESTS_PAGE_SIZE = 3;
-let cbtAllTests = [];
-let cbtCompletedTestIds = new Set();
-let cbtResitTestIds = new Set();   // tests the teacher has allowed this pupil to retake
-let cbtVisibleCount = CBT_TESTS_PAGE_SIZE;
+<script src="/js/pages/pupil-tests.js?v=20270103"></script>
 
-/* Test cards, drawn like the real ones, with every detail shimmering until the tests arrive */
-function pupilTestsSkeleton() {
-  const sk = window.ppSk;
-  const n = Math.min(Math.max((window.ppSkMemory().tests || 2), 1), CBT_TESTS_PAGE_SIZE);
-  // Placeholders shaped like typical text, so they wrap the way real titles and details do
-  const txt = t => `<span class="tp-sk" aria-hidden="true">${t}</span>`;
-  const meta = (icon, t) => `<span><i data-lucide="${icon}"></i>${txt(t)}</span>`;
-  const card = () => `
-    <div class="cbt-test-card cbt-test-card--open">
-      <div class="cbt-test-card__body">
-        <div class="cbt-test-card__title-row">
-          <div class="cbt-test-card__title">${txt('Mathematics CA Test 1')}</div>
-          <span class="cbt-status-pill cbt-status-pill--open tp-sk tp-sk--pill" style="display:inline-flex;"><span class="cbt-status-dot" aria-hidden="true"></span> Open</span>
-        </div>
-        <div class="cbt-test-card__meta">
-          ${meta('book-open', 'Mathematics')}${meta('tag', 'Test')}${meta('clock', '30 min')}${meta('calendar', 'Second Term')}
-        </div>
-      </div>
-      <div class="cbt-test-card__action">
-        <span class="pp-action-btn pp-action-btn--solid" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:10px 20px;">
-          <i data-lucide="play" style="width:14px;height:14px;"></i> Start Test
-        </span>
-      </div>
-    </div>`;
-  const more = window.ppSkMemory().testsMore
-    ? `<button type="button" class="cbt-load-more-btn" tabindex="-1" disabled><i data-lucide="chevron-down"></i> Load 3 more tests (3 remaining)</button>`
-    : '';
-  return `<div class="tp-loading" aria-busy="true" aria-label="Loading tests"><div style="display:flex;flex-direction:column;gap:12px;">${Array.from({ length: n }, card).join('')}</div>${more}</div>`;
-}
-
-(function paintTestsSkeletonNow() {
-  const c = document.getElementById('pp-tests-content');
-  if (!c) return;
-  c.innerHTML = pupilTestsSkeleton();
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-})();
-
-async function loadPupilTests() {
-  const container = document.getElementById('pp-tests-content');
-  if (!container) return;
-
-  try {
-    const user = firebase.auth().currentUser;
-    if (!user) {
-      container.innerHTML = '<p style="text-align:center;color:#94a3b8;padding:24px;font-size:13px;">Please log in to view your tests.</p>';
-      return;
-    }
-
-    const pupilId = user.uid;
-
-    const firstDoc = await window.PupilData.pupil(pupilId);
-    const pupilDoc = window.PupilData.doc('pupils', pupilId).latest || firstDoc;
-    if (!pupilDoc.exists) {
-      container.innerHTML = '<p style="text-align:center;color:#94a3b8;padding:24px;font-size:13px;">Pupil profile not found. Contact admin.</p>';
-      return;
-    }
-
-    const pData = pupilDoc.data();
-    const classId = typeof pData.class === 'object' && pData.class !== null
-      ? pData.class.id
-      : null;
-
-    // Pupil's religion, used to filter out mismatched Religious Studies tests
-    const pupilReligion = pData.religion || '';
-
-    if (!classId) {
-      container.innerHTML = '<p style="text-align:center;color:#94a3b8;padding:24px;font-size:13px;">Class information missing. Contact admin to update your profile.</p>';
-      return;
-    }
-
-    // Get the current session/term so we only show tests relevant to right now.
-    const settings = await window.getCurrentSettings();
-    const currentSession = settings.session;
-    const currentTerm = settings.term;
-
-    // Load published tests for this class, THIS session and term only.
-    const testsSnap = await db.collection('cbt_tests')
-      .where('classId', '==', classId)
-      .where('published', '==', true)
-      .where('session', '==', currentSession)
-      .where('term', '==', currentTerm)
-      .get();
-
-    if (testsSnap.empty) {
-      container.innerHTML = `
-        <div class="cbt-empty">
-          <i data-lucide="monitor" style="width:40px;height:40px;margin-bottom:10px;opacity:0.3;display:block;margin-left:auto;margin-right:auto;"></i>
-          <div class="cbt-empty-title">No tests yet</div>
-          <div class="cbt-empty-desc">Your teacher has not published any tests for ${currentTerm} yet. Check back soon.</div>
-        </div>`;
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-      return;
-    }
-
-    // Check which tests this pupil has already completed
-    const completedSnap = await db.collection('cbt_attempts')
-      .where('pupilId', '==', pupilId)
-      .where('status', '==', 'completed')
-      .get();
-    cbtCompletedTestIds = new Set(completedSnap.docs.map(d => d.data().testId));
-
-    // Which tests has the teacher reopened for this pupil? If the school server cannot be
-    // reached, the portal simply carries on without the Retake buttons.
-    cbtResitTestIds = new Set();
-    try {
-      if (window.FahmidAPI) {
-        const resitRes = await window.FahmidAPI.post('/cbt/my-resits', {});
-        cbtResitTestIds = new Set(resitRes.testIds || []);
-      }
-    } catch (resitErr) {
-      console.warn('Could not check for retakes:', resitErr);
-    }
-
-    // Helper — mirrors the same logic used in admin.js/teacher.js
-    function isTestSubjectApplicable(subject, religion) {
-      const s = (subject || '').toLowerCase();
-      const r = (religion || '').trim().toLowerCase();
-
-      const isChristianRS = s.includes('christian religious') || s === 'crs' || s === 'crk' || s.includes('bible knowledge');
-      const isIslamicRS   = s.includes('islamic religious')   || s === 'irs' || s === 'irk' || s.includes('islamic studies');
-
-      if (!isChristianRS && !isIslamicRS) return true;
-
-      if (r === 'muslim' || r === 'islam') return !isChristianRS;
-      if (r === 'christian' || r === 'christianity') return !isIslamicRS;
-
-      return true; // religion unset — don't hide either
-    }
-
-    // Filter out tests whose subject doesn't apply to this pupil's religion
-    let tests = testsSnap.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
-      .filter(t => isTestSubjectApplicable(t.subject, pupilReligion));
-
-    if (tests.length === 0) {
-      container.innerHTML = `
-        <div class="cbt-empty">
-          <i data-lucide="monitor" style="width:40px;height:40px;margin-bottom:10px;opacity:0.3;display:block;margin-left:auto;margin-right:auto;"></i>
-          <div class="cbt-empty-title">No tests yet</div>
-          <div class="cbt-empty-desc">Your teacher has not published any tests for ${currentTerm} yet. Check back soon.</div>
-        </div>`;
-      if (typeof lucide !== 'undefined') lucide.createIcons();
-      return;
-    }
-
-    const now = new Date();
-
-    function getTestTimestamp(t) {
-      if (t.scheduledDate && typeof t.scheduledDate.toDate === 'function') {
-        return t.scheduledDate.toDate().getTime();
-      }
-      if (t.expiryDate && typeof t.expiryDate.toDate === 'function') {
-        return t.expiryDate.toDate().getTime();
-      }
-      return 0;
-    }
-
-    tests.sort((a, b) => {
-      const getPriority = t => {
-        if (cbtResitTestIds.has(t.id)) return -1;
-        const done = cbtCompletedTestIds.has(t.id);
-        if (done) return 3;
-        if (t.expiryDate && t.expiryDate.toDate() < now) return 2;
-        if (t.scheduledDate && t.scheduledDate.toDate() > now) return 1;
-        return 0;
-      };
-
-      const pa = getPriority(a);
-      const pb = getPriority(b);
-      if (pa !== pb) return pa - pb;
-
-      // Same group — newest first
-      return getTestTimestamp(b) - getTestTimestamp(a);
-    });
-
-    cbtAllTests = tests;
-    cbtVisibleCount = CBT_TESTS_PAGE_SIZE;
-
-    await renderPupilTestsPage();
-
-  } catch (err) {
-    console.error('Error loading pupil tests:', err);
-
-    let msg = 'Failed to load tests. Please refresh the page.';
-    if (err.code === 'permission-denied') {
-      msg = 'Permission denied. This may be a Firestore rules issue — contact admin.';
-    } else if (err.code === 'failed-precondition') {
-      msg = 'A database index is still building. Please wait 2 minutes and refresh.';
-    }
-
-    const container2 = document.getElementById('pp-tests-content');
-    if (container2) {
-      container2.innerHTML = `<p style="text-align:center;color:#dc2626;padding:24px;font-size:13px;">${msg}</p>`;
-    }
-  }
-}
-
-// A submitted score does not change during a visit, so each one is read once
-const cbtScoreFor = window.PupilData.memo(async key => {
-  const [testId, pupilId] = key.split('|');
-  const snap = await db.collection('cbt_results')
-    .where('testId', '==', testId).where('pupilId', '==', pupilId).limit(1).get();
-  return snap.empty ? null : snap.docs[0].data();
-}, 300000);
-
-// Renders however many tests are currently "visible" (cbtVisibleCount),
-// plus a Load More button if there are more tests beyond that.
-async function renderPupilTestsPage() {
-  const container = document.getElementById('pp-tests-content');
-  if (!container) return;
-
-  const user = firebase.auth().currentUser;
-  const pupilId = user ? user.uid : null;
-
-  const visibleTests = cbtAllTests.slice(0, cbtVisibleCount);
-  const remaining = cbtAllTests.length - visibleTests.length;
-
-  let cardsHTML = '<div style="display:flex;flex-direction:column;gap:12px;">';
-
-  const scores = new Map(await Promise.all(visibleTests
-    .filter(t => pupilId && cbtCompletedTestIds.has(t.id) && !cbtResitTestIds.has(t.id))
-    .map(async t => [t.id, await cbtScoreFor(`${t.id}|${pupilId}`).catch(() => null)])));
-
-  for (const t of visibleTests) {
-    const resit = cbtResitTestIds.has(t.id);
-    const done = cbtCompletedTestIds.has(t.id) && !resit;
-    const now = new Date();
-
-    let windowStatus = 'open';
-    if (t.scheduledDate && t.scheduledDate.toDate() > now) windowStatus = 'upcoming';
-    if (t.expiryDate    && t.expiryDate.toDate()    < now) windowStatus = 'expired';
-    if (resit) windowStatus = 'open';   // a teacher-approved retake ignores the closing date
-
-    let scoreDisplay = '';
-    const r = scores.get(t.id);
-    if (done && r) {
-      scoreDisplay = `
-            <div class="cbt-test-card__score">
-              <i data-lucide="check-circle"></i>
-              Your score: ${r.score}/${r.total} · ${r.percentage}% · Grade ${r.grade}
-            </div>`;
-    }
-
-    const statusPill = resit
-      ? '<span class="cbt-status-pill cbt-status-pill--open"><i data-lucide="rotate-ccw" class="pp-inline-icon" aria-hidden="true"></i> Retake allowed</span>'
-      : done
-      ? '<span class="cbt-status-pill cbt-status-pill--done"><i data-lucide="check" class="pp-inline-icon" aria-hidden="true"></i> Completed</span>'
-      : windowStatus === 'upcoming'
-        ? '<span class="cbt-status-pill cbt-status-pill--upcoming"><i data-lucide="clock" class="pp-inline-icon" aria-hidden="true"></i> Scheduled</span>'
-        : windowStatus === 'expired'
-          ? '<span class="cbt-status-pill cbt-status-pill--expired">Expired</span>'
-          : '<span class="cbt-status-pill cbt-status-pill--open"><span class="cbt-status-dot" aria-hidden="true"></span> Open</span>';
-
-    const canTake = !done && windowStatus === 'open';
-
-    let actionHTML = '';
-    if (canTake) {
-      actionHTML = `
-        <div class="cbt-test-card__action">
-          <a href="cbt.html?testId=${t.id}"
-             class="pp-action-btn pp-action-btn--solid"
-             style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;padding:10px 20px;">
-            <i data-lucide="play" style="width:14px;height:14px;"></i>
-            ${resit ? 'Retake Test' : 'Start Test'}
-          </a>
-        </div>`;
-    } else if (!done) {
-      actionHTML = `
-        <div class="cbt-test-card__action">
-          <span class="pp-action-btn" style="opacity:0.6;cursor:not-allowed;display:inline-flex;align-items:center;justify-content:center;padding:10px 20px;background:#f1f5f9;color:#64748b;border:1.5px solid #e2e8f0;">
-            ${windowStatus === 'upcoming' ? '<i data-lucide="clock" class="pp-inline-icon" aria-hidden="true"></i>&nbsp;Not yet open' : '<i data-lucide="circle-x" class="pp-inline-icon" aria-hidden="true"></i>&nbsp;Expired'}
-          </span>
-        </div>`;
-    }
-
-    const scheduleInfo = t.scheduledDate
-      ? `<div>Opens: ${t.scheduledDate.toDate().toLocaleString('en-GB')}</div>`
-      : '';
-    const expiryInfo = t.expiryDate
-      ? `<div>Closes: ${t.expiryDate.toDate().toLocaleString('en-GB')}</div>`
-      : '';
-    const datesBlock = (!done && !resit && (scheduleInfo || expiryInfo))
-      ? `<div class="cbt-test-card__dates">${scheduleInfo}${expiryInfo}</div>`
-      : '';
-
-    cardsHTML += `
-      <div class="cbt-test-card cbt-test-card--${done ? 'completed' : windowStatus}">
-        <div class="cbt-test-card__body">
-          <div class="cbt-test-card__title-row">
-            <div class="cbt-test-card__title">${t.title}</div>
-            ${statusPill}
-          </div>
-          <div class="cbt-test-card__meta">
-            <span><i data-lucide="book-open"></i>${t.subject || '—'}</span>
-            <span><i data-lucide="tag"></i>${t.type || 'Test'}</span>
-            <span><i data-lucide="clock"></i>${t.timerMinutes ? t.timerMinutes + ' min' : 'No timer'}</span>
-            <span><i data-lucide="calendar"></i>${t.term || '—'}</span>
-          </div>
-          ${scoreDisplay}
-          ${datesBlock}
-        </div>
-        ${actionHTML}
-      </div>`;
-  }
-
-  cardsHTML += '</div>';
-
-  if (remaining > 0) {
-    cardsHTML += `
-      <button type="button" class="cbt-load-more-btn" onclick="loadMorePupilTests(this)">
-        <i data-lucide="chevron-down"></i>
-        Load ${Math.min(remaining, CBT_TESTS_PAGE_SIZE)} more test${Math.min(remaining, CBT_TESTS_PAGE_SIZE) > 1 ? 's' : ''} (${remaining} remaining)
-      </button>`;
-  }
-
-  container.innerHTML = cardsHTML;
-  window.ppSkRemember({ tests: Math.min(cbtAllTests.length, CBT_TESTS_PAGE_SIZE), testsMore: cbtAllTests.length > CBT_TESTS_PAGE_SIZE });
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-}
-window.renderPupilTestsPage = renderPupilTestsPage;
-
-async function loadMorePupilTests(btnEl) {
-  const btn = btnEl || document.querySelector('.cbt-load-more-btn');
-
-  if (btn) {
-    btn.disabled = true;
-    btn.innerHTML = `<span class="cbt-btn-loading-text">Loading more tests…</span>`;
-  }
-
-  cbtVisibleCount += CBT_TESTS_PAGE_SIZE;
-  await renderPupilTestsPage();
-}
-window.loadMorePupilTests = loadMorePupilTests;
-
-// Wait for Firebase Auth to be ready, then load tests
-firebase.auth().onAuthStateChanged(user => {
-  if (user) {
-    loadPupilTests();
-  }
-});
-</script>
-
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
-}
-</script>
+<script src="/js/pages/sw-register-pupil.js?v=20270103"></script>
 
 </body>
 </html>

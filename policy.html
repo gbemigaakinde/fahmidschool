@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+    <script src="/js/actions.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Official school policies of Fahmid Nursery and Primary School — covering admissions, safeguarding, behaviour, health and safety, and more.">
   <meta name="theme-color" content="#1B3A7A">
@@ -9,7 +10,7 @@
   <link rel="canonical" href="https://fahmidschool.com.ng/policy.html">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <script src="/js/pages/fonts-public.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet"></noscript>
   <script src="vendor/lucide-1.84.0/lucide.min.js" defer></script>
   <link rel="stylesheet" href="styles.css?v=20261208">
@@ -664,7 +665,7 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span>Next review due: <strong>January 2027</strong></span>
         </div>
-        <button class="print-btn" onclick="window.print()">
+        <button class="print-btn" data-on-click="printPage">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
           Print Policies
         </button>
@@ -1180,44 +1181,6 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
 <script src="script.js?v=20261129" defer></script>
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    });
-  }
-
-  // Mobile TOC toggle
-  const tocToggle = document.getElementById('toc-toggle');
-  const tocPanel = document.getElementById('toc-mobile-panel');
-  if (tocToggle && tocPanel) {
-    tocToggle.addEventListener('click', () => {
-      const isOpen = tocPanel.classList.toggle('open');
-      tocToggle.classList.toggle('open', isOpen);
-      tocToggle.setAttribute('aria-expanded', isOpen);
-      tocPanel.setAttribute('aria-hidden', !isOpen);
-    });
-  }
-
-  // Active TOC link on scroll
-  const sections = document.querySelectorAll('.policy-section');
-  const tocLinks = document.querySelectorAll('.toc-list a');
-
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        const id = entry.target.id;
-        tocLinks.forEach(link => {
-          link.classList.toggle('active', link.getAttribute('href') === '#' + id);
-        });
-      }
-    });
-  }, {
-    rootMargin: '-80px 0px -60% 0px',
-    threshold: 0
-  });
-
-  sections.forEach(section => observer.observe(section));
-</script>
+<script src="/js/pages/policy.js?v=20270103"></script>
 </body>
 </html>

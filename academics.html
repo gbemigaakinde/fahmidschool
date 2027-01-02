@@ -10,7 +10,7 @@
 <link href="https://fahmidschool.com.ng/academics.html" rel="canonical"/>
 <link href="https://fonts.googleapis.com" rel="preconnect"/>
 <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
-<script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+<script src="/js/pages/fonts-public.js?v=20270103"></script>
 <noscript><link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&amp;family=Source+Serif+4:opsz,wght@8..60,600&amp;display=swap" rel="stylesheet"/></noscript>
 <script defer="" src="vendor/lucide-1.84.0/lucide.min.js"></script>
 <link href="styles.css?v=20261208" rel="stylesheet"/>
@@ -277,11 +277,6 @@ main .tabs span{font-size:.95rem;line-height:1.3}
 </footer>
 <div aria-atomic="true" aria-live="polite" id="toast-container"></div>
 <script defer="" src="script.js?v=20270101a"></script>
-<script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }</script>
-<script>(b=>b&&b.addEventListener('click',()=>{b.classList.remove('ring');void b.offsetWidth;b.classList.add('ring')}))(document.querySelector('.bell button'))</script><script>(()=>{if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
-const io=new IntersectionObserver(l=>l.forEach(e=>e.target.classList.toggle('off',!e.isIntersecting)));document.querySelectorAll('main section').forEach(s=>io.observe(s));
-if(!matchMedia('(hover: hover)').matches)return;
-document.querySelectorAll('.slip,.clip,.card,.clock').forEach(el=>{el.classList.add('tilt');let f;
-el.addEventListener('pointermove',e=>{cancelAnimationFrame(f);f=requestAnimationFrame(()=>{const r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;el.style.rotate=`${-y} ${x} 0 ${Math.hypot(x,y)*10}deg`})});
-el.addEventListener('pointerleave',()=>{cancelAnimationFrame(f);el.style.rotate=''})})})()</script></body>
+<script src="/js/pages/sw-register.js?v=20270103"></script>
+<script src="/js/pages/academics-bell.js?v=20270103"></script><script src="/js/pages/public-motion.js?v=20270103"></script></body>
 </html>

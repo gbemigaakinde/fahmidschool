@@ -30,7 +30,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/chart.js@4.4.0/ https://cdn.jsdelivr.net/npm/jspdf@2.5.1/ https://cdn.jsdelivr.net/npm/jspdf-autotable@3.5.31/ https://cdn.jsdelivr.net/npm/xlsx@0.18.5/ https://unpkg.com/@phosphor-icons/web@2.1.1/ https://apis.google.com; worker-src 'self' blob:"
+          "value": "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.0/ https://cdn.jsdelivr.net/npm/jspdf@2.5.1/ https://cdn.jsdelivr.net/npm/jspdf-autotable@3.5.31/ https://cdn.jsdelivr.net/npm/xlsx@0.18.5/ https://unpkg.com/@phosphor-icons/web@2.1.1/ https://apis.google.com; worker-src 'self' blob:"
         },
         {
           "key": "X-Content-Type-Options",

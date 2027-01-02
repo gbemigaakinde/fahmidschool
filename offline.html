@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+    <script src="/js/actions.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#1B3A7A">
   <title>Offline — Fahmid Nursery &amp; Primary School</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <script src="/js/pages/fonts-public.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet"></noscript>
   <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
   <style>
@@ -548,7 +549,7 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
 
     <!-- Actions -->
     <div class="offline-actions">
-      <button class="btn-primary" id="retry-btn" onclick="checkConnection()" aria-label="Try reconnecting to the internet">
+      <button class="btn-primary" id="retry-btn" data-on-click="checkConnection" aria-label="Try reconnecting to the internet">
         <span class="spinner" aria-hidden="true"></span>
         <span class="btn-label">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.33"/></svg>
@@ -575,57 +576,6 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
     <div class="brand-tagline">Nursery &amp; Primary</div>
   </div>
 
-  <script>
-    const badge    = document.getElementById('status-badge');
-    const statusTxt = document.getElementById('status-text');
-    const retryBtn  = document.getElementById('retry-btn');
-
-    function setStatus(online) {
-      if (online) {
-        badge.className = 'status-badge online';
-        statusTxt.textContent = 'Connected';
-      } else {
-        badge.className = 'status-badge offline';
-        statusTxt.textContent = 'No internet connection';
-      }
-    }
-
-    async function checkConnection() {
-      retryBtn.classList.add('loading');
-
-      try {
-        const res = await fetch('/', { method: 'HEAD', cache: 'no-store' });
-        if (res.ok) {
-          setStatus(true);
-          setTimeout(() => window.location.reload(), 600);
-          return;
-        }
-        throw new Error('Not OK');
-      } catch {
-        retryBtn.classList.remove('loading');
-        setStatus(false);
-      }
-    }
-
-    // Auto-reload when connection is restored
-    window.addEventListener('online', () => {
-      setStatus(true);
-      setTimeout(() => window.location.reload(), 800);
-    });
-
-    window.addEventListener('offline', () => setStatus(false));
-
-    // Periodic background check every 5 seconds
-    setInterval(() => {
-      if (navigator.onLine) {
-        fetch('/', { method: 'HEAD', cache: 'no-store' })
-          .then(() => window.location.reload())
-          .catch(() => {});
-      }
-    }, 5000);
-
-    // Set initial status
-    setStatus(navigator.onLine);
-  </script>
+  <script src="/js/pages/offline.js?v=20270103"></script>
 </body>
 </html>

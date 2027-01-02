@@ -9,7 +9,7 @@
   <link rel="canonical" href="https://fahmidschool.com.ng/gallery.html">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+  <script src="/js/pages/fonts-public.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet"></noscript>
   <script src="vendor/lucide-1.84.0/lucide.min.js" defer></script>
   <link rel="stylesheet" href="styles.css?v=20261208">
@@ -508,83 +508,7 @@ h1{font-size:clamp(40px,5vw,60px);line-height:1.15}h2{font-size:clamp(30px,4vw,4
 
 <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
 <script src="script.js?v=20261129" defer></script>
-<script>
-  document.addEventListener('DOMContentLoaded', () => {
-    const filterBtns = document.querySelectorAll('.gallery-filter-btn');
-    const thumbs     = document.querySelectorAll('.gallery-thumb');
-    const emptyMsg   = document.getElementById('gallery-empty');
-    const lightbox   = document.getElementById('lightbox');
-    const lightboxImg = document.getElementById('lightbox-img');
-    const closeBtn   = document.querySelector('.lightbox-close');
-
-    filterBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        const filter = btn.dataset.filter;
-
-        filterBtns.forEach(b => {
-          b.classList.remove('active');
-          b.setAttribute('aria-pressed', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-pressed', 'true');
-
-        let visibleCount = 0;
-        thumbs.forEach(thumb => {
-          const match = filter === 'all' || thumb.dataset.category === filter;
-          if (match) {
-            thumb.removeAttribute('data-hidden');
-            thumb.style.display = '';
-            visibleCount++;
-          } else {
-            thumb.dataset.hidden = 'true';
-            thumb.style.display = 'none';
-          }
-        });
-
-        emptyMsg.style.display = visibleCount === 0 ? 'block' : 'none';
-      });
-    });
-
-    function openLightbox(src, alt) {
-      lightboxImg.src = src;
-      lightboxImg.alt = alt;
-      lightbox.classList.add('active');
-      document.body.style.overflow = 'hidden';
-      closeBtn && closeBtn.focus();
-    }
-
-    function closeLightbox() {
-      lightbox.classList.remove('active');
-      document.body.style.overflow = '';
-      lightboxImg.src = '';
-    }
-
-    thumbs.forEach(thumb => {
-      const img = thumb.querySelector('img');
-      if (!img) return;
-
-      thumb.addEventListener('click', () => openLightbox(img.dataset.full || img.src, img.alt));
-      thumb.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          openLightbox(img.dataset.full || img.src, img.alt);
-        }
-      });
-    });
-
-    closeBtn && closeBtn.addEventListener('click', closeLightbox);
-
-    lightbox && lightbox.addEventListener('click', e => {
-      if (e.target === lightbox) closeLightbox();
-    });
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape' && lightbox.classList.contains('active')) {
-        closeLightbox();
-      }
-    });
-  });
-</script>
-<script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }</script>
+<script src="/js/pages/gallery.js?v=20270103"></script>
+<script src="/js/pages/sw-register.js?v=20270103"></script>
 </body>
 </html>

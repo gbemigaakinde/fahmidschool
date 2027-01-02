@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<script src="browser-check.js?v=20261130"></script>
+<script src="browser-check.js?v=20270103"></script>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <meta content="Fahmid Nursery and Primary School — a caring, well-structured school in Lagos where children grow academically and in character from their earliest years." name="description"/>
 <meta content="#1B3A7A" name="theme-color"/>
@@ -465,12 +465,6 @@
 <img alt="" id="lightbox-img" src=""/>
 </div>
 <script defer="" src="script.js?v=20270117"></script>
-<script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    });
-  }
-</script>
+<script src="/js/pages/sw-register.js?v=20270103"></script>
 </body>
 </html>

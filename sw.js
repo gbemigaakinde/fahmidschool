@@ -12,7 +12,7 @@
 
 'use strict';
 
-const CACHE_VERSION = 'fahmid-pwa-v2.43.0';
+const CACHE_VERSION = 'fahmid-pwa-v2.44.0';
 const CACHE_NAME = `${CACHE_VERSION}`;
 const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -36,6 +36,16 @@ const PRECACHE_ASSETS = [
   '/images/pupils/IMG_4615-960.webp',
   '/images/pupils/IMG_4622-960.webp',
   '/pwa-install.js',
+  // Scripts the precached pages need
+  '/browser-check.js',
+  '/js/pages/sw-register.js',
+  '/js/actions.js',
+  '/js/api.js',
+  '/js/pages/login.js',
+  '/js/passkeys.js',
+  '/js/pages/fonts-public.js',
+  '/js/pages/offline.js',
+  '/js/modern-probe.min.js',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',

@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <script src="browser-check.js?v=20261130"></script>
-<script>/* Back button: reload, so the server checks access again. */addEventListener('pageshow', function (e) { if (e.persisted) location.reload(); });</script>
+    <script src="/js/actions.js?v=20270103"></script>
+    <script src="browser-check.js?v=20270103"></script>
+<script src="/js/pages/reload-on-back.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Teacher Portal - Fahmid Nursery & Primary School</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+    <script src="/js/pages/fonts-teacher.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
 
     <link rel="stylesheet" href="css/portal-base.css?v=20261129">
@@ -53,7 +54,7 @@
 </head>
 <body class="portal-body">
 <!-- First, so the letters button shows at once -->
-<script src="js/announcements.js?v=20270221"></script>
+<script src="js/announcements.js?v=20270103"></script>
 
     <a href="#main-content" class="skip-link">Skip to main content</a>
 
@@ -201,19 +202,19 @@
                 <div class="tp-quick-actions">
                     <div class="tp-quick-actions-label">Quick Actions</div>
                     <div class="tp-quick-actions-grid">
-                        <button class="tp-quick-btn" onclick="showSection('enter-results')">
+                        <button class="tp-quick-btn" data-on-click="showSection" data-args='["enter-results"]'>
                             <i data-lucide="clipboard-list"></i>
                             <span>Enter Results</span>
                         </button>
-                        <button class="tp-quick-btn" onclick="showSection('attendance')">
+                        <button class="tp-quick-btn" data-on-click="showSection" data-args='["attendance"]'>
                             <i data-lucide="calendar-check"></i>
                             <span>Attendance</span>
                         </button>
-                        <button class="tp-quick-btn" onclick="showSection('traits-skills')">
+                        <button class="tp-quick-btn" data-on-click="showSection" data-args='["traits-skills"]'>
                             <i data-lucide="award"></i>
                             <span>Traits & Skills</span>
                         </button>
-                        <button class="tp-quick-btn" onclick="showSection('remarks')">
+                        <button class="tp-quick-btn" data-on-click="showSection" data-args='["remarks"]'>
                             <i data-lucide="message-square-text"></i>
                             <span>Remarks</span>
                         </button>
@@ -259,7 +260,7 @@
                 <div class="tp-filter-bar">
                     <div class="tp-filter-group">
                         <label class="tp-filter-label" for="result-term">Term</label>
-                        <select id="result-term" class="tp-select" onchange="loadResultsTable()">
+                        <select id="result-term" class="tp-select" data-on-change="loadResultsTable">
                             <option value="First Term">First Term</option>
                             <option value="Second Term">Second Term</option>
                             <option value="Third Term">Third Term</option>
@@ -273,7 +274,7 @@
                     </div>
                     <div class="tp-filter-group">
                         <label class="tp-filter-label" for="result-subject">Subject</label>
-                        <select id="result-subject" class="tp-select" onchange="loadResultsTable()">
+                        <select id="result-subject" class="tp-select" data-on-change="loadResultsTable">
                             <option value="">— Select Subject —</option>
                         </select>
                     </div>
@@ -287,7 +288,7 @@
 
                 <!-- Save Button -->
                 <div class="tp-action-bar" id="results-action-bar">
-                    <button class="btn tp-btn-primary" id="save-results-btn" onclick="saveAllResults()">
+                    <button class="btn tp-btn-primary" id="save-results-btn" data-on-click="saveAllResults">
                         <i data-lucide="save"></i>
                         Save All Results
                     </button>
@@ -317,7 +318,7 @@
                                 <span class="tp-meta-val" id="submission-pupil-count">0</span>
                             </div>
                         </div>
-                        <button class="btn tp-btn-primary" onclick="submitResultsForApproval()" id="submit-results-btn">
+                        <button class="btn tp-btn-primary" data-on-click="submitResultsForApproval" id="submit-results-btn">
                             <i data-lucide="upload"></i>
                             Submit for Admin Approval
                         </button>
@@ -367,7 +368,7 @@
                 <div id="attendance-form-container"></div>
 
                 <div class="tp-action-bar" id="attendance-action-bar" style="display:none;">
-                    <button class="btn tp-btn-primary" id="save-attendance-btn" onclick="saveAllAttendance()" hidden>
+                    <button class="btn tp-btn-primary" id="save-attendance-btn" data-on-click="saveAllAttendance" hidden>
                         <i data-lucide="save"></i>
                         Save All Attendance
                     </button>
@@ -386,7 +387,7 @@
                 <div class="tp-filter-bar">
                     <div class="tp-filter-group">
                         <label class="tp-filter-label" for="traits-term">Term</label>
-                        <select id="traits-term" class="tp-select" onchange="loadBulkTraitsTable()">
+                        <select id="traits-term" class="tp-select" data-on-change="loadBulkTraitsTable">
                             <option value="First Term">First Term</option>
                             <option value="Second Term">Second Term</option>
                             <option value="Third Term">Third Term</option>
@@ -464,7 +465,7 @@
                                 <div class="tp-suggestions-header">
                                     <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
                                     <div class="tp-suggestions-title">Suggested remarks</div>
-                                    <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions" aria-label="Refresh suggestions">
+                                    <button type="button" class="tp-refresh-btn" data-on-click="refreshRemarkSuggestions" title="Refresh suggestions" aria-label="Refresh suggestions">
                                         <i data-lucide="refresh-cw"></i>
                                     </button>
                                 </div>
@@ -487,7 +488,7 @@
                                 <div class="tp-suggestions-header">
                                     <div class="tp-suggestions-icon"><i data-lucide="sparkles"></i></div>
                                     <div class="tp-suggestions-title">Suggested remarks</div>
-                                    <button type="button" class="tp-refresh-btn" onclick="refreshRemarkSuggestions()" title="Refresh suggestions" aria-label="Refresh suggestions">
+                                    <button type="button" class="tp-refresh-btn" data-on-click="refreshRemarkSuggestions" title="Refresh suggestions" aria-label="Refresh suggestions">
                                         <i data-lucide="refresh-cw"></i>
                                     </button>
                                 </div>
@@ -503,7 +504,7 @@
                     </div>
 
                     <div class="tp-action-bar">
-                        <button class="btn tp-btn-primary" id="remarks-save-btn" onclick="saveRemarks()">
+                        <button class="btn tp-btn-primary" id="remarks-save-btn" data-on-click="saveRemarks">
                             <i data-lucide="save"></i>
                             Save remarks
                         </button>
@@ -554,7 +555,7 @@
                     <table class="tp-roll">
                         <thead>
                             <tr>
-                                <th><input type="checkbox" id="select-all-pupils-promo" onchange="toggleAllPupilsPromotion(this)" aria-label="Select all pupils"></th>
+                                <th><input type="checkbox" id="select-all-pupils-promo" data-on-change="toggleAllPupilsPromotion" data-args='["$this"]' aria-label="Select all pupils"></th>
                                 <th class="tp-roll-name"><span class="tp-roll-title">Pupil</span><span id="promotion-count" role="status"></span></th>
                                 <th class="tp-roll-avg">Average</th>
                                 <th class="tp-roll-grade">Grade</th>
@@ -568,7 +569,7 @@
                 </div>
 
                 <div class="tp-promo-controls promotion-controls" id="promotion-controls" style="display:none;">
-                    <button class="btn tp-btn-primary" onclick="submitPromotionRequest()" id="submit-promotion-btn">
+                    <button class="btn tp-btn-primary" data-on-click="submitPromotionRequest" id="submit-promotion-btn">
                         <i data-lucide="send"></i> Submit Promotion List
                     </button>
                 </div>
@@ -638,47 +639,31 @@
 
     <!-- Firebase & Core Scripts -->
     <script src="firebase-init.js?v=20270702"></script>
-    <script src="js/admin-ui.js?v=20261216"></script>
+    <script src="js/admin-ui.js?v=20270103"></script>
     <script src="js/teacher-kit.js?v=20261224"></script>
     <script src="js/teacher-data.js?v=20270302"></script>
     <script src="js/class-hierarchy.js?v=20261129"></script>
     <script src="js/result-locking.js?v=20261129"></script>
-    <script src="js/lesson-notes-teacher.js?v=20270302"></script>
-    <script src="js/school-calendar-admin.js?v=20270402"></script>
+    <script src="js/lesson-notes-teacher.js?v=20270103"></script>
+    <script src="js/school-calendar-admin.js?v=20270103"></script>
     <script src="js/attendance-daily.js?v=20261129"></script>
     <script src="js/attendance-teacher-ui.js?v=20270302"></script>
     <script src="js/timetable-core.js?v=20270404"></script>
     <script src="js/timetable-portal.js?v=20270404"></script>
-    <script src="js/teacher.js?v=20270615"></script>
+    <script src="js/teacher.js?v=20270103"></script>
     <script src="js/remark-peek.js?v=20270310"></script>
     <script src="session-cache.js?v=20261231"></script>
-    <script src="js/button-loader.js?v=20261129"></script>
+    <script src="js/button-loader.js?v=20270103"></script>
     
 
     <!-- CBT script and Lucide icon init -->
     <script src="js/api.js?v=20261227"></script>
     <script src="js/cbt-order.js?v=20261227"></script>
-    <script src="js/cbt-teacher.js?v=20270702"></script>
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            lucide.createIcons();
-        });
-        // Register CBT section in the loader map
-        if (window.sectionLoaders) {
-            window.sectionLoaders['cbt'] = () => window.loadCbtSection?.();
-        }
-    </script>
+    <script src="js/cbt-teacher.js?v=20270103"></script>
+    <script src="/js/pages/teacher-boot.js?v=20270103"></script>
 
     <!-- PWA Service Worker -->
-    <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/sw.js')
-                    .then(() => console.log('✓ Service Worker registered'))
-                    .catch(err => console.error('SW registration failed:', err));
-            });
-        }
-    </script>
+    <script src="/js/pages/sw-register-teacher.js?v=20270103"></script>
 <script src="js/glide-tabs.js?v=20270312"></script>
 <script src="vendor/simplewebauthn/simplewebauthn-browser.min.js"></script>
 <script src="js/passkeys.js?v=20270102"></script>

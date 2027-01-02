@@ -22,30 +22,33 @@
     reasons.push('Opera Mini cannot run the school portal');
   }
 
-  // The portal and the Firebase SDK need ES2020 syntax (Chrome 80 or newer,
-  // Edge 80+, Firefox 74+, Safari 13.1+).
-  try {
-    new Function('var a = null; return (a && a.b) ?? 1;')();
-    new Function('var o = {}; return o?.x;')();
-  } catch (e) {
-    // Only a SyntaxError means the browser cannot read modern JavaScript.
-    // Anything else (for example an EvalError, when a school security policy,
-    // antivirus or browser setting blocks new Function) says nothing about the
-    // browser's age, so a perfectly good browser must not get the red banner.
-    if (e && e.name === 'SyntaxError') {
-      reasons.push('this browser is too old for the portal');
-    }
-  }
-
   if (typeof Promise === 'undefined' || typeof fetch === 'undefined') {
     reasons.push('required web features are missing');
   }
 
-  if (!reasons.length) {
-    window.__fahmidBrowserSupported = true;
-    return;
+  window.__fahmidBrowserSupported = !reasons.length;
+  if (reasons.length) {
+    whenReady();
+  } else {
+    probeSyntax();
   }
-  window.__fahmidBrowserSupported = false;
+
+  // The portal and the Firebase SDK need ES2020 syntax (Chrome 80 or newer,
+  // Edge 80+, Firefox 74+, Safari 13.1+). The security header does not allow
+  // new Function(), so a small separate file is loaded to find out.
+  function probeSyntax() {
+    var probe = document.createElement('script');
+    probe.src = '/js/modern-probe.min.js';
+    // "load" also fires when the file arrived but could not be read. A file that
+    // did not arrive fires "error" instead, and says nothing about the browser.
+    probe.onload = function () {
+      if (window.__fahmidModernSyntax) return;
+      window.__fahmidBrowserSupported = false;
+      reasons.push('this browser is too old for the portal');
+      whenReady();
+    };
+    (document.head || document.documentElement).appendChild(probe);
+  }
 
   function detectedBrowser() {
     var ua = navigator.userAgent || '';
@@ -77,11 +80,13 @@
     (document.body || document.documentElement).appendChild(box);
   }
 
-  if (document.body) {
-    show();
-  } else if (document.addEventListener) {
-    document.addEventListener('DOMContentLoaded', show);
-  } else {
-    window.onload = show;
+  function whenReady() {
+    if (document.body) {
+      show();
+    } else if (document.addEventListener) {
+      document.addEventListener('DOMContentLoaded', show);
+    } else {
+      window.onload = show;
+    }
   }
 })();

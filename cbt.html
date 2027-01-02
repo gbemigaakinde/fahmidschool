@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<script src="browser-check.js?v=20261130"></script>
+    <script src="/js/actions.js?v=20270103"></script>
+<script src="browser-check.js?v=20270103"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Test — Fahmid School CBT</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
+<script src="/js/pages/fonts-cbt.js?v=20270103"></script>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@500&display=swap" rel="stylesheet"></noscript>
 <link rel="icon" type="image/jpeg" href="IMG_4628.jpeg">
 <link rel="stylesheet" href="css/portal-base.css?v=20261129">
@@ -69,7 +70,7 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
           <li>Press Submit when you finish. If time runs out, your answers are sent for you.</li>
         </ul>
         <div class="st__go">
-          <button type="button" class="start-btn" onclick="startTest()">Begin test</button>
+          <button type="button" class="start-btn" data-on-click="startTest">Begin test</button>
           <p id="sc-already-done" style="display:none;">You have already completed this test.</p>
         </div>
       </aside>
@@ -86,7 +87,7 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
       <div class="cbt-topbar__meta" id="ts-meta">—</div>
     </div>
     <div class="cbt-topbar__actions">
-      <button class="cbt-nav-toggle" id="nav-toggle-btn" onclick="toggleNavDrawer()" aria-label="Open question navigator">
+      <button class="cbt-nav-toggle" id="nav-toggle-btn" data-on-click="toggleNavDrawer" aria-label="Open question navigator">
         <i data-lucide="layout-grid" style="width:15px;height:15px;" aria-hidden="true"></i>
         <span class="cbt-nav-toggle__label">Questions</span>
         <span class="cbt-nav-toggle__count" id="nav-toggle-count">0/0</span>
@@ -95,7 +96,7 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
         <i data-lucide="clock" style="width:16px;height:16px;" aria-hidden="true"></i>
         <span id="cbt-timer-text">00:00</span>
       </div>
-      <button class="cbt-nav-btn cbt-nav-btn--submit" onclick="confirmSubmit()" style="padding:8px 18px;font-size:13px;">
+      <button class="cbt-nav-btn cbt-nav-btn--submit" data-on-click="confirmSubmit" style="padding:8px 18px;font-size:13px;">
         <i data-lucide="send" style="width:14px;height:14px;" aria-hidden="true"></i>
         Submit
       </button>
@@ -119,19 +120,19 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
     <div>
       <div class="cbt-question-card">
         <div class="cbt-question-number" id="q-number">Question 1 of —</div>
-        <button type="button" class="cbt-flag-btn" id="flag-btn" aria-pressed="false" onclick="toggleFlag()">
+        <button type="button" class="cbt-flag-btn" id="flag-btn" aria-pressed="false" data-on-click="toggleFlag">
           <i data-lucide="flag" style="width:13px;height:13px;" aria-hidden="true"></i>
           Flag for review
         </button>
         <p class="cbt-question-text" id="q-text">Loading…</p>
         <div class="cbt-options" id="q-options"></div>
         <div class="cbt-nav">
-          <button class="cbt-nav-btn cbt-nav-btn--prev" onclick="prevQuestion()">
+          <button class="cbt-nav-btn cbt-nav-btn--prev" data-on-click="prevQuestion">
             <i data-lucide="arrow-left" style="width:14px;height:14px;" aria-hidden="true"></i>
             Previous
           </button>
           <span id="q-progress" style="font-size:12px;color:#64748b;font-weight:600;"></span>
-          <button class="cbt-nav-btn cbt-nav-btn--next" id="next-btn" onclick="nextQuestion()">
+          <button class="cbt-nav-btn cbt-nav-btn--next" id="next-btn" data-on-click="nextQuestion">
             Next
             <i data-lucide="arrow-right" style="width:14px;height:14px;" aria-hidden="true"></i>
           </button>
@@ -142,7 +143,7 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
     <!-- Sidebar: palette + info (desktop column / mobile bottom drawer) -->
     <div class="cbt-sidebar" id="cbt-sidebar">
       <div class="cbt-drawer-handle"></div>
-      <button class="cbt-drawer-close" id="nav-close-btn" onclick="toggleNavDrawer(false)" aria-label="Close question navigator">
+      <button class="cbt-drawer-close" id="nav-close-btn" data-on-click="toggleNavDrawer" data-args='[false]' aria-label="Close question navigator">
         <i data-lucide="x" style="width:16px;height:16px;" aria-hidden="true"></i>
       </button>
       <div class="cbt-palette-card">
@@ -171,7 +172,7 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
   </div>
 
   <!-- Backdrop for mobile navigator drawer -->
-  <div class="cbt-nav-backdrop" id="nav-backdrop" onclick="toggleNavDrawer(false)"></div>
+  <div class="cbt-nav-backdrop" id="nav-backdrop" data-on-click="toggleNavDrawer" data-args='[false]'></div>
 </div>
 
 <!-- Result Screen -->
@@ -215,8 +216,8 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
       <div id="confirm-flags-list" class="cbt-confirm-flags__list"></div>
     </div>
     <div style="display:flex;gap:12px;justify-content:center;">
-      <button onclick="document.getElementById('confirm-overlay').style.display='none'" class="cbt-nav-btn cbt-nav-btn--prev" style="border:none;">Cancel</button>
-      <button onclick="submitTest()" class="cbt-nav-btn cbt-nav-btn--submit" style="border:none;">Yes, Submit</button>
+      <button data-on-click="hideElement" data-args='["confirm-overlay"]' class="cbt-nav-btn cbt-nav-btn--prev" style="border:none;">Cancel</button>
+      <button data-on-click="submitTest" class="cbt-nav-btn cbt-nav-btn--submit" style="border:none;">Yes, Submit</button>
     </div>
   </div>
 </div>
@@ -228,8 +229,6 @@ body { background: #f0f4f8; min-height: 100vh; font-family: 'DM Sans', sans-seri
 <script src="script.js?v=20270615"></script>
 <script src="js/cbt-order.js?v=20261227"></script>
 <script src="js/cbt.js?v=20270703"></script>
-<script>
-document.addEventListener('DOMContentLoaded', () => { lucide.createIcons(); });
-</script>
+<script src="/js/pages/cbt-icons.js?v=20270103"></script>
 </body>
 </html>
