@@ -294,13 +294,14 @@ function _lnAdminBuildRow(note) {
   const isPending = note.status === 'pending';
 
   const tr = document.createElement('tr');
+  if (!/^[\w-]+$/.test(note.id)) return tr;   // never build buttons from an unsafe record ID
   tr.innerHTML = `
     <td data-label="Teacher">${_esc(note.teacherName  || 'Unknown')}</td>
     <td data-label="Class">${_esc(note.className    || '-')}</td>
     <td data-label="Subject">${_esc(note.subject      || '-')}</td>
     <td data-label="Topic">${_esc(note.topic        || '-')}</td>
     <td data-label="Term">${_esc(note.term         || '-')}</td>
-    <td data-label="Week" class="cell-center">${note.weekNumber || '-'}</td>
+    <td data-label="Week" class="cell-center">${_esc(note.weekNumber || '-')}</td>
     <td data-label="Status">${statusBadge}</td>
     <td data-label="Updated">${updatedAt}</td>
     <td data-label="Actions">
@@ -339,7 +340,7 @@ function _lnStatusBadge(status) {
     rejected: { cls: 'status-rejected', label: 'Rejected' },
   };
   const cfg = map[status] || { cls: '', label: status || 'Unknown' };
-  return `<span class="status-badge ${cfg.cls}">${cfg.label}</span>`;
+  return `<span class="status-badge ${cfg.cls}">${_esc(cfg.label)}</span>`;
 }
 
 /* ============================================================
@@ -460,7 +461,7 @@ window.lnAdminViewNote = async function (docId) {
           <p class="ln-sub">
             ${_esc(d.teacherName || 'Unknown')} &middot;
             ${_esc(d.className  || '-')} &middot;
-            ${_esc(d.term       || '-')}, Week ${d.weekNumber || '-'} &middot;
+            ${_esc(d.term       || '-')}, Week ${_esc(d.weekNumber || '-')} &middot;
             ${_esc(d.session    || '-')}
           </p>
         </div>
@@ -472,7 +473,7 @@ window.lnAdminViewNote = async function (docId) {
       ${fieldRows ? `<dl class="ln-fields">${fieldRows}</dl>` : '<p class="form-note">No content recorded.</p>'}
 
       <p class="ln-version">
-        Version ${d.version || 1} &middot;
+        Version ${_esc(d.version || 1)} &middot;
         Last updated ${d.updatedAt ? d.updatedAt.toDate().toLocaleString('en-GB') : '-'}
       </p>
 
@@ -691,8 +692,8 @@ window.lnAdminPrintNote = async function (docId) {
     <div><span>Class</span><strong>${_esc(d.className || '-')}</strong></div>
     <div><span>Session</span><strong>${_esc(d.session || '-')}</strong></div>
     <div><span>Term</span><strong>${_esc(d.term || '-')}</strong></div>
-    <div><span>Week</span><strong>${d.weekNumber || '-'}</strong></div>
-    <div><span>Version</span><strong>${d.version || 1}</strong></div>
+    <div><span>Week</span><strong>${_esc(d.weekNumber || '-')}</strong></div>
+    <div><span>Version</span><strong>${_esc(d.version || 1)}</strong></div>
   </div>
 
   ${d.status === 'rejected' && d.adminFeedback ? `

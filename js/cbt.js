@@ -7,6 +7,7 @@
 'use strict';
 
 let testData          = null;   
+let testMeta          = {};
 let questions         = [];    
 let answers           = {};   
 let flagged           = new Set();
@@ -87,19 +88,13 @@ async function loadTestData() {
         }
 
         questions = qRes.questions || [];
+        testMeta = qRes;
         resitCount = Number(qRes.resitCount) || 0;
 
         if (closed && !qRes.resitGranted) { showError('This test has expired and is no longer available.'); return; }
-        if (questions.length === 0) { showError('This test has no questions yet.'); return; }
+        if (!(qRes.questionCount || questions.length)) { showError('This test has no questions yet.'); return; }
 
-        // A retake gets a fresh question order, so the pupil cannot just replay the same order from memory.
-        // (Number 0 adds nothing, so a first attempt keeps exactly the order it always had.)
-        const seedTail = resitCount > 0 ? '_r' + resitCount : '';
-        questions = cbtSectionOrder(groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder' + seedTail));
-
-        questions = questions.map(q =>
-            shuffleQuestionOptions(q, currentUser.uid + '_' + testId + '_' + q.id + seedTail)
-        );
+        arrangeQuestions();
 
         const completedSnap = await db.collection('cbt_attempts')
             .where('testId', '==', testId)
@@ -126,6 +121,11 @@ async function loadTestData() {
             .get();
 
         if (!inProgressSnap.empty) {
+            if (!questions.length) {
+                questions = (await FahmidAPI.post('/cbt/questions', { testId })).questions || [];
+                if (!questions.length) { showError('The questions did not load. Please refresh the page.'); return; }
+                arrangeQuestions();
+            }
             const attemptDoc = inProgressSnap.docs[0];
             await resumeTest(attemptDoc.id, attemptDoc.data());
             return;
@@ -141,20 +141,32 @@ async function loadTestData() {
     }
 }
 
+function arrangeQuestions() {
+    // A retake gets a fresh question order, so the pupil cannot just replay the same order from memory.
+    // (Number 0 adds nothing, so a first attempt keeps exactly the order it always had.)
+    const seedTail = resitCount > 0 ? '_r' + resitCount : '';
+    questions = cbtSectionOrder(groupedSeededShuffle(questions, currentUser.uid + '_' + testId + '_qorder' + seedTail));
+
+    questions = questions.map(q =>
+        shuffleQuestionOptions(q, currentUser.uid + '_' + testId + '_' + q.id + seedTail)
+    );
+}
+
 function populateStartScreen(alreadyDone, resitGranted) {
     document.getElementById('sc-title').textContent   = testData.title;
     document.getElementById('sc-subject').textContent = testData.subject + ' — ' + testData.type;
     document.querySelector('#start-screen .start-btn').textContent = beginLabel();
-    document.getElementById('sc-qcount').textContent  = questions.length;
+    document.getElementById('sc-qcount').textContent  = testMeta.questionCount || questions.length;
     document.getElementById('sc-time').textContent    = testData.timerMinutes ? testData.timerMinutes + ' min' : 'No limit';
     document.getElementById('sc-class').textContent   = testData.className || '—';
     document.getElementById('sc-term').textContent    = testData.term || '—';
 
-    if (hasSections() && !document.getElementById('sc-sections')) {
+    const counts = testMeta.sectionCounts || { A: secIndexes('A').length, B: secIndexes('B').length };
+    if (counts.A && counts.B && !document.getElementById('sc-sections')) {
         const box = document.createElement('p');
         box.id = 'sc-sections';
         box.className = 'cbt-start-sections';
-        box.innerHTML = ['A', 'B'].map(s => `<span><strong>Section ${s}</strong>${secIndexes(s).length} ${SECTION_NAME[s].toLowerCase()} question${secIndexes(s).length === 1 ? '' : 's'}</span>`).join('') +
+        box.innerHTML = ['A', 'B'].map(s => `<span><strong>Section ${s}</strong>${counts[s]} ${SECTION_NAME[s].toLowerCase()} question${counts[s] === 1 ? '' : 's'}</span>`).join('') +
             '<em>Start with Section A. You can switch sections at any time.</em>';
         document.querySelector('.start-card__info').after(box);
     }
@@ -201,6 +213,13 @@ async function startTest() {
     try {
         startInfo = await window.FahmidAPI.post('/cbt/start', { testId });
         currentAttemptRef = db.collection('cbt_attempts').doc(startInfo.attemptId);
+        // The timer is running now, so the server will hand over the questions.
+        if (!questions.length) {
+            const qRes = await window.FahmidAPI.post('/cbt/questions', { testId });
+            if (!qRes.questions?.length) throw new Error('The questions did not load. Please try again.');
+            questions = qRes.questions;
+            arrangeQuestions();
+        }
         if (startInfo.resumed) {
             const existing = await currentAttemptRef.get();
             restoreProgress(existing.data() || {});

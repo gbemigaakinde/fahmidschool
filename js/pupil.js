@@ -411,13 +411,8 @@ window.getFirstNameOnly = getFirstNameOnly;
 
 /** The class teacher's name, taken from the teacher's own record when it can be read. */
 async function teacherOfClass(classData) {
-    if (!classData.teacherId) return '-';
-    try {
-        const teacherDoc = await db.collection('teachers').doc(classData.teacherId).get();
-        return teacherDoc.exists ? (teacherDoc.data().name || '-') : '-';
-    } catch (error) {
-        return classData.teacherName || '-';
-    }
+    // Teacher records are private. The admin keeps the class teacher's name on the class itself.
+    return (classData.teacherId && classData.teacherName) || '-';
 }
 
 async function loadPupilProfile(user) {
@@ -1276,7 +1271,7 @@ table.innerHTML += `
                     const grade = getGrade(r.total);
                     tbody.innerHTML += `
                         <tr>
-                            <td title="${r.subject}"><strong>${abbreviateSubject(r.subject)}</strong></td>
+                            <td title="${String(r.subject || '').replace(/[&<>"]/g, '')}"><strong>${String(abbreviateSubject(r.subject)).replace(/[<>]/g, '')}</strong></td>
                             <td style="text-align:center;">${r.caScore}</td>
                             <td style="text-align:center;">${r.examScore}</td>
                             <td style="text-align:center;font-weight:bold;">${r.total}</td>

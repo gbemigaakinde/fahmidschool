@@ -1207,7 +1207,7 @@ function renderPromotionRequests(keepPage) {
 
   const esc = v => window.AdminUI.esc(v);
   const badges = { pending: 'Pending', processing: 'Processing', approved: 'Approved', rejected: 'Rejected', completed: 'Completed' };
-  paginateTable(_promotions, 'promotion-requests-table', 10, ({ id: docId, data }, body) => {
+  paginateTable(_promotions.filter(r => /^[\w-]+$/.test(r.id)), 'promotion-requests-table', 10, ({ id: docId, data }, body) => {
     const badgeClass = data.status === 'processing' ? 'pending' : data.status;
     const tr = document.createElement('tr');
     tr.dataset.promotionId = docId;
@@ -1315,7 +1315,8 @@ async function viewPromotionDetails(promotionId) {
     if (!modal || !content) return;
     
     // Build details HTML
-    const statusKey = (currentPromotionData.status || '').toLowerCase();
+    const esc = v => window.AdminUI.esc(v);   // everything below was typed on a teacher's device
+    const statusKey = String(currentPromotionData.status || '').toLowerCase().replace(/[^a-z]/g, '');
     const statusChip = `<span class="status-${statusKey || 'pending'}">${statusKey ? statusKey.charAt(0).toUpperCase() + statusKey.slice(1) : 'Unknown'}</span>`;
     const promoteCount = currentPromotionData.promotedPupils?.length || 0;
     const holdCount = currentPromotionData.heldBackPupils?.length || 0;
@@ -1324,10 +1325,10 @@ async function viewPromotionDetails(promotionId) {
           <label class="pupil-list-item">
             <input type="checkbox"
                    class="${cls}"
-                   data-pupil-id="${pupil.id}"
+                   data-pupil-id="${esc(pupil.id)}"
                    ${checked ? 'checked' : ''}
                    onchange="handlePromotionOverride()">
-            <span>${pupil.name}</span>
+            <span>${esc(pupil.name)}</span>
           </label>
         `).join('');
 
@@ -1338,11 +1339,11 @@ async function viewPromotionDetails(promotionId) {
       <div class="promotion-details-section">
         <h3>Request information</h3>
         <dl class="kv kv--cols">
-          <div class="kv-row"><dt>Submitted by</dt><dd>${teacherName}</dd></div>
+          <div class="kv-row"><dt>Submitted by</dt><dd>${esc(teacherName)}</dd></div>
           <div class="kv-row"><dt>Status</dt><dd>${statusChip}</dd></div>
-          <div class="kv-row"><dt>From class</dt><dd>${currentPromotionData.fromClass?.name || '-'}</dd></div>
-          <div class="kv-row"><dt>To class</dt><dd>${currentPromotionData.toClass?.name || '-'}</dd></div>
-          <div class="kv-row"><dt>Session</dt><dd>${currentPromotionData.fromSession || '-'}</dd></div>
+          <div class="kv-row"><dt>From class</dt><dd>${esc(currentPromotionData.fromClass?.name || '-')}</dd></div>
+          <div class="kv-row"><dt>To class</dt><dd>${esc(currentPromotionData.toClass?.name || '-')}</dd></div>
+          <div class="kv-row"><dt>Session</dt><dd>${esc(currentPromotionData.fromSession || '-')}</dd></div>
         </dl>
         ${currentPromotionData.isTerminalClass ? '<div class="alert alert-info promotion-terminal-note"><strong>Terminal class.</strong> Promoted pupils will be moved to Alumni.</div>' : ''}
       </div>
@@ -1507,7 +1508,7 @@ function renderManualOverrides() {
     const div = document.createElement('div');
     div.className = 'override-item';
     div.innerHTML = `
-      <span>${override.pupilName} <span class="override-arrow" aria-hidden="true">→</span> ${override.className}</span>
+      <span>${window.AdminUI.esc(override.pupilName)} <span class="override-arrow" aria-hidden="true">→</span> ${window.AdminUI.esc(override.className)}</span>
       <button class="btn-small btn-danger" onclick="removeManualOverride(${index})">Remove</button>
     `;
     container.appendChild(div);
@@ -1676,6 +1677,16 @@ async function executePromotion(promotionId, promotedPupils, heldBackPupils, man
       }
       overrideClassCache.set(overrideClassIds[i], cd.data());
     });
+
+    // A request may only move pupils who belong to the class it was sent for (or who were
+    // already moved by an earlier, interrupted run of this same approval).
+    const expected = new Set([data.fromClass?.id, data.toClass.id, ...overrideClassIds]);
+    const movingDocs = await Promise.all(
+      [...new Set([...promotedList, ...heldList, ...overrideMap.keys()])].map(id => db.collection('pupils').doc(id).get()));
+    const strangers = movingDocs.filter(d => d.exists && d.data().class?.id && !expected.has(d.data().class.id));
+    if (strangers.length) {
+      throw new Error(`This request lists ${strangers.length} pupil(s) who are not in ${data.fromClass?.name || 'that class'}. Nothing was changed. Please reject it and ask the teacher to submit again.`);
+    }
 
     // Resolve the class teacher for a class so promoted pupils follow their new teacher.
     // A class with no teacher clears the old one, so nobody keeps their previous teacher.
@@ -8077,6 +8088,8 @@ document.addEventListener('DOMContentLoaded', () => {
         console.log(`📝 Updating teacher: ${teacherId}`);
 
         await db.collection('teachers').doc(teacherId).update(teacherData);
+        // Suspended and Resigned teachers are shut out by the database rules and the school server.
+        await db.collection('users').doc(teacherId).set({ blocked: ['Suspended', 'Resigned'].includes(status) }, { merge: true });
 
         try {
           await syncTeacherCopies(teacherId);
@@ -8111,6 +8124,9 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           teacherData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
           await db.collection('teachers').doc(uid).set(teacherData);
+          if (['Suspended', 'Resigned'].includes(status)) {
+            await db.collection('users').doc(uid).set({ blocked: true }, { merge: true });
+          }
         } catch (profileError) {
           await window.rollbackNewUser(uid, 'teacher');
           throw profileError;
@@ -12776,7 +12792,7 @@ function renderResultPreviewPanel(stats, meta) {
             Class Performance Preview
           </h4>
           <p style="margin:0; font-size:var(--text-sm); color:#64748b;">
-            ${meta.subject} &nbsp;·&nbsp; ${meta.className} &nbsp;·&nbsp; ${meta.term} &nbsp;·&nbsp; ${meta.session}
+            ${[meta.subject, meta.className, meta.term, meta.session].map(v => window.AdminUI.esc(v)).join(' &nbsp;·&nbsp; ')}
           </p>
         </div>
         <div style="

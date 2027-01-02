@@ -1003,7 +1003,8 @@ async function cbtFindReusableTests({ classId, className, subject, term }) {
     // Names of the other teachers, so the teacher can see whose test it was
     const names = {};
     await Promise.all([...new Set(list.filter(t => !t._mine && t.teacherId).map(t => t.teacherId))].map(async id => {
-        try { const d = await cbtCached('teacher:' + id, CBT_TTL.tests, () => db.collection('teachers').doc(id).get()); names[id] = (d.exists && d.data().name) || ''; }
+        // Teacher records are private, so the name comes from the class that teacher is in charge of.
+        try { const s = await cbtCached('teacherClass:' + id, CBT_TTL.tests, () => db.collection('classes').where('teacherId', '==', id).limit(1).get()); names[id] = (!s.empty && s.docs[0].data().teacherName) || ''; }
         catch (e) { names[id] = ''; }
     }));
     list.forEach(t => { t._by = t._mine ? '' : (names[t.teacherId] || 'another teacher'); });
