@@ -5,13 +5,12 @@
   <script src="browser-check.js?v=20261130"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Login to the Fahmid School portal — for pupils, parents, and staff.">
-  <meta name="theme-color" content="#1B3A7A">
+  <meta name="theme-color" content="#16467f">
   <title>Portal Login — Fahmid Nursery &amp; Primary School</title>
   <link rel="preload" as="image" type="image/webp" href="images/pupils/IMG_4612-960.webp" imagesrcset="images/pupils/IMG_4612-960.webp 960w, images/pupils/IMG_4612-2048.webp 2048w" imagesizes="(min-width: 1000px) max(60vw, 134vh), 320px" fetchpriority="high">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <script>(function(){function a(){var l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap";document.head.appendChild(l);}if(document.readyState==="complete"){a();}else{window.addEventListener("load",a);}})();</script>
-  <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet"></noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">
   <script src="vendor/lucide-1.84.0/lucide.min.js" defer></script>
   <link rel="stylesheet" href="styles.css?v=20261208">
   <link rel="manifest" href="/manifest.json">
@@ -104,27 +103,6 @@
     .login-title:empty, .login-subtitle:empty { display: none; }
     .login-subtitle { font-size: 0.9375rem; line-height: 1.55; color: var(--lg-muted); margin-bottom: 24px; }
 
-    /* Tabs: a ruled line with a sliding underline */
-    .login-tabs { display: flex; gap: 28px; margin-bottom: 24px; border-bottom: 1px solid var(--lg-line); }
-    .login-tab {
-      min-height: 44px;
-      padding: 0 2px;
-      background: none;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -1px;
-      font-family: var(--font-body);
-      font-size: 0.875rem;
-      font-weight: var(--w-semibold);
-      color: var(--lg-muted);
-      cursor: pointer;
-    }
-    .login-tab:hover, .login-tab.active { color: var(--lg-ink); }
-    .login-tab.active { border-bottom-color: var(--lg-navy); }
-    .login-tabs.gt.gt-on > .login-tab.active { border-bottom-color: transparent !important; }
-    .login-tabs.gt > .gt-thumb { background: transparent; border-radius: 0; box-shadow: inset 0 -2px 0 var(--lg-navy); }
-    .login-tab:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
-
     /* Fields */
     .login-panel .form-group { margin-bottom: 18px; }
     .login-panel label { display: block; margin-bottom: 7px; font-size: 0.8125rem; font-weight: var(--w-semibold); color: var(--lg-ink); }
@@ -194,46 +172,8 @@
     .login-secondary:hover { border-color: var(--lg-ink); }
     .login-submit:focus-visible, .login-secondary:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; }
 
-    .login-forgot, .forgot-back-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 44px;
-      padding: 0;
-      background: none;
-      border: 0;
-      font-family: var(--font-body);
-      font-size: 0.8125rem;
-      font-weight: var(--w-semibold);
-      color: var(--lg-navy);
-      cursor: pointer;
-    }
-    .login-forgot { margin-top: 8px; }
-    .login-forgot:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .forgot-back-btn { color: var(--lg-muted); margin-bottom: 12px; }
-    .forgot-back-btn:hover { color: var(--lg-navy); }
-    .forgot-back-btn svg { width: 16px; height: 16px; }
-
-    /* Registration */
-    .reg-note { font-size: 0.9375rem; line-height: 1.65; color: var(--lg-muted); margin-bottom: 20px; }
-    .reg-phone {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 4px 16px;
-      padding: 16px 0;
-      border-top: 1px solid var(--lg-line);
-      border-bottom: 1px solid var(--lg-line);
-      font-size: 0.8125rem;
-      color: var(--lg-muted);
-    }
-    .reg-phone a { font-family: var(--font-display); font-size: 1.375rem; color: var(--lg-navy); text-decoration: none; white-space: nowrap; }
-    .reg-phone a:hover { text-decoration: underline; text-underline-offset: 4px; }
-
-    /* Forgot password */
     #panel-forgot, #forgot-success { display: none; }
-    .forgot-sent-email { font-weight: var(--w-semibold); color: var(--lg-ink); overflow-wrap: anywhere; }
+    .forgot-sent-email { font-weight: 600; color: var(--lg-ink); overflow-wrap: anywhere; }
 
     .login-footer {
       display: flex;
@@ -260,14 +200,12 @@
       .login-slides { position: absolute; inset: 0; opacity: 0.24; }
       .login-slides img { object-position: 50% 30% !important; }
       .login-motto { display: none; }
-      .login-head, #auth-heading, #auth-subheading, #auth-tabs, #panel-login, #panel-register, #panel-forgot, #install-slot, .login-footer { grid-column: 2; position: relative; z-index: 1; min-width: 0; }
+      .login-head, #auth-heading, #auth-subheading, #panel-login, #panel-register, #panel-forgot, #install-slot, .login-footer { grid-column: 2; position: relative; z-index: 1; min-width: 0; }
       .login-head { grid-row: 1; border-bottom-color: rgba(18, 24, 38, 0.18); }
       .login-school small, .login-back { color: var(--lg-ink); }
       #auth-heading { grid-row: 2; padding-top: clamp(32px, 6vh, 88px); }
       #auth-subheading { grid-row: 3; margin: 0; padding-bottom: 24px; color: #2f3649; }
-      #auth-tabs { grid-row: 4; margin-top: 18px; }
       #panel-login, #panel-register, #panel-forgot { grid-row: 5; }
-      #panel-forgot { padding-top: 24px; }
       #install-slot { grid-row: 6; }
       .login-footer { grid-row: 7; margin-top: 24px; }
     }
@@ -286,13 +224,53 @@
       .login-panel { padding: 0 clamp(32px, 4vw, 64px); }
     }
 
-    /* Keep the heading still when switching between Sign in and Register */
-    #panel-login, #panel-register { min-height: 272px; }
-    @media (max-height: 700px) { .login-main { padding: 20px 0; } .login-subtitle, .login-tabs { margin-bottom: 18px; } }
+    /* Space under the photograph */
+    #panel-login { padding-top: 22px; } #panel-register, #panel-forgot { padding-top: 20px; }
+    @media (max-height: 700px) { .login-main { padding: 20px 0; } .login-subtitle { margin-bottom: 18px; } }
 
     @media (prefers-reduced-motion: reduce) { .login-submit, .login-secondary, .login-slides img.is-on { transition: none; } }
+
+    /* ── Fahmid brand: same colours and typefaces as the public pages ── */
+    :root { --lg-ink: #1d242c; --lg-muted: #56606b; --lg-line: #dde1e6; --lg-paper: #fff; --lg-navy: #16467f; --lg-navy-hover: #0d2c52;
+      --font-display: "Source Serif 4", Georgia, serif; --font-body: "Source Sans 3", system-ui, sans-serif; }
+    body { font-family: var(--font-body); }
+    .login-title { color: #0d2c52; font-weight: 600; letter-spacing: -0.012em; }
+    .login-panel label { font-size: .9375rem; }
+    .login-panel input[type="text"], .login-panel input[type="email"], .login-panel input[type="password"] { height: 48px; border-radius: 4px; border-color: #c3c9d1; }
+    .login-panel input:focus { box-shadow: 0 0 0 3px rgba(22,70,127,.16); }
+    .password-toggle { top: 2px; right: 2px; border-radius: 3px; }
+    .login-submit, .login-secondary { height: 48px; border-radius: 4px; font-size: 1rem; box-shadow: none; }
+    .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .login-link { color: var(--lg-navy); font-size: .9375rem; font-weight: 600; text-underline-offset: 3px; text-decoration: none; }
+    .login-link:hover { text-decoration: underline; }
+    .form-alert { margin-bottom: 16px; padding: 10px 12px; border: 1px solid #e4b4b4; border-radius: 4px; background: #fdf3f3; color: var(--lg-error); font-size: .9375rem; line-height: 1.45; }
+    .form-alert[hidden], #pkLoginWrap[hidden] { display: none; }
+    #pkLoginWrap { margin-top: 10px; }
+    #pkLoginBtn { display: flex; align-items: center; justify-content: center; gap: 10px; border-color: #c3c9d1; }
+    #pkLoginBtn:disabled { opacity: .6; cursor: progress; }
+    .pk-who-for { margin-top: 6px; text-align: center; font-size: .8125rem; color: var(--lg-muted); }
+    .login-switch { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--lg-line); font-size: .9375rem; color: var(--lg-muted); }
+    .login-switch a, .back-link { display: inline-block; padding: 8px 0; }
+    .reg-steps { margin: 0 0 22px; padding-left: 20px; list-style: decimal; line-height: 1.6; }
+    .reg-steps li { margin-bottom: 8px; }
+    .reg-call { display: flex; align-items: center; justify-content: center; text-decoration: none; margin-bottom: 8px; }
+    .login-footer { font-size: .8125rem; }
+    a:focus-visible { outline: 2px solid var(--lg-navy); outline-offset: 2px; }
+    /* Keeps the photograph its original height where the subtitle used to take two lines */
+    @media (min-width: 352px) and (max-width: 387px) { #auth-subheading { min-height: calc(3.1em + 24px); } }
+
+    /* Red hint joined to the bottom of its box */
+    .login-panel input.input-error { border-color: var(--lg-error); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+    .login-panel .field-error { margin: 0; padding: 6px 12px; background: var(--lg-error); color: #fff; border-radius: 0 0 4px 4px; }
+    .login-panel .field-error:empty { display: none; }
+    .who { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; padding: 12px 14px; border: 1px solid #c3c9d1; border-radius: 4px; background: #e8f4fa; }
+    .who strong, .who span { display: block; overflow-wrap: anywhere; }
+    .who span { font-size: .875rem; color: var(--lg-muted); }
+    .who button { flex: none; min-height: 44px; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+    .login-panel label.remember { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 0 8px; font-weight: 400; }
+    .remember input { width: 18px; height: 18px; accent-color: var(--lg-navy); }
+    .who[hidden], .form-group[hidden], .login-panel label.remember[hidden] { display: none; }
   </style>
-<link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
 </head>
 <body>
 
@@ -333,21 +311,21 @@
       <h1 class="login-title" id="auth-heading">Welcome back</h1>
       <p class="login-subtitle" id="auth-subheading">Sign in to see results, reports and school notices.</p>
 
-      <div class="login-tabs" id="auth-tabs" role="tablist" aria-label="Authentication mode">
-        <button class="login-tab active" id="tab-login" role="tab" aria-selected="true" aria-controls="panel-login" onclick="switchMode('login')">Sign in</button>
-        <button class="login-tab" id="tab-register" role="tab" aria-selected="false" aria-controls="panel-register" onclick="switchMode('register')">Register</button>
-      </div>
-
       <!-- LOGIN PANEL -->
       <div id="panel-login" role="tabpanel" aria-labelledby="tab-login">
         <form class="login-form" id="login-form" novalidate onsubmit="return false;">
+          <p class="form-alert" id="login-alert" role="alert" hidden></p>
+          <div class="who" id="rememberCard" hidden>
+            <div><strong id="rememberName"></strong><span id="rememberEmail"></span></div>
+            <button type="button" class="login-link" id="notYou">Not you?</button>
+          </div>
           <div class="form-group">
             <label for="login-identifier">Email or admission number</label>
             <input type="text" id="login-identifier" name="identifier" required aria-required="true" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="login-identifier-error">
             <p class="field-error" id="login-identifier-error"></p>
           </div>
           <div class="form-group">
-            <label for="login-password">Password</label>
+            <div class="label-row"><label for="login-password">Password</label><a class="login-link" href="#forgot" id="forgot-link">Forgot password?</a></div>
             <div class="password-field-wrap">
               <input type="password" id="login-password" name="password" required aria-required="true" autocomplete="current-password" aria-describedby="login-password-error caps-note">
               <button type="button" class="password-toggle" id="password-toggle" aria-label="Show password" aria-pressed="false">
@@ -365,30 +343,30 @@
             <p class="field-error" id="login-password-error"></p>
             <span class="field-note" id="caps-note" hidden>Caps Lock is on.</span>
           </div>
+          <label class="remember" id="rememberRow" hidden><input type="checkbox" id="rememberMe" checked> Remember me on this device</label>
           <button type="submit" class="login-submit" id="login-btn">Sign in</button>
-          <button type="button" class="login-forgot" id="forgot-btn">Forgot your password?</button>
+          <div id="pkLoginWrap" hidden>
+            <button type="button" class="login-secondary" id="pkLoginBtn"></button>
+            <p class="pk-who-for">For teachers and school admins</p>
+          </div>
         </form>
+        <p class="login-switch">No portal account yet? <a class="login-link" href="#register">How to get one</a></p>
       </div>
 
-      <!-- REGISTER PANEL (locked) -->
-      <div id="panel-register" role="tabpanel" aria-labelledby="tab-register" style="display: none;">
-        <p class="reg-note">Portal accounts are created by the school administrator. Contact the school office to have yours set up.</p>
-        <div class="reg-phone">
-          <span>School office</span>
-          <a href="tel:+2348061427297">+234 806 142 7297</a>
-        </div>
+      <!-- REGISTER (login.html#register) -->
+      <div id="panel-register" style="display: none;">
+        <ol class="reg-steps">
+          <li>Call the school office and ask for a portal account.</li>
+          <li>The school administrator creates it for you.</li>
+          <li>Come back here and sign in.</li>
+        </ol>
+        <a class="login-submit reg-call" href="tel:+2348061427297">Call +234 806 142 7297</a>
+        <p class="login-switch">Not yet a Fahmid family? <a class="login-link" href="admissions.html">See admissions</a><br><a class="login-link back-link" href="#signin">Back to sign in</a></p>
       </div>
 
       <!-- FORGOT PASSWORD PANEL -->
       <div id="panel-forgot" role="region" aria-label="Password reset">
-        <button type="button" class="forgot-back-btn" id="forgot-back-btn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-          Back to sign in
-        </button>
-
         <div id="forgot-form-wrap">
-          <h2 class="login-title">Reset your password</h2>
-          <p class="login-subtitle">Enter the email address on your portal account. We will send a reset link to it.</p>
           <form class="forgot-form" id="forgot-form" novalidate onsubmit="return false;">
             <div class="form-group">
               <label for="forgot-email">Email address</label>
@@ -397,12 +375,12 @@
             </div>
             <button type="submit" class="login-submit" id="forgot-submit-btn">Send reset link</button>
           </form>
+          <p class="login-switch">Pupil without an email address? Ask the school office to reset your password.<br><a class="login-link back-link" href="#signin">Back to sign in</a></p>
         </div>
 
         <div id="forgot-success">
-          <h2 class="login-title">Check your inbox</h2>
           <p class="login-subtitle">If <span class="forgot-sent-email" id="forgot-sent-to"></span> belongs to a portal account, a reset link is on its way. If it has not arrived, look in your spam folder.</p>
-          <button type="button" class="login-secondary" id="forgot-success-back-btn">Back to sign in</button>
+          <a class="login-link back-link" href="#signin">Back to sign in</a>
         </div>
       </div>
 
@@ -480,48 +458,28 @@
     button.setAttribute('aria-busy', busyLabel ? 'true' : 'false');
   }
 
-  let currentMode = 'login';
+  // Each view has its own address: login.html, login.html#register, login.html#forgot
+  const VIEWS = {
+    signin:   ['login',    'Welcome back', 'Sign in to see results, reports and school notices.', 'Sign in'],
+    register: ['register', 'Get an account', 'The school sets up every portal account.', 'Register'],
+    forgot:   ['forgot',   'Reset password', 'We will email a reset link to your account address.', 'Reset password']
+  };
 
-  function switchMode(mode) {
-    currentMode = mode;
-
-    document.getElementById('tab-login').classList.toggle('active', mode === 'login');
-    document.getElementById('tab-register').classList.toggle('active', mode === 'register');
-    document.getElementById('tab-login').setAttribute('aria-selected', mode === 'login');
-    document.getElementById('tab-register').setAttribute('aria-selected', mode === 'register');
-
-    document.getElementById('panel-login').style.display = mode === 'login' ? 'block' : 'none';
-    document.getElementById('panel-register').style.display = mode === 'register' ? 'block' : 'none';
-    document.getElementById('panel-forgot').style.display = 'none';
-
-    if (mode === 'login') {
-      document.getElementById('auth-heading').textContent = 'Welcome back';
-      document.getElementById('auth-subheading').textContent = 'Sign in to see results, reports and school notices.';
-    } else {
-      document.getElementById('auth-heading').textContent = 'Create an account';
-      document.getElementById('auth-subheading').textContent = 'Registration is managed by the school.';
-    }
-  }
-
-  function showForgotPanel() {
-    document.getElementById('panel-login').style.display = 'none';
-    document.getElementById('panel-register').style.display = 'none';
-    document.getElementById('panel-forgot').style.display = 'block';
-    document.getElementById('auth-tabs').style.display = 'none';
-    document.getElementById('auth-heading').textContent = '';
-    document.getElementById('auth-subheading').textContent = '';
+  function showView() {
+    const name = location.hash.slice(1);
+    const view = VIEWS[name] || VIEWS.signin;
+    ['login', 'register', 'forgot'].forEach(k => {
+      document.getElementById('panel-' + k).style.display = k === view[0] ? 'block' : 'none';
+    });
+    document.getElementById('auth-heading').textContent = view[1];
+    document.getElementById('auth-subheading').textContent = view[2];
+    document.title = view[3] + ' | Fahmid School portal';
     document.getElementById('forgot-form-wrap').style.display = 'block';
     document.getElementById('forgot-success').style.display = 'none';
-    document.getElementById('forgot-email').value = '';
-    setFieldError(document.getElementById('forgot-email'), '');
-    document.getElementById('forgot-email').focus();
+    const typed = document.getElementById('login-identifier').value.trim();
+    if (view[0] === 'forgot' && typed.includes('@')) document.getElementById('forgot-email').value = typed;
   }
-
-  function hideForgotPanel() {
-    document.getElementById('panel-forgot').style.display = 'none';
-    document.getElementById('auth-tabs').style.display = '';
-    switchMode('login');
-  }
+  window.addEventListener('hashchange', showView);
 
   // Admission number sign-in: the school server checks the number and password together
   // and returns a one-time sign-in token. The pupil's email is never looked up here.
@@ -564,6 +522,9 @@
       setTimeout(resolve, 2000);
     });
 
+    // Keeps the name card for teachers and admins, and clears it after a pupil.
+    if (window.Passkeys) await window.Passkeys.remember(result.user);
+
     notify('Login successful! Redirecting…', 'success');
     setTimeout(() => {
       window.location.href = 'portal.html';
@@ -594,10 +555,7 @@
       passwordToggle.setAttribute('aria-pressed', String(isHidden));
     });
 
-    // Forgot password
-    document.getElementById('forgot-btn').addEventListener('click', showForgotPanel);
-    document.getElementById('forgot-back-btn').addEventListener('click', hideForgotPanel);
-    document.getElementById('forgot-success-back-btn').addEventListener('click', hideForgotPanel);
+    showView();
 
     // ── FORGOT PASSWORD FORM SUBMIT ──
     document.getElementById('forgot-form').addEventListener('submit', async e => {
@@ -641,6 +599,8 @@
         }
         document.getElementById('forgot-sent-to').textContent = email;
         document.getElementById('forgot-form-wrap').style.display = 'none';
+        document.getElementById('auth-heading').textContent = 'Check your inbox';
+        document.getElementById('auth-subheading').textContent = '';
         document.getElementById('forgot-success').style.display = 'block';
 
       } catch (err) {
@@ -664,6 +624,8 @@
       const firstInvalid = form.querySelector('.input-error');
       if (firstInvalid) { firstInvalid.focus(); return; }
 
+      const alertBox = document.getElementById('login-alert');
+      alertBox.hidden = true;
       setBusy(btn, 'Signing in…');
 
       try {
@@ -679,7 +641,9 @@
         // Messages from the school server are already written for pupils and parents.
         if (typeof err.status === 'number') msg = err.message;
 
-        notify(msg, 'danger');
+        if (err.code === 'auth/invalid-credential' || err.code === 'auth/invalid-login-credentials') msg = 'That email or password is not correct.';
+        alertBox.textContent = msg;
+        alertBox.hidden = false;
       } finally {
         setBusy(btn, null);
       }
@@ -749,6 +713,7 @@
   });
 </script>
 <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }</script>
-<script src="js/glide-tabs.js?v=20270312"></script>
+<script src="vendor/simplewebauthn/simplewebauthn-browser.min.js"></script>
+<script src="js/passkeys.js?v=20270102"></script>
 </body>
 </html>

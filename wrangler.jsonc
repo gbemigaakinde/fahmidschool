@@ -26,7 +26,9 @@
   // Cloudflare's own speed limit for the public result checker:
   // at most 30 requests per minute from one internet address.
   "ratelimits": [
-    { "name": "RESULT_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+    { "name": "RESULT_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "PASSKEY_IP_RATE", "namespace_id": "2101", "simple": { "limit": 60, "period": 60 } },
+    { "name": "PASSKEY_ACCOUNT_RATE", "namespace_id": "2102", "simple": { "limit": 10, "period": 60 } }
   ],
 
   // Plain (non-secret) settings. Because they live here, do NOT also type them in the
@@ -41,6 +43,7 @@
 
     // Used by the public result checker. The web API key is the same public one
     // already in firebase-init.js (it is not a secret).
+    "PASSKEY_ORIGINS": "https://fahmidschool.com.ng,https://www.fahmidschool.com.ng",
     "SITE_URL": "https://fahmidschool.com.ng",
     "FIREBASE_WEB_API_KEY": "AIzaSyD0A1zJ9bGCwk_UioAbgsNWrV2M9C51aDo"
   }

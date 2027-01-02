@@ -43,6 +43,13 @@
     <script src="js/remark-templates.js?v=20261221"></script>
 <link rel="stylesheet" href="css/cbt-ui.css?v=20270301">
 <link rel="stylesheet" href="css/glide-tabs.css?v=20270312">
+<style>
+.tp-sidebar .tp-sidebar-footer { flex-wrap: wrap; }
+#pk-manage { flex-basis: 100%; justify-content: flex-start; display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 12px; color: rgba(255,255,255,.65); text-decoration: none; }
+#pk-manage:hover { color: #fff; }
+#pk-manage svg, #pk-manage i { width: 14px; height: 14px; }
+#pk-manage[hidden] { display: none; }
+</style>
 </head>
 <body class="portal-body">
 <!-- First, so the letters button shows at once -->
@@ -141,6 +148,10 @@
                     <span>Logout</span>
                 </a>
             </div>
+            <a href="#" id="pk-manage" hidden>
+                <i data-lucide="scan-face"></i>
+                <span></span>
+            </a>
         </div>
     </nav>
 
@@ -669,5 +680,7 @@
         }
     </script>
 <script src="js/glide-tabs.js?v=20270312"></script>
+<script src="vendor/simplewebauthn/simplewebauthn-browser.min.js"></script>
+<script src="js/passkeys.js?v=20270102"></script>
 </body>
 </html>
