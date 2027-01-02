@@ -1,0 +1,539 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // A suspended or resigned account is marked "blocked", which takes its role away everywhere.
+    function getUserRole() {
+      let u = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return u.get('blocked', false) == true ? 'blocked' : u.get('role', '');
+    }
+
+    function isAdmin() {
+      return request.auth != null && getUserRole() == 'admin';
+    }
+
+    function isTeacher() {
+      return request.auth != null && getUserRole() == 'teacher';
+    }
+
+    function isPupil() {
+      return request.auth != null && getUserRole() == 'pupil';
+    }
+
+    function isStaff() {
+      return request.auth != null && getUserRole() in ['teacher', 'admin'];
+    }
+
+    function isTeacherOfPupil(pupilId) {
+      let pupilData = get(/databases/$(database)/documents/pupils/$(pupilId)).data;
+      return pupilData.get('assignedTeacher', {}).get('id', null) == request.auth.uid ||
+             (
+               pupilData.get('class', {}).get('id', null) is string &&
+               get(/databases/$(database)/documents/classes/$(pupilData.get('class', {}).get('id', null))).data.get('teacherId', null) == request.auth.uid
+             );
+    }
+
+    // Record IDs end up inside buttons on admin screens, so only plain characters are allowed.
+    function safeId(id) {
+      return id.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isClassTeacher(classId) {
+      return classId is string &&
+             get(/databases/$(database)/documents/classes/$(classId)).data.get('teacherId', null) == request.auth.uid;
+    }
+
+    // A score must carry the pupil's real class (or the one already saved), so a lock cannot be dodged.
+    function honestClass(d) {
+      return (resource != null && d.classId == resource.data.get('classId', null)) ||
+             d.classId == get(/databases/$(database)/documents/pupils/$(d.pupilId)).data.get('class', {}).get('id', null);
+    }
+
+    function ownsTest(testId) {
+      return testId is string &&
+             get(/databases/$(database)/documents/cbt_tests/$(testId)).data.get('teacherId', null) == request.auth.uid;
+    }
+
+    // Exam records: admin, or the teacher who set that test.
+    function canEditExamRecord(d) {
+      return isAdmin() || (isTeacher() && ownsTest(d.get('testId', null)));
+    }
+
+    function canDirectPublish() {
+      return get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data.get('canDirectPublish', false) == true;
+    }
+
+    function validateResultData(data) {
+      return data.caScore is number &&
+             data.examScore is number &&
+             data.caScore >= 0 &&
+             data.caScore <= 40 &&
+             data.examScore >= 0 &&
+             data.examScore <= 60 &&
+             data.pupilId is string &&
+             data.term is string &&
+             data.subject is string &&
+             data.session is string;
+    }
+
+    function lockPathFor(d) {
+      return /databases/$(database)/documents/result_locks/$(d.classId + '_' + d.session.replace('/', '-') + '_' + d.term + '_' + d.subject);
+    }
+    function isResultLocked(d) {
+      return d.get('classId', null) is string &&
+             exists(lockPathFor(d)) &&
+             get(lockPathFor(d)).data.get('locked', false) == true;
+    }
+    function teacherMayWriteResult(d) {
+      return d.get('classId', null) is string &&
+             !isResultLocked(d) &&
+             (resource == null || !isResultLocked(resource.data));
+    }
+
+    function teacherMayWriteDraft(d) {
+      return d.get('classId', null) is string &&
+             !isResultLocked(d) &&
+             (resource == null ||
+              resource.data.get('session', null) != d.session ||
+              !isResultLocked(resource.data));
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read, create, update, delete: if isAdmin();
+    }
+
+    match /teachers/{teacherId} {
+      // Private details: only the admin and the teacher themselves.
+      allow get: if request.auth != null && (request.auth.uid == teacherId || isAdmin());
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+    }
+
+    match /pupils/{pupilId} {
+      allow list: if isStaff();
+      allow get: if request.auth != null && (request.auth.uid == pupilId || isStaff());
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /classes/{classId} {
+      allow get: if request.auth != null;
+      allow list: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /results/{resultId} {
+      allow get, list: if request.auth != null && (
+        isStaff() ||
+        (isPupil() && resource.data.pupilId == request.auth.uid && resource.data.status == 'approved')
+      );
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (
+          isTeacher() &&
+          teacherMayWriteResult(request.resource.data) &&
+          resultId == request.resource.data.pupilId + '_' + request.resource.data.session.replace('/', '-') + '_' + request.resource.data.term + '_' + request.resource.data.subject &&
+          canDirectPublish() &&
+          isTeacherOfPupil(request.resource.data.pupilId) &&
+          honestClass(request.resource.data)
+        )
+      ) && validateResultData(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    match /attendance/{attendanceId} {
+      allow read: if request.auth != null && (
+        isStaff() ||
+        (isPupil() && attendanceId.split('_')[0] == request.auth.uid)
+      );
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && attendanceId.split('_')[0] != '' && isTeacherOfPupil(attendanceId.split('_')[0]))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /daily_attendance/{recordId} {
+      allow read: if isStaff();
+
+      allow create: if isAdmin() || (
+        isTeacher() &&
+        request.resource.data.teacherId == request.auth.uid &&
+        recordId == request.resource.data.classId + '_' + request.resource.data.date &&
+        isClassTeacher(request.resource.data.classId)
+      );
+
+      // The current class teacher may correct a day first marked by someone else.
+      allow update: if isAdmin() || (
+        isTeacher() &&
+        request.resource.data.classId == resource.data.classId &&
+        request.resource.data.date == resource.data.date &&
+        request.resource.data.teacherId in [request.auth.uid, resource.data.teacherId] &&
+        isClassTeacher(resource.data.classId)
+      );
+
+      allow delete: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && isClassTeacher(resource.data.classId))
+      );
+    }
+
+    match /behavioral_traits/{traitId} {
+      allow read: if request.auth != null && (
+        isStaff() ||
+        (isPupil() && traitId.split('_')[0] == request.auth.uid)
+      );
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && traitId.split('_')[0] != '' && isTeacherOfPupil(traitId.split('_')[0]))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /psychomotor_skills/{skillId} {
+      allow read: if request.auth != null && (
+        isStaff() ||
+        (isPupil() && skillId.split('_')[0] == request.auth.uid)
+      );
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && skillId.split('_')[0] != '' && isTeacherOfPupil(skillId.split('_')[0]))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /remarks/{remarkId} {
+      allow read: if request.auth != null && (
+        isStaff() ||
+        (isPupil() && remarkId.split('_')[0] == request.auth.uid)
+      );
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && remarkId.split('_')[0] != '' && isTeacherOfPupil(remarkId.split('_')[0]))
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    match /announcements/{announceId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if false;
+    }
+
+    match /settings/{settingId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    // A teacher may only send (or amend) a promotion request for their own class.
+    match /promotions/{promotionId} {
+      allow read: if isStaff();
+      allow create: if isTeacher() &&
+        safeId(promotionId) &&
+        request.resource.data.initiatedBy == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        isClassTeacher(request.resource.data.fromClass.id);
+      allow update: if isAdmin() || (
+        isTeacher() &&
+        resource.data.status == 'pending' &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.initiatedBy == request.auth.uid &&
+        isClassTeacher(resource.data.fromClass.id) &&
+        request.resource.data.fromClass.id == resource.data.fromClass.id
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /sessions/{sessionId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /alumni/{alumniId} {
+      allow read: if request.auth != null && (request.auth.uid == alumniId || isStaff());
+      allow write: if isAdmin();
+    }
+
+    match /fee_structures/{feeId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow read: if isAdmin();
+
+      allow read: if request.auth != null &&
+        isPupil() &&
+        paymentId.split('_')[0] == request.auth.uid;
+
+      allow list: if request.auth != null &&
+        isPupil() &&
+        resource.data.pupilId == request.auth.uid;
+    }
+
+    match /payment_transactions/{transactionId} {
+      allow read: if isAdmin();
+
+      allow read: if request.auth != null &&
+        isPupil() &&
+        (resource == null || resource.data.pupilId == request.auth.uid);
+    }
+
+    match /counters/{counterId} {
+      allow read: if isAdmin();
+    }
+
+    match /result_locks/{lockId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /result_submissions/{submissionId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        (resource != null && (resource.data.teacherUid == request.auth.uid || isClassTeacher(resource.data.get('classId', null)))) ||
+        (resource == null && isTeacher())
+      );
+
+      allow create, update: if isTeacher() &&
+        request.resource.data.teacherUid == request.auth.uid &&
+        submissionId == request.resource.data.classId + '_' + request.resource.data.session.replace('/', '-') + '_' + request.resource.data.term + '_' + request.resource.data.subject &&
+        isClassTeacher(request.resource.data.classId) &&
+        teacherMayWriteResult(request.resource.data) &&
+        (
+          request.resource.data.status == 'pending' ||
+          (request.resource.data.status == 'approved' && canDirectPublish())
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    match /results_draft/{resultId} {
+      allow read: if isStaff();
+
+      allow create, update: if request.auth != null && (
+        isAdmin() ||
+        (
+          isTeacher() &&
+          teacherMayWriteDraft(request.resource.data) &&
+          (resource == null || resource.data.pupilId == request.resource.data.pupilId) &&
+          isTeacherOfPupil(request.resource.data.pupilId) &&
+          honestClass(request.resource.data)
+        )
+      ) && validateResultData(request.resource.data);
+
+      allow delete: if isAdmin();
+    }
+
+    match /audit_log/{logId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /school_calendar/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /weeklyTimetable/{classId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /weeklyTimetable_custom/{groupId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+
+    match /lesson_notes/{noteId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        (isTeacher() && (resource == null || resource.data.teacherId == request.auth.uid))
+      );
+
+      allow create: if request.auth != null &&
+        isTeacher() &&
+        safeId(noteId) &&
+        request.resource.data.teacherId == request.auth.uid &&
+        request.resource.data.status in ['draft', 'pending'];
+
+      allow update: if request.auth != null &&
+        isTeacher() &&
+        resource.data.teacherId == request.auth.uid &&
+        resource.data.status in ['draft', 'rejected'] &&
+        request.resource.data.teacherId == request.auth.uid &&
+        request.resource.data.status in ['draft', 'pending'];
+
+      allow delete: if isAdmin();
+    }
+
+    match /cbt_tests/{testId} {
+      allow read: if request.auth != null;
+
+      allow create: if isAdmin() ||
+        (isTeacher() && safeId(testId) && request.resource.data.teacherId == request.auth.uid);
+
+      allow update: if isAdmin() || (
+        isTeacher() &&
+        resource.data.teacherId == request.auth.uid &&
+        request.resource.data.teacherId == request.auth.uid
+      );
+
+      allow delete: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+    }
+
+    match /cbt_questions/{questionId} {
+      allow read: if isStaff();
+      allow create: if canEditExamRecord(request.resource.data);
+      allow update: if canEditExamRecord(resource.data) &&
+        request.resource.data.testId == resource.data.testId;
+      allow delete: if canEditExamRecord(resource.data);
+    }
+
+    match /cbt_attempts/{attemptId} {
+      allow read: if request.auth != null && (
+        resource == null ||
+        resource.data.pupilId == request.auth.uid ||
+        isStaff()
+      );
+
+      allow update: if request.auth != null && (
+        (
+          resource.data.pupilId == request.auth.uid &&
+          resource.data.status == 'in_progress' &&
+          request.resource.data.pupilId == resource.data.pupilId &&
+          request.resource.data.testId == resource.data.testId &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'answers', 'flaggedIndexes', 'currentQ', 'tabSwitchCount', 'lastSavedAt'
+          ]) &&
+          request.resource.data.get('tabSwitchCount', 0) >= resource.data.get('tabSwitchCount', 0)
+        ) ||
+        canEditExamRecord(resource.data)
+      );
+
+      allow delete: if canEditExamRecord(resource.data);
+    }
+
+    match /cbt_results/{resultId} {
+      allow read: if request.auth != null && (
+        resource == null ||
+        resource.data.pupilId == request.auth.uid ||
+        isStaff()
+      );
+
+      allow update: if canEditExamRecord(resource.data) &&
+        request.resource.data.get('testId', null) == resource.data.get('testId', null) &&
+        request.resource.data.get('pupilId', null) == resource.data.get('pupilId', null);
+
+      allow delete: if canEditExamRecord(resource.data);
+    }
+
+    match /cbt_reviews/{reviewId} {
+      allow read: if request.auth != null && (
+        resource == null ||
+        resource.data.pupilId == request.auth.uid ||
+        isStaff()
+      );
+
+      allow update: if canEditExamRecord(resource.data) &&
+        request.resource.data.get('testId', null) == resource.data.get('testId', null) &&
+        request.resource.data.get('pupilId', null) == resource.data.get('pupilId', null);
+
+      allow delete: if canEditExamRecord(resource.data);
+    }
+
+    match /cbt_proctoring/{logId} {
+      allow create: if request.auth != null &&
+        request.resource.data.pupilId == request.auth.uid;
+
+      allow read: if isStaff();
+      allow update, delete: if canEditExamRecord(resource.data);
+    }
+
+    match /cbt_notifications/{notifId} {
+      allow read: if request.auth != null;
+      allow write: if isStaff();
+    }
+
+    match /report_snapshots/{snapId} {
+      allow read: if request.auth != null && (
+        isAdmin() ||
+        (isPupil() && snapId.split('_')[0] == request.auth.uid)
+      );
+
+      allow write: if isAdmin();
+    }
+
+    match /report_signatures/{sigHash} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /admin_documents/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /report_archive_index/{indexId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /storage_orphans/{orphanId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /push_subscriptions/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /push_jobs/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /announcement_reads/{userId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /passkeys/{id}          { allow read, write: if false; }
+    match /passkeyChallenges/{id} { allow read, write: if false; }
+
+    // Catch-all for the admin. Passkey records are left out so nothing here re-opens them.
+    match /{col}/{document=**} {
+      allow read: if isAdmin() && !(col in ['passkeys', 'passkeyChallenges']);
+      allow write: if isAdmin() && !(col in [
+        'passkeys',
+        'passkeyChallenges',
+        'payments',
+        'payment_transactions',
+        'payment_requests',
+        'counters',
+        'arrears_log',
+        'admin_documents',
+        'report_archive_index',
+        'storage_orphans',
+        'announcements',
+        'push_subscriptions',
+        'push_jobs',
+        'announcement_reads'
+      ]);
+    }
+  }
+}

@@ -352,6 +352,15 @@ window.logout = async function() {
   try { await window.FahmidPush?.detach(); } catch (e) {}
   try {
     window.clearLoginTimestamp();
+    // Remove school records saved on this device for offline use (shared phones and computers).
+    try {
+      await Promise.race([window.db.waitForPendingWrites(), new Promise(r => setTimeout(r, 4000))]);
+      // Never let a slow or busy browser hold up signing out.
+      await Promise.race([
+        window.db.terminate().then(() => window.db.clearPersistence()),
+        new Promise(r => setTimeout(r, 3000))
+      ]);
+    } catch (e) { console.warn('Offline data could not be cleared:', e); }
     await window.auth.signOut();
     window.showToast?.('Logged out successfully', 'success');
     setTimeout(() => window.location.href = 'login', 800);
