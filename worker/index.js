@@ -642,7 +642,7 @@ async function cbtStart(env, request, body) {
   if (resitActive) {
     const n = resitCountOf(grant);
     const rid = attemptIdFor(testId, user.uid, n);
-    const rdata = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, flaggedIndexes: [], currentQ: 0, resitNo: n };
+    const rdata = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, byId: {}, flaggedIndexes: [], currentQ: 0, resitNo: n };
     try {
       await fsCommit(env, [
         wSet(env, 'cbt_attempts/' + rid, rdata, { mustNotExist: true }),
@@ -658,7 +658,7 @@ async function cbtStart(env, request, body) {
   }
 
   const id = testId + '_' + user.uid;   // one attempt per pupil per test, so the timer cannot be restarted
-  const data = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, flaggedIndexes: [], currentQ: 0 };
+  const data = { testId, pupilId: user.uid, status: 'in_progress', startedAt: now, tabSwitchCount: 0, answers: {}, byId: {}, flaggedIndexes: [], currentQ: 0 };
   try {
     await fsCommit(env, [wSet(env, 'cbt_attempts/' + id, data, { mustNotExist: true })]);
   } catch (e) {
@@ -694,11 +694,29 @@ async function cbtSubmit(env, request, body) {
   const questions = await loadQuestions(env, testId);
   if (!questions.length) throw new HttpError(404, 'This test has no questions.');
 
+  const now = new Date();
+
+  // Time check uses the start time the server stamped on the attempt, not the pupil's clock.
+  let attempt = null;
+  const inProgress = await fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', user.uid], ['status', 'in_progress']], 1);
+  if (inProgress.length) attempt = inProgress[0];
+  // The timer is the server's. No started attempt means no timer, so we do not mark it.
+  if (!attempt) throw new HttpError(409, 'This test was not started properly. Please go back and start it again.');
+  const startedAt = attempt ? toDate(attempt.data.startedAt) : null;
+  const timeTakenSec = startedAt ? Math.max(0, Math.round((now - startedAt) / 1000)) : null;
+  const limitSec = (Number(test.timerMinutes) || 0) * 60;
+  const late = !!(limitSec && timeTakenSec !== null && timeTakenSec > limitSec + LATE_GRACE_SECONDS);
+
+  // After time is up, only what reached the server before the deadline is marked. The database rules
+  // stop pupils saving answers late. Attempts started before this change have no saved copy.
+  const saved = attempt.data.byId;
+  const marked = late && saved && typeof saved === 'object' ? saved : sent;
+
   let correct = 0, wrong = 0, skipped = 0, earnedMarks = 0, totalMarks = 0, pendingMarks = 0;
   const review = [];
 
   questions.forEach(q => {
-    const a = sent[q.id];
+    const a = marked[q.id];
     const answered = hasAnswer(a);
     if (!answered) skipped++;
     const flagged = flaggedIds.includes(q.id);
@@ -736,18 +754,6 @@ async function cbtSubmit(env, request, body) {
 
   const pct = totalMarks ? Math.round((earnedMarks / totalMarks) * 100) : 0;
   const grade = gradeFromPct(pct);
-  const now = new Date();
-
-  // Time check uses the start time the server stamped on the attempt, not the pupil's clock.
-  let attempt = null;
-  const inProgress = await fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', user.uid], ['status', 'in_progress']], 1);
-  if (inProgress.length) attempt = inProgress[0];
-  // The timer is the server's. No started attempt means no timer, so we do not mark it.
-  if (!attempt) throw new HttpError(409, 'This test was not started properly. Please go back and start it again.');
-  const startedAt = attempt ? toDate(attempt.data.startedAt) : null;
-  const timeTakenSec = startedAt ? Math.max(0, Math.round((now - startedAt) / 1000)) : null;
-  const limitSec = (Number(test.timerMinutes) || 0) * 60;
-  const late = !!(limitSec && timeTakenSec !== null && timeTakenSec > limitSec + LATE_GRACE_SECONDS);
 
   // The count saved during the exam can only go up, so a lower number sent at the end is ignored.
   const switches = Math.max(tabSwitches, Number(attempt.data.tabSwitchCount) || 0);
