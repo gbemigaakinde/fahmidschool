@@ -271,6 +271,7 @@ async function requireUser(env, request, roles) {
   let role = cached && cached.exp > Date.now() ? cached.role : null;
   if (!role) {
     const userDoc = await fsGet(env, 'users/' + claims.uid);
+    if (userDoc && userDoc.data.blocked === true) throw new HttpError(403, 'This account has been turned off. Please contact the school.');
     role = userDoc && userDoc.data.role;
     if (role) {
       if (roleCache.size > 2000) roleCache.clear();
@@ -533,10 +534,15 @@ async function cbtQuestions(env, request, body) {
   const resitActive = resitIsActive(grant);
   const questions = await loadQuestions(env, testId);
   if (!questions.length) throw new HttpError(404, 'This test has no questions yet.');
+  // The questions themselves are only sent once the server's timer is running.
+  const running = await fsQuery(env, 'cbt_attempts', [['testId', testId], ['pupilId', user.uid], ['status', 'in_progress']], 1);
+  const theory = questions.filter(q => q.type === 'theory').length;
   return {
     ok: true, alreadySubmitted: done.length > 0 && !resitActive,
     resitGranted: resitActive, resitCount: resitCountOf(grant),
-    timerMinutes: test.timerMinutes || 0, questions: questions.map(stripQuestion)
+    timerMinutes: test.timerMinutes || 0,
+    questionCount: questions.length, sectionCounts: { A: questions.length - theory, B: theory },
+    questions: running.length ? questions.map(stripQuestion) : []
   };
 }
 
@@ -628,6 +634,8 @@ async function cbtStart(env, request, body) {
   if (existing) return reply(existing, true);
 
   const now = new Date();
+  const closes = toDate(test.expiryDate);
+  if (!resitActive && closes && now > closes) throw new HttpError(403, 'This test has expired and is no longer available.');
 
   // Starting a resit: create the new attempt record and mark the permission as started in ONE
   // write. If two taps arrive together, only one wins and the other simply resumes it.
@@ -741,6 +749,9 @@ async function cbtSubmit(env, request, body) {
   const limitSec = (Number(test.timerMinutes) || 0) * 60;
   const late = !!(limitSec && timeTakenSec !== null && timeTakenSec > limitSec + LATE_GRACE_SECONDS);
 
+  // The count saved during the exam can only go up, so a lower number sent at the end is ignored.
+  const switches = Math.max(tabSwitches, Number(attempt.data.tabSwitchCount) || 0);
+
   // One result per pupil per test. A retake replaces the pupil's EXISTING result record, wherever it
   // lives: exams handed in before retakes existed were saved under random ids, not testId_pupilId.
   const resultId = (resitStarted && grant.data.resultDocId) ? String(grant.data.resultDocId) : testId + '_' + user.uid;
@@ -751,7 +762,7 @@ async function cbtSubmit(env, request, body) {
     score: earnedMarks, total: totalMarks, percentage: pct, grade,
     pendingReview: pendingMarks > 0, pendingMarks,
     hasTheory: questions.some(q => q.type === 'theory'),
-    timeTakenSec, late, tabSwitches, flaggedCount: review.filter(r => r.flagged).length,
+    timeTakenSec, late, tabSwitches: switches, flaggedCount: review.filter(r => r.flagged).length,
     submittedAt: now, gradedBy: 'server'
   };
   // A resit replaces the earlier result, and keeps a short trail of what came before it.
@@ -778,7 +789,7 @@ async function cbtSubmit(env, request, body) {
       if (!xr.length) writes.push(wDelete(env, 'cbt_reviews/' + xid));   // deleting a missing record is harmless
     }
   }
-  const attemptFields = { status: 'completed', score: earnedMarks, total: totalMarks, percentage: pct, completedAt: now, tabSwitchCount: tabSwitches };
+  const attemptFields = { status: 'completed', score: earnedMarks, total: totalMarks, percentage: pct, completedAt: now, tabSwitchCount: switches };
   writes.push(wUpdate(env, 'cbt_attempts/' + attempt.id, attemptFields));
   // The permission is marked used in the same write, and only if nobody changed it meanwhile.
   if (resitStarted) {

@@ -22,6 +22,7 @@ const WINDOW_MS = 15 * 60 * 1000;
 const LOCK_MS = 15 * 60 * 1000;
 const MAX_ACCOUNT_TRIES = 6;               // per pupil, per 15 minutes
 const MAX_PORTAL_TRIES = 10;               // portal sign-in by admission number, per 15 minutes
+const MAX_ALL_ADDRESSES = 60;              // one pupil, from every address together, per 15 minutes
 const MAX_ADDRESS_FAILURES = 40;           // per internet address, per 15 minutes (schools share addresses)
 const ATTEMPTS = 'result_check_attempts';
 const WRONG = 'The admission number (or email) or the password is not correct. Please check and try again.';
@@ -131,8 +132,13 @@ async function signIn(env, db, site, ip, identifier, password, scope, maxTries) 
   }
 
   // One counter per account, whether the pupil typed the number or the email.
-  const accountKey = await sha256(scope + '|account|' + (email || identifier.toLowerCase()));
+  // It is counted per internet address, so a stranger's wrong guesses cannot lock the real pupil out.
+  // A second, higher limit across all addresses still stops guessing spread over many of them.
+  const account = email || identifier.toLowerCase();
+  const accountKey = await sha256(scope + '|account|' + account + '|' + ip);
+  const totalKey = await sha256(scope + '|account-total|' + account);
   await takeAttempt(env, db, accountKey, maxTries);
+  await takeAttempt(env, db, totalKey, MAX_ALL_ADDRESSES);
 
   // An unknown number still does a (failing) password check, so it looks the same from outside.
   const uid = await verifyPassword(env, site, email || 'nobody-' + accountKey.slice(0, 16) + '@invalid.example', password);
@@ -146,7 +152,7 @@ async function signIn(env, db, site, ip, identifier, password, scope, maxTries) 
     await takeAttempt(env, db, ipKey, MAX_ADDRESS_FAILURES).catch(() => {});
     throw new Stop(401, WRONG);
   }
-  await db.fsCommit(env, [db.wDelete(env, ATTEMPTS + '/' + accountKey)]);
+  await db.fsCommit(env, [db.wDelete(env, ATTEMPTS + '/' + accountKey), db.wDelete(env, ATTEMPTS + '/' + totalKey)]);
   return uid;
 }
 
