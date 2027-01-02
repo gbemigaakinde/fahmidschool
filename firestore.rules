@@ -402,6 +402,12 @@ service cloud.firestore {
       allow delete: if canEditExamRecord(resource.data);
     }
 
+    // True while the exam clock is running (with 2 minutes' grace). No timer means always open.
+    function examOpen(a) {
+      let mins = get(/databases/$(database)/documents/cbt_tests/$(a.testId)).data.get('timerMinutes', 0);
+      return mins == 0 || mins == null || request.time < a.startedAt + duration.value(int(mins) * 60 + 120, 's');
+    }
+
     match /cbt_attempts/{attemptId} {
       allow read: if request.auth != null && (
         resource == null ||
@@ -416,9 +422,10 @@ service cloud.firestore {
           request.resource.data.pupilId == resource.data.pupilId &&
           request.resource.data.testId == resource.data.testId &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'answers', 'flaggedIndexes', 'currentQ', 'tabSwitchCount', 'lastSavedAt'
+            'answers', 'byId', 'flaggedIndexes', 'currentQ', 'tabSwitchCount', 'lastSavedAt'
           ]) &&
-          request.resource.data.get('tabSwitchCount', 0) >= resource.data.get('tabSwitchCount', 0)
+          request.resource.data.get('tabSwitchCount', 0) >= resource.data.get('tabSwitchCount', 0) &&
+          examOpen(resource.data)
         ) ||
         canEditExamRecord(resource.data)
       );
