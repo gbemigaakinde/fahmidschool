@@ -1,0 +1,1 @@
+document.querySelectorAll('.clip').forEach(f=>f.addEventListener('change',()=>{const a=f.querySelectorAll('input');f.querySelector('output').textContent=f.querySelectorAll(':checked').length+' of '+a.length+' packed'}))
